@@ -25,6 +25,9 @@ and their index) and the working notes, and keeps them without asking:
   or `regtest/rootfs/`, run `regtest/build.sh services`
 - One spec: `haskell-dev test Database.Coin` (a word of the module name;
   `--match "/Haskoin.Wallet.Database.Coin/group/"` narrows it)
+- Format: the whole codebase is formatted with ormolu. Run `haskell-format`
+  (of jprupp/tools) before each commit: it formats every Haskell file that
+  git tracks. `haskell-format --mode check` must report nothing.
 - `haskell-dev` is a script of [jprupp/tools](https://github.com/jprupp/tools),
   shared with the other packages, and not a file of this repository. It must
   be on the `PATH`. Its settings for this package are in `haskell-dev.toml`.
