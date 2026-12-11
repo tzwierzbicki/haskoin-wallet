@@ -86,24 +86,21 @@ data Touched = Touched
     coinsSpent :: ![OutPoint],
     -- | Its internal addresses, where its change goes, and their paths
     changeAddresses :: ![Address],
-    changePaths :: ![PoolPath],
-    -- | Its other addresses of the wallet, paid or spent from
-    otherAddresses :: ![Address]
+    changePaths :: ![PoolPath]
   }
 
 -- | What the transaction of a summary touches. Its change addresses are
 -- the internal addresses it pays, and no other: change that goes back to
--- a receiving address is among the other addresses.
+-- a receiving address is not among them.
 touchedBy :: TxSummary -> Touched
 touchedBy summary =
   Touched
     { coinsSpent = concatMap myInputsOutpoints (Map.elems summary.summaryMyInputs),
       changeAddresses = Map.keys change,
-      changePaths = myOutputsPath <$> Map.elems change,
-      otherAddresses = nub $ Map.keys paid <> Map.keys summary.summaryMyInputs
+      changePaths = myOutputsPath <$> Map.elems change
     }
   where
-    (change, paid) = Map.partition (isIntPath . pathInAccount . myOutputsPath) summary.summaryMyOutputs
+    change = Map.filter (isIntPath . pathInAccount . myOutputsPath) summary.summaryMyOutputs
 
 {- Pending transactions in the database -}
 
@@ -851,13 +848,10 @@ insertPendingTx pool changeBackM opened tsd summary replaced = do
   -- The addresses it pays are generated when the wallet lacks them, as
   -- for a payment prepared on another computer of the wallet. Its change
   -- addresses must be neither used nor paid by another pending
-  -- transaction, but the one --change-back named.
+  -- transaction, but the one --change-back named. The addresses it
+  -- spends from need no look: they are those of coins of the wallet.
   generatePaidAddresses pool summary
-  let addrs = nub $ touched.changeAddresses <> touched.otherAddresses
-      takenChange = [(addr, path) | (addr, path) <- zip touched.changeAddresses touched.changePaths, Just addr /= changeBackM]
-  known <- poolPaths pool addrs
-  when (Map.size known /= length addrs) $
-    throwError "Some referenced addresses do not exist"
+  let takenChange = [(addr, path) | (addr, path) <- zip touched.changeAddresses touched.changePaths, Just addr /= changeBackM]
   accounts <- lift $ map fst <$> poolAccounts pool
   used <- lift . usedAddresses accounts =<< liftEither (mapM (addrToTextE net) (filter (`notElem` replaced.replacedPaid) (fst <$> takenChange)))
   reserved <- filter (`notElem` pathsOfReplaced) <$> reservedChangePaths pool
@@ -1090,12 +1084,25 @@ data Replaced = Replaced
 
 -- | What the transactions the signing data replaces hold in the pool.
 -- One in a block, or not of the pool, is refused: it cannot be replaced.
+--
+-- So is one that the transaction does not replace ('notReplaced'). The
+-- ids come from the file of the transaction, which anybody can write.
+-- Taken on its word, a file that pays the wallet from the coin of a
+-- stranger, and names a payment of the user, locked the coins of that
+-- payment, and deleted the payment once the file was sent, with its
+-- label: its coin was then free for a second payment, with no trace of
+-- the first.
+--
+-- On Bitcoin Cash, a transaction that names any is refused, as bumpfee
+-- is: a node there keeps the first transaction it sees.
 replacedBy :: (MonadUnliftIO m) => Pool -> TxSignData -> ExceptT String (DB m) Replaced
 replacedBy pool tsd = do
+  unless (null tsd.txSignDataReplaces || pool.poolNetwork.chain == Bitcoin) $
+    throwError "The transaction says that it replaces another one, but Bitcoin Cash replaces no transaction: its nodes keep the first one they see"
   keys <- lift $ poolKeys pool
   held <- pendingTxs pool
   found <- forM tsd.txSignDataReplaces $ \tid ->
-    case [p | p <- held, txHash (txSignDataTx p.pendingTxData) == tid] of
+    fmap (tid,) <$> case [p | p <- held, txHash (txSignDataTx p.pendingTxData) == tid] of
       p : _ -> do
         info <- liftEither $ parseTxSignData pool.poolNetwork keys p.pendingTxData
         return $ Just (info.txInfoSummary, Just p)
@@ -1109,13 +1116,47 @@ replacedBy pool tsd = do
             dead <- lift $ isJust <$> P.get (txInfoKey pool tid)
             unless dead $ throwError $ "The transaction " <> cs (txHashToHex tid) <> " it replaces is not one of the portfolio"
             return Nothing
-  let summaries = fst <$> catMaybes found
+  let named = [(tid, summary, rowM) | Just (tid, (summary, rowM)) <- found]
+      summaries = [summary | (_, summary, _) <- named]
+  forM_ (notReplaced (txSignDataTx tsd) [(tid, Set.fromList (spentOf summary)) | (tid, summary, _) <- named]) $ \tid ->
+    throwError $
+      ("The transaction says that it replaces " <> shortHashText tid)
+        <> (", but it spends none of the coins that " <> shortHashText tid <> " spends")
   return
     Replaced
-      { replacedSpent = Set.fromList [outpoint | s <- summaries, input <- Map.elems s.summaryMyInputs, outpoint <- input.myInputsOutpoints],
+      { replacedSpent = Set.fromList (concatMap spentOf summaries),
         replacedPaid = nub $ concatMap (Map.keys . (.summaryMyOutputs)) summaries,
-        replacedRows = mapMaybe snd (catMaybes found)
+        replacedRows = [row | (_, _, Just row) <- named]
       }
+  where
+    spentOf :: TxSummary -> [OutPoint]
+    spentOf summary = concatMap (.myInputsOutpoints) (Map.elems summary.summaryMyInputs)
+
+-- | The transactions that a transaction does not replace, among those it
+-- names as replaced, each given with the coins of the pool it spends.
+--
+-- A replacement spends a coin of the transaction it replaces: a node
+-- holds two transactions for one coin, and keeps one of them (BIP 125).
+-- A transaction that spends an output of the one replaced goes with it,
+-- so a replacement names that one too, as bumpfee names the payments
+-- that spend the change of a stuck one
+-- ('Haskoin.Wallet.Tx.BumpFee.spendingChildren'). Any other transaction
+-- stays on the network beside this one, which replaces nothing of it.
+--
+-- The coins of the pool are enough to tell. A transaction of the pool
+-- that the wallet can replace spends one, and the output that a child
+-- spends is a coin of the pool too. One that only pays the pool spends
+-- none: its sender alone replaces it.
+notReplaced :: Tx -> [(TxHash, Set OutPoint)] -> [TxHash]
+notReplaced tx named = [tid | (tid, _) <- named, tid `Set.notMember` withChildren rivals]
+  where
+    spent = Set.fromList ((.outpoint) <$> tx.inputs)
+    rivals = Set.fromList [tid | (tid, coins) <- named, not (Set.disjoint coins spent)]
+    withChildren replaced
+      | Set.null children = replaced
+      | otherwise = withChildren (replaced <> children)
+      where
+        children = Set.fromList [tid | (tid, coins) <- named, tid `Set.notMember` replaced, any ((`Set.member` replaced) . (.hash)) coins]
 
 {- Deleting and retiring -}
 
@@ -1794,15 +1835,23 @@ sendSigned cfg storeOn beforeSending activeM netM tsd = do
 -- the sending. The addresses it pays may be generated by then, which a
 -- refusal leaves: they are addresses of the portfolio, and the
 -- transaction may confirm.
+--
+-- A file may name a transaction that its own does not replace, which
+-- importtx refuses ('replacedBy'). Its transaction left too, and spends
+-- coins of the portfolio: it is kept without what it says it replaces.
 keptAsSent :: (MonadUnliftIO m) => Pool -> TxSignData -> ExceptT String (DB m) (Maybe Sent)
 keptAsSent pool tsd = do
-  imported <- lift . runExceptT $ importPendingTx pool tsd
+  imported <- lift . runExceptT $ importPendingTx pool tsd `catchError` withoutClaim
   case imported of
     Left _ -> return Nothing
     Right pendingHash -> do
       lift $ markSent (txSignDataTx tsd)
       place <- poolPlace pool
       Just . SentPending place <$> (pendingSummary =<< requirePendingTx pendingHash)
+  where
+    withoutClaim refusal
+      | null tsd.txSignDataReplaces = throwError refusal
+      | otherwise = importPendingTx pool tsd {txSignDataReplaces = []}
 
 -- | Delete a pending transaction, named by either of its hashes, freeing
 -- the coins it held. One the user sent is abandoned only when the store

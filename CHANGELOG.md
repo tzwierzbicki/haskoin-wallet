@@ -461,6 +461,10 @@ changes:
   index 1000000 of a chain. A computer that syncs the portfolio warns, before
   it signs or sends, of an output that a wallet restored from the mnemonic
   would not find. An offline computer cannot tell, and does not warn.
+- **A transaction file cannot claim to replace a payment.** `importtx`
+  refuses a file that names a transaction it replaces and spends none of its
+  coins. Such a file locked the coins of that payment, and deleted the
+  payment once the file was sent.
 - **`hw` says when the network takes a transaction file.** Before it signs or
   sends, it warns of a relative lock, which `hw` never writes, and says when
   a lock time has no effect.

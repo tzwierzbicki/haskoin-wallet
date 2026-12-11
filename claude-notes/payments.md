@@ -6,15 +6,15 @@ pending transaction, its change address and the coins it holds.
 ## The change address
 
 - No row says that a change address is taken. `changeAddress` in
-  `Database/PendingTx.hs` gives the lowest one that has no transaction and
-  that no pending transaction pays. Every new pending transaction takes one
-  in `insertPendingTx`, and gives it back in `removePendingTx`.
+  `Database/PendingTx.hs` gives the lowest one with no transaction that no
+  pending transaction pays: `insertPendingTx` takes it, `removePendingTx` frees it.
 - A change address that a pending transaction pays needs its row:
   `nextChangeAddress` leaves out the held paths among the rows only, and
   then generates the next index without a look at them. For a file of
   another computer, `generatePaidAddresses` makes the row in `insertPendingTx`.
-- `insertPendingTx` refuses a coin the wallet lacks before an address it
-  lacks: with no coins, as offline, `importtx` stops at the coin.
+- `insertPendingTx` checks the coins spent, not their addresses: offline,
+  with no coins, `importtx` stops at the coin. The "replaces" field of a file
+  is checked by `replacedBy` at each import and sending (`notReplaced`).
 
 ## What a pending transaction holds
 

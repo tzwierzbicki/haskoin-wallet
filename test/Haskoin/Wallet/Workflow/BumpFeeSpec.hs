@@ -19,8 +19,10 @@ import Haskoin.Wallet.Database.Address (CoinBalance (..))
 import Haskoin.Wallet.Database.Coin (CoinLock (..), LeftReason (..))
 import Haskoin.Wallet.Database.TxInfo
 import Haskoin.Wallet.HwTestUtils
+import Haskoin.Wallet.Keys (legacyPath)
 import Haskoin.Wallet.Store (PublishFailure (..))
 import Haskoin.Wallet.TestUtils
+import Haskoin.Wallet.Tx.SignData (TxSignData (..), noLabel)
 import Haskoin.Wallet.Workflow.TestUtils
 import Numeric.Natural (Natural)
 import System.Exit (ExitCode (..))
@@ -748,6 +750,39 @@ bumpFeeSpec = do
         stuck <- withCostlyChild home
         bumped <- txOf =<< answer home ["bumpfee", stuck, "--fee-rate", "54"] ["y"]
         feeOf bumped `shouldBe` 14040
+
+  describe "A file that names the payments it replaces" $ do
+    -- As the file of a replacement made on another computer of the
+    -- wallet: the wallet no longer holds it when its file comes in
+    it "is taken when bumpfee wrote it for a stuck payment and the payment that spends its change" $
+      withChain paidChain $ \home _ -> do
+        stuck <- sentPayment home
+        _ <- answer home ["sync"] []
+        childNosig <- nosigOf =<< txOf =<< answer home ["preparetx", fixedTo (otherAddr 1) "0.0001", "--fee-rate", "50"] []
+        child <- signAndSend home childNosig
+        replacement <- nosigOf =<< txOf =<< answer home ["bumpfee", stuck, "--fee-rate", "54", "--output", home </> "bump.psbt"] ["y"]
+        _ <- answer home ["deletetx", replacement, "--yes"] []
+        imported <- txOf =<< answer home ["importtx", home </> "bump.psbt"] []
+        sort (replacesOf imported) `shouldBe` sort [stuck, child]
+
+    -- The file is from somebody else: it pays the wallet 9000 from a coin
+    -- of another wallet, and names the stuck payment as the transaction
+    -- it replaces. A replacement spends a coin of the transaction it
+    -- replaces (BIP 125), and this file spends none. Held as a
+    -- replacement, it would lock the change of the stuck payment, the
+    -- 27740 that no block holds yet.
+    it "is refused when it spends none of the coins of a payment it names, whose change stays free" $
+      withChain paidChain $ \home _ -> do
+        stuck <- sentPayment home
+        _ <- answer home ["sync"] []
+        stuckId <- maybe (fail "Not the id of a transaction") return (hexToTxHash (Text.pack stuck))
+        let outsideCoin = spendingTx [(fakeTxHash 7, 0)] [(otherAddr 3, 10000)]
+            claim = TxSignData (spendingTx [(txHash outsideCoin, 0)] [(externalAddr 0, 9000)]) [outsideCoin] [] [legacyPath (Deriv :/ idx 0 :/ idx 0)] Nothing Nothing [stuckId] noLabel
+        writeTxFile (home </> "claim.psbt") claim
+        (errorOf <$> hwJson home ["importtx", home </> "claim.psbt"] [])
+          `shouldReturn` Right (Text.pack ("The transaction says that it replaces " <> shortOf stuck <> ", but it spends none of the coins that " <> shortOf stuck <> " spends"))
+        (fmap (map (\(_, value, _, lock, spendable) -> (value, lock, spendable))) . coinsShown <$> hwJson home ["coins"] [])
+          `shouldReturn` Right [(27740, Nothing, True)]
 
   describe "A stuck payment replaced from an online computer" $
     -- The command that sends the replacement syncs the wallet: the

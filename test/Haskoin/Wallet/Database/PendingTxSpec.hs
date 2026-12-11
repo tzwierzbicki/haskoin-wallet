@@ -276,6 +276,15 @@ sweepOfSecondFunding :: TxSignData
 sweepOfSecondFunding =
   TxSignData (spendingTx [(txHash secondFunding, 0)] [(externalAddr2, 9000)]) [secondFunding] [] [legacyPath (Deriv :/ idx 0 :/ idx 0)] Nothing Nothing [] noLabel
 
+-- | The transaction of a file that somebody else wrote: it pays 9000 to
+-- the first receiving address of the account, from a coin of another
+-- wallet, and names the transactions given as those it replaces
+claimingToReplace :: [TxHash] -> TxSignData
+claimingToReplace named =
+  TxSignData (spendingTx [(txHash outsideCoin, 0)] [(externalAddr 0, 9000)]) [outsideCoin] [] [legacyPath (Deriv :/ idx 0 :/ idx 0)] Nothing Nothing named noLabel
+  where
+    outsideCoin = spendingTx [(fakeTxHash 7, 0)] [(otherAddr 3, 10000)]
+
 -- | When a transaction in preparation was created, if the wallet holds it
 createdOf :: TxInfo -> Maybe UTCTime
 createdOf info = case txInfoStatus info of
@@ -592,6 +601,43 @@ importingSpec =
         -- payment still holds its coin
         deleteTx (const (toStore emptyStore)) sweepHash `dbShouldBeE` (0, 0)
         lockedCoins accId `dbShouldBeE` [(externalAddr 0, True)]
+    -- A replacement spends a coin of the transaction it replaces (BIP
+    -- 125). The file names the signed payment fecdc9bb, which spends the
+    -- coin of 20000, and spends a coin of another wallet: held as its
+    -- replacement, it would lock the coins of the payment, and delete
+    -- the payment once sent.
+    it "refuses a transaction that says it replaces a pending payment and spends none of its coins" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        (pendingHash, signed) <- signedPending cfg accId
+        lift $
+          dbShouldFailWith "The transaction says that it replaces fecdc9bb, but it spends none of the coins that fecdc9bb spends" $
+            importTo accId (claimingToReplace [txHash (txSignDataTx signed)])
+        ((pendingFlags <$>) <$> pendingOf accId Nothing Nothing)
+          `dbShouldBeE` [Just (pendingHash, True, False, False)]
+    -- The transaction spends the coin 1 of the transaction 9. The stuck
+    -- payment 3 spends that coin too, and the payment 4 spends the
+    -- change of the stuck one, its output 1.
+    it "replaces the transaction whose coin it spends, and the one that spends an output of that transaction" $
+      notReplaced
+        (spendingTx [(fakeTxHash 9, 1)] [(otherAddr 0, 8000)])
+        [(fakeTxHash 3, Set.fromList [OutPoint (fakeTxHash 9) 1]), (fakeTxHash 4, Set.fromList [OutPoint (fakeTxHash 3) 1])]
+        `shouldBe` []
+    -- The payment 3 spends another coin of the transaction 9, so both
+    -- transactions stay on the network beside this one
+    it "replaces neither a transaction none of whose coins it spends, nor the one that spends an output of that transaction" $
+      notReplaced
+        (spendingTx [(fakeTxHash 9, 1)] [(otherAddr 0, 8000)])
+        [(fakeTxHash 3, Set.fromList [OutPoint (fakeTxHash 9) 0]), (fakeTxHash 4, Set.fromList [OutPoint (fakeTxHash 3) 1])]
+        `shouldBe` [fakeTxHash 3, fakeTxHash 4]
+    -- The sweep alone is imported, in the test above
+    it "refuses a Bitcoin Cash transaction that names a transaction it replaces" $
+      inDatabaseE $ do
+        (cashId, _) <- testNewAccBch
+        _ <- genExtAddress cfg cashId ""
+        lift $
+          dbShouldFailWith "The transaction says that it replaces another one, but Bitcoin Cash replaces no transaction: its nodes keep the first one they see" $
+            importTo cashId cashSweepOfFunding {txSignDataReplaces = [fakeTxHash 3]}
     -- 14e52a55 is the short id of the funding transaction
     it "refuses a transaction spending a coin the user locked, and names the coin and unlockcoin" $
       inDatabaseE $ do
@@ -1237,6 +1283,26 @@ sendingFileSpec =
         liftIO $ sent `shouldBe` SentOutside btc (txHash (txSignDataTx signed))
         ((pendingFlags <$>) <$> pendingOf accId Nothing Nothing)
           `dbShouldBeE` [Just ((other, False, False, False))]
+    -- The file spends the coin of 20000, and names as replaced a pending
+    -- payment that spends the coin of 10000 whole: 9808 and 192 of fee,
+    -- with no change. importtx refuses such a file. The store took the
+    -- transaction all the same, so the wallet keeps it, without the claim.
+    it "keeps such a transaction without the payment it wrongly says it replaces, and leaves that payment as it was" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        fundAccountTwice cfg accId
+        unsigned <- payment cfg accId [OutPoint (txHash funding) 0] (otherAddr 0) 8000
+        other <- payment cfg accId [OutPoint (txHash secondFunding) 0] (otherAddr 1) 9808
+        otherHash <- importTo accId other
+        (signed, _) <- liftEither $ signWalletTx btc unsigned {txSignDataReplaces = [txHash (txSignDataTx other)]} [(Bip44, testAccountKey)]
+        let pendingHash = nosigHash (txSignDataTx signed)
+        (sent, _) <- sendSigned cfg (const (toStore emptyStore)) withoutAsking Nothing (Just btc) signed
+        liftIO $ case sent of
+          SentPending _ info -> pendingFlags info `shouldBe` Just (pendingHash, True, True, False)
+          SentOutside _ _ -> expectationFailure "A transaction of the wallet that the store does not list was not kept"
+        ((.pendingTxData.txSignDataReplaces) <$> requirePendingTx pendingHash) `dbShouldBeE` []
+        (pendingFlags <$> (requirePendingTx otherHash >>= pendingSummary))
+          `dbShouldBeE` Just (otherHash, False, False, False)
     -- The payment is never held, as a file prepared elsewhere: its nosigHash
     -- is that of its transaction
     it "gives the step before sending a transaction the wallet does not hold, on the network of its file" $

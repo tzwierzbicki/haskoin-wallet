@@ -31,7 +31,10 @@ identifier `hw`. Other software ignores these fields. They hold:
 
 - The network.
 - The fee rate the transaction was built for.
-- For a replacement, the transactions that it replaces.
+- For a replacement, the transactions that it replaces. `hw` checks them
+  against the coins that the transaction spends:
+  [`importtx`](transactions.md#hw-importtx) refuses a file that names a
+  transaction it does not replace.
 - The label of the transaction.
 - The labels of the addresses of the portfolio that the transaction spends
   from or pays.

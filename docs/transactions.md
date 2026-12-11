@@ -604,6 +604,18 @@ with its portfolio when it is not the active one:
 885c608d spends already. hw deletetx 885c608d deletes that transaction and
 frees the coin`.
 
+`importtx` also refuses a file that names a transaction it does not replace.
+The file of a replacement names the transactions that it replaces, and anyone
+who handles the file can change these names. A replacement spends a coin of
+each transaction it replaces, or that transaction spends an output of another
+one it replaces, as when [`bumpfee`](payments.md#hw-bumpfee) replaces a stuck
+payment and the payment that spends its change. For any other transaction
+that the file names, `importtx` says: `The transaction says that it replaces
+89c70fb2, but it spends none of the coins that 89c70fb2 spends`. Held as a
+replacement of your payment, such a file would lock the coins of that
+payment. On Bitcoin Cash, where no transaction replaces another, `importtx`
+refuses every file that names one.
+
 `importtx` also refuses a file that pays an address of the portfolio more
 than a thousand past the last used address of its chain, further than a
 payment of `hw` goes. A file can name any path, and `hw` does not generate
