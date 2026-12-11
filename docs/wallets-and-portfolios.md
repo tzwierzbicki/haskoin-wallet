@@ -2651,8 +2651,7 @@ Next, delete the pending transaction that was not sent again, to free its coins:
   hw deletetx 3f2a9c1e
 ```
 
-The server may also take the transaction and then not list it. Its node may
-have refused the transaction and given the server no reason, or the server
+The server may also take the transaction and then not list it. The server
 may be late: the network may have the transaction. So `sync` waits up to ten
 seconds for the server to list what it sent again, and counts as sent again
 only what the server lists. It names each transaction that is still missing
@@ -2663,7 +2662,7 @@ $ hw sync
 portfolio0  btc
   total 0.00050000 btc, spendable 0.00000000 btc, unspendable 0.00050000 btc, 1 coin
   synced at block 800002
-  3f2a9c1e sent again, not listed: The transaction was handed to the network but the store has not seen it after 10 seconds. A node says nothing of a transaction it refuses, so its fee may be too low for the network
+  3f2a9c1e sent again, not listed: The transaction was handed to the network but the store has not seen it after 10 seconds
 
 To give up the pending transaction that the server does not list:
   hw deletetx 3f2a9c1e

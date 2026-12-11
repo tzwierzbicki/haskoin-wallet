@@ -19,9 +19,11 @@ import Control.Monad.Reader (MonadIO (..), MonadTrans (lift))
 import Data.Bifunctor (first)
 import Data.Default (def)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
+import Data.List (intercalate)
 import Data.List.Split (chunksOf)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
+import Data.Maybe (fromMaybe)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
 import qualified Data.Text as Text
@@ -148,7 +150,7 @@ checkHealth = withExceptT healthMessage . storeHealth
 -- blocks, the node's best block is older than the store allows, its
 -- database takes no writes, or it is still preparing its database.
 -- Nothing of its mempool decides it: the checks of the mempool and of
--- the prices never fail. One state of its mempool still keeps hw away
+-- the prices never fail. Some states of its mempool still keep hw away
 -- from a healthy store for a while ('storeRefusal').
 --
 -- A degraded check leaves the store healthy and says that its operator
@@ -158,58 +160,187 @@ storeIsWell :: Store.Health -> Bool
 storeIsWell health = health.ok
 
 -- | The message of a store that answers its health check and is not well
--- ('storeIsWell'): what each check that fails found, in the words of the
--- store. hw said "The indexer health check has failed" before, whatever
--- the reason, and the user could not tell a store that lost its node from
--- one that is catching up, which only needs a moment.
+-- ('storeIsWell'), with the reason of each check that fails
+-- ('failingReasons'). hw said "The indexer health check has failed"
+-- before, whatever the reason, and the user could not tell a store that
+-- lost its node from one that is catching up, which only needs a moment.
 --
--- The store of a quiet chain says it is not well too: one whose best block
--- is older than the store allows. A test network can stay that quiet for
--- hours, with a store that has all of its chain. The check of the blocks
+-- The reasons are in the words of hw, from the data of each check. The
+-- store has a text for each check too, which hw does not show for a check
+-- it knows: it is written for the operator of the store, with the names of
+-- its parts (RocksDB, ZeroMQ, the keeper of a fleet), and its words change
+-- between versions of the store. hw shows that text for a check that it
+-- does not know, or that fails for a reason its data does not show, so
+-- that a failure is never left without a reason.
+--
+-- The store of a quiet chain says it is not well too: one whose last
+-- block is older than the store allows. A test network can stay that
+-- quiet for hours, with a store that has all of its chain. The message
 -- gives the two ages then, so that the user sees that nothing else is
 -- wrong.
 unhealthyStore :: Text -> Store.Health -> String
 unhealthyStore host health =
-  "The store at " <> cs host <> " says it is not healthy. " <> unwords reasons
+  "The store at " <> cs host <> " says it is not healthy" <> known <> inItsWords
   where
-    reasons = case [cs check.text | check <- health.checks, not check.ok] of
-      [] -> [cs health.text]
-      texts -> texts
+    reasons = [failingReasons check | check <- health.checks, not check.ok]
+    known = case concat [found | Right found <- reasons] of
+      [] -> ""
+      found -> ": " <> intercalate ", and " found
+    inItsWords = case [cs said | Left said <- reasons] of
+      [] -> ""
+      said -> ". In its words: " <> unwords said
+
+-- | Why a check of a store fails, in the words of hw, from the data of
+-- the check: 'Right', with a reason for each thing that fails it. 'Left',
+-- with the text of the store, for a check of a kind that hw does not know
+-- and for one whose data shows nothing that fails: a later version of the
+-- store may fail a check for a reason that this hw cannot read.
+failingReasons :: Store.Check -> Either Text [String]
+failingReasons check = case reasons of
+  [] -> Left check.text
+  found -> Right found
+  where
+    reasons = case check.detail of
+      Store.PreparationDetail preparation -> [preparationReason preparation.phase]
+      Store.NodeDetail node -> nodeReasons node
+      Store.BlocksDetail blocks -> blocksReasons blocks
+      Store.DatabaseDetail database -> databaseReasons database
+      Store.FleetDetail fleet -> fleetReasons fleet
+      _ -> []
+
+-- | What a store that is not ready yet is doing, which fails its health
+-- until it is done: a start takes a moment, and a store that builds its
+-- database for the first time takes hours
+preparationReason :: Store.PreparePhase -> String
+preparationReason phase = case phase of
+  Store.PrepareStarting -> "it is starting"
+  Store.PrepareAsking -> "it is starting"
+  Store.PrepareWaitingForNode -> "it is starting, and its node does not answer yet"
+  Store.PrepareWaitingForDownload -> "its node is still downloading the chain"
+  Store.PrepareWaitingForIndex -> "its node is still building an index that the store needs"
+  Store.PrepareBootstrap -> "it is building its database"
+
+-- | What fails the check of the node of a store. A store reads the chain
+-- and the unconfirmed transactions from one node, so it is only as good
+-- as that node. The reason of a store that stopped following its node is
+-- the store's own: it has no fixed list of them.
+nodeReasons :: Store.NodeHealth -> [String]
+nodeReasons node =
+  ["its node does not answer" | not node.rpc]
+    -- The first check of every start, which needs the node: a node that
+    -- does not answer is the reason then
+    <> ["it is checking its chain against its node, as after each start" | node.rpc, Nothing <- [node.stop], Just _ <- [node.checking]]
+    <> ["it gets no news of new blocks and transactions from its node" | not node.zmq]
+    <> ["its node is still downloading the chain" | not node.synced]
+    <> ["it stopped following its node (" <> cs why <> ")" | Just why <- [node.stop]]
+
+-- | What fails the check of the blocks of a store: its index is further
+-- behind the best block of its node than it allows, or that block is
+-- older than it allows
+blocksReasons :: Store.BlocksHealth -> [String]
+blocksReasons blocks =
+  [behind | maybe True (> toInteger blocks.maxLag) lag]
+    <> ["its last block is " <> spanText (toInteger blocks.age) <> " old, and it allows " <> spanText (toInteger blocks.maxAge) | blocks.age > blocks.maxAge]
+  where
+    lag = Store.blocksLag blocks
+    behind = case lag of
+      Nothing -> "it does not know the best block of its node yet"
+      Just 1 -> "its index is 1 block behind the chain it knows"
+      Just far -> "its index is " <> show far <> " blocks behind the chain it knows"
+
+-- | What fails the check of the database of a store. RocksDB stops the
+-- writes of the store when it falls behind with its compactions: the
+-- store then imports nothing.
+databaseReasons :: Store.DatabaseHealth -> [String]
+databaseReasons database = case database.writes of
+  Just Store.WritesStopped -> ["its database takes no writes, so it imports nothing"]
+  Nothing -> ["it cannot tell whether its database takes writes"]
+  Just _ -> []
+
+-- | What fails the check of the fleet of a store. The stores of one
+-- operator that share their unconfirmed transactions answer from one
+-- block, and one whose node disagrees with the others answers nothing.
+fleetReasons :: Store.FleetHealth -> [String]
+fleetReasons fleet =
+  ["its node follows another chain than the stores it works with" | fleet.conflict]
+    <> ["its node is behind the stores it works with" | fleet.behind]
+
+-- | A number of seconds in round words, by the largest unit that gives a
+-- whole count of at least two: "45 seconds", "30 minutes", "4 hours",
+-- "3 days"
+spanText :: Integer -> String
+spanText seconds
+  | seconds < 120 = count seconds "second"
+  | seconds < 2 * 3600 = count (seconds `div` 60) "minute"
+  | seconds < 2 * 86400 = count (seconds `div` 3600) "hour"
+  | otherwise = count (seconds `div` 86400) "day"
+  where
+    count 1 unit = "1 " <> unit
+    count n unit = show n <> " " <> unit <> "s"
 
 -- | Why a store that answers its health check cannot serve hw, if it
--- cannot: it is not well ('unhealthyStore'), or it is still loading the
--- unconfirmed transactions of its node ('mempoolLoading'). A store that is
--- not well gets that message alone, since it says what to wait for.
+-- cannot: it is not well ('unhealthyStore'), it does not have every
+-- unconfirmed transaction of its node ('mempoolLoading'), or it does not
+-- say so in a way hw can read ('mempoolUnread'). A store that is not well
+-- gets that message alone, since it says what to wait for.
 storeRefusal :: Text -> Store.Health -> Maybe String
 storeRefusal host health
   | not (storeIsWell health) = Just (unhealthyStore host health)
+  | mempoolUnread health = Just (unreadMempool host health)
   | mempoolLoading health = Just ("The store at " <> cs host <> " is still loading its unconfirmed transactions. Try again in a few minutes")
   | otherwise = Nothing
 
--- | Whether a store says that its mempool does not hold its node's yet:
--- from its start, until it has taken in the node's mempool once (the
--- check @mempool@ is not @primed@), or while the shared mempool of its
--- fleet fills again from a node after it lost what it had (the check
--- @fleet@ is @rebuilding@). The store returns part of the unconfirmed
--- transactions of its node until then. A sync would take a transaction of
--- the wallet that the store does not return for one that left the
--- network, and mark it dead ('Haskoin.Wallet.Sync.deadTransactions'), and
--- the store may list the coins it spends as unspent. So every command
--- that asks the store about its chain refuses it until then, as it
--- refuses a store that is not well: the wait is short, and the
--- alternative is a balance that is wrong until the next sync.
+-- | Whether a store says that its mempool does not hold its node's: the
+-- check @mempool@ is not @synced@, or the shared mempool of its fleet
+-- fills again from a node after it lost what it had (the check @fleet@ is
+-- @rebuilding@). A store is not synced from its start until it has taken
+-- in the mempool of its node, after a reorganisation of the chain until it
+-- has taken back the transactions of the blocks that the chain left, and
+-- whenever it reads the mempool of its node again.
 --
--- A store whose mempool was full once and is not @synced@ for a moment,
--- as when it reads its node's mempool again after a gap in the node's
--- messages, is taken: it still has what it had. So is a report without
--- these checks.
+-- The store returns part of the unconfirmed transactions of its node until
+-- then. A sync would take a transaction of the wallet that the store does
+-- not return for one that left the network, and mark it dead
+-- ('Haskoin.Wallet.Sync.deadTransactions'), and the store may list the
+-- coins it spends as unspent. So every command that asks the store about
+-- its chain refuses it until then, as it refuses a store that is not
+-- well: the alternative is a balance that is wrong until the next sync.
+--
+-- The wait is short most of the time, and can last until the next block:
+-- a store whose mempool refused a transaction of its node says that it is
+-- not synced until then, with nothing missing that hw could see. A later
+-- Haskoin Store says apart when a reorganisation left its mempool short
+-- (@restoring@), which the store of this version of hw does not: hw then
+-- refuses on that and takes a store that is only not synced.
+--
+-- A report without these checks is taken.
 mempoolLoading :: Store.Health -> Bool
 mempoolLoading health = any loading health.checks
   where
     loading check = case check.detail of
-      Store.MempoolDetail mempool -> not mempool.primed
+      Store.MempoolDetail mempool -> not mempool.synced
       Store.FleetDetail fleet -> fleet.rebuilding
       _ -> False
+
+-- | Whether the store has a check of its mempool or of its fleet that hw
+-- cannot read: haskoin-core keeps the data of such a check as it came. It
+-- is the answer of another version of Haskoin Store than the one hw is
+-- built for, with a field more or less. hw cannot tell then whether the
+-- store has every unconfirmed transaction of its node, and a guess either
+-- way is wrong for some store: hw refuses it, as the safe side
+-- ('mempoolLoading' says what a store that lacks some would cost).
+mempoolUnread :: Store.Health -> Bool
+mempoolUnread health = or [kind `elem` ["mempool", "fleet"] | check <- health.checks, Store.OtherDetail kind _ <- [check.detail]]
+
+-- | The message of a store whose report of its mempool hw cannot read
+-- ('mempoolUnread'), with the version of the store when it says it
+unreadMempool :: Text -> Store.Health -> String
+unreadMempool host health =
+  "hw cannot read what the store at " <> cs host <> version <> " says of its unconfirmed transactions. This hw and that store do not go together: one of them needs an upgrade"
+  where
+    version = case [service.version | check <- health.checks, Store.ServiceDetail service <- [check.detail]] of
+      said : _ -> " (Haskoin Store " <> cs said <> ")"
+      [] -> ""
 
 -- | The network that a store serves, as the check @service@ of its health
 -- names it, if it has one
@@ -348,10 +479,28 @@ callFailure host failure = case failure of
   Warpy.Refused _ err -> CallFailed (apiError host err)
   Warpy.Unexpected status _ -> CallFailed (unreadableError host (statusCode status))
   Warpy.Undecodable _ why -> CallFailed (unreadableAnswer host (cs why))
-  Warpy.AnswerTooLarge limit -> CallFailed ("The store at " <> cs host <> " sent an answer larger than " <> show limit <> " bytes, the most hw reads")
-  Warpy.Redirected status location ->
-    CallFailed ("The store at " <> cs host <> " sent hw to " <> cs location <> " (HTTP " <> show (statusCode status) <> "). hw follows no redirect: if the store is there, give that address in the configuration")
+  Warpy.AnswerTooLarge limit -> CallFailed ("The store at " <> cs host <> " sent an answer of more than " <> show (limit `div` (1024 * 1024)) <> " MiB, which hw does not read")
+  Warpy.Redirected status location -> CallFailed (redirectedStore host (statusCode status) location)
   Warpy.Unwritable _ why -> CallFailed ("hw cannot ask the store at " <> cs host <> " this question: " <> cs why)
+
+-- | The message of a store that answered a question with a redirect, with
+-- its HTTP status and the address it names. hw follows none: it asks the
+-- address that the configuration names, and no other, so that a server
+-- cannot send the addresses of a wallet to a server the user did not
+-- choose.
+redirectedStore :: Text -> Int -> Text -> String
+redirectedStore host status location =
+  "The store at " <> cs host <> " sent hw to " <> cs location <> " (HTTP " <> show status <> "). hw follows no redirect: if the store is there, give that address in the configuration"
+
+-- | The address of a store, from the address a redirect of its health
+-- check names, which is that of the page of the check: a server that
+-- moved to https:\/\/ sends @http:\/\/host\/btc\/health@ to
+-- @https:\/\/host\/btc\/health@. The message tells the user to give the
+-- address in the configuration, so it must be the address of the store.
+-- The health check is the first question of every command, so it is the
+-- one a redirect answers.
+storeOfHealthPage :: Text -> Text
+storeOfHealthPage location = fromMaybe location (Text.stripSuffix "health" location)
 
 -- | Why a question to the store at the host failed: its address is no
 -- web address, and nothing was sent, as for a host hw could not reach;
@@ -373,13 +522,26 @@ apiError host err = case err of
 -- connection timed out (the client says it took longer than the bound on
 -- the call), its TLS handshake failed, or it failed. A TLS handshake that
 -- fails is most often an address that starts with https:\/\/ for a server
--- that takes plain HTTP, so the reason says it.
+-- that takes plain HTTP, so the reason says it. It keeps what the TLS
+-- library said ('tlsWords'): a certificate hw refuses fails the handshake
+-- too.
 unreachedReason :: Text -> String
 unreachedReason why
   | "took longer than the bound" `Text.isInfixOf` why = "the connection timed out"
   | "HandshakeFailed" `Text.isInfixOf` why =
-      "its TLS handshake failed (" <> cs why <> "). A server that takes plain HTTP fails this way when its address starts with https://"
+      "its TLS handshake failed (" <> tlsWords why <> "). A server that takes plain HTTP fails this way when its address starts with https://"
   | otherwise = "the connection failed"
+
+-- | What the TLS library said of a handshake that failed, from the text
+-- the client gives of it: the Haskell value of the failure, as
+-- @HandshakeFailed (Error_Protocol \"record exceeding maximum size\"
+-- RecordOverflow)@. The words in quotes are the reason, and the names
+-- around them mean nothing to a user. A failure with no words in quotes
+-- is shown whole.
+tlsWords :: Text -> String
+tlsWords why = case reads (cs (snd (Text.breakOn "\"" why))) of
+  (said, _) : _ -> said
+  [] -> cs why
 
 -- | Why a store that was reached gave no answer, from what the client
 -- said. It says it with the name of the failure of its HTTP library, as
@@ -410,6 +572,17 @@ systemWords message = case Text.breakOnEnd "(" message of
 -- library. The client of Haskoin Store sets no bound of its own.
 answerWait :: Int
 answerWait = 30 * 1000000
+
+-- | The most bytes hw reads of one answer of the store: 64 MiB. The
+-- largest answer hw asks for is the transactions of a block. In JSON,
+-- those of a full block of 1.6 MB took 6.7 MB, so the limit leaves room
+-- for about ten of them. The answers about a wallet's addresses and
+-- transactions, a hundred at a time ('requestBatch'), are far smaller. A
+-- store that sends more is refused before the answer is decoded: a body
+-- without end, read in full, filled 1.28 GB in half a second. The client
+-- of Haskoin Store reads 512 MiB unless it is told.
+answerLimit :: Int
+answerLimit = 64 * 1024 * 1024
 
 {- Connections -}
 
@@ -456,7 +629,7 @@ storeClient (Connections cell) net host =
         { network = net,
           url = host,
           socket = Nothing,
-          settings = defaultTransportSettings {timeout = Just answerWait},
+          settings = defaultTransportSettings {timeout = Just answerWait, maxAnswer = Just answerLimit},
           limits = unknownLimits,
           recovery = Nothing
         }
@@ -612,8 +785,8 @@ noStore net =
 -- | The store of hw on a network: the web API of the haskoin-store at
 -- the address given, asked through the clients of the run
 -- ('newConnections'). Each question is an endpoint of the API of Haskoin
--- Store 3 ("Haskoin.Store.Api"), which says its path, its parameters and
--- the JSON of its answer.
+-- Store 3 (the modules under @Haskoin.Store.Api@), which says its path,
+-- its parameters and the JSON of its answer.
 webStore :: Connections -> Network -> Text -> Store
 webStore connections net host =
   Store
@@ -626,6 +799,7 @@ webStore connections net host =
         case answer of
           Left (Right (Warpy.Refused status _)) | statusCode status == 404 -> throwError (Unhealthy (noStoreThere host net))
           Left (Right (Warpy.Unexpected status _)) | statusCode status == 404 -> throwError (Unhealthy (noStoreThere host net))
+          Left (Right (Warpy.Redirected status location)) -> throwError (Unhealthy (redirectedStore host (statusCode status) (storeOfHealthPage location)))
           Left failure -> case askFailure host failure of
             HostUnreached reason -> throwError (Unreachable host reason)
             CallFailed message -> throwError (Unhealthy message)
@@ -958,12 +1132,19 @@ listedWithin pause asks store txids
         then return listed
         else liftIO (threadDelay pause) >> (listed <>) <$> listedWithin pause (asks - 1) store missing
 
--- | What a sending answers when the store has not listed the
--- transaction. What the wallet keeps of the transaction is not said
--- here: the command says it, and a transaction from outside the wallet
--- is not kept.
+-- | What a sending answers when the store took the transaction and has
+-- not listed it when the wait ended, and what sync says of a transaction
+-- it sent again that ends so. A Haskoin Store hands a transaction to its
+-- node and answers with the reason of the node when the node refuses it,
+-- so the node has this one: the store is late, or its own mempool did not
+-- take the transaction. What the wallet keeps of the transaction is not
+-- said here: the command says it, and a transaction from outside the
+-- wallet is not kept.
 notAccepted :: String
-notAccepted = handedNotListed
+notAccepted =
+  "The transaction was handed to the network but the store has not seen it after "
+    <> show acceptanceWait
+    <> " seconds"
 
 -- | What a sending answers when the store took the transaction and then
 -- failed, with its failure, before it said whether it lists the
@@ -971,18 +1152,3 @@ notAccepted = handedNotListed
 listingUnknown :: String -> String
 listingUnknown failure =
   "The transaction was handed to the network, and the store then failed before it said whether it has seen it. " <> failure
-
--- | What sync says of a transaction it sent again that the store took and
--- has not listed. The store gave no reason, and the usual one is a fee
--- under what the nodes relay: a node of Bitcoin says nothing to a peer of
--- a transaction it refuses.
-notListedAgain :: String
-notListedAgain = handedNotListed <> ". A node says nothing of a transaction it refuses, so its fee may be too low for the network"
-
--- | The first sentence of both, without its full stop: the store took
--- the transaction, and the wait for it ended
-handedNotListed :: String
-handedNotListed =
-  "The transaction was handed to the network but the store has not seen it after "
-    <> show acceptanceWait
-    <> " seconds"

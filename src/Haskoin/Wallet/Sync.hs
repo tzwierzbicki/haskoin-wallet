@@ -497,7 +497,7 @@ data SyncRes = SyncRes
     syncResNotPublished :: ![(TxHash, String)],
     -- | Transactions the user sent that the store had lost, took again,
     -- and does not list since, each with what hw knows of that
-    -- ('Haskoin.Wallet.Store.notListedAgain'). They stay pending too,
+    -- ('Haskoin.Wallet.Store.notAccepted'). They stay pending too,
     -- and are apart from the others: the network may have these, so the
     -- sync does not say that they were not sent.
     syncResNotListed :: ![(TxHash, String)],
@@ -1111,13 +1111,12 @@ data Resending = Resending
 -- is told what the store said. A store that does not answer has failed,
 -- as on any other question.
 --
--- A store that took a transaction has not said that the network keeps
--- it: a node of Bitcoin says nothing to a peer of a transaction it
--- refuses. So a transaction counts as sent again only once the store
--- lists it ('listedSoon'), as for broadcast. One the store took and does
--- not list in that time is told to the user apart, as sent again and not
--- listed ('notListedAgain'): the network may have it. All of them share
--- one wait.
+-- A store that took a transaction lists it a moment later, once it
+-- has heard of it from its node. So a transaction counts as sent again
+-- only once the store lists it ('listedSoon'), as for broadcast. One the
+-- store took and does not list in that time is told to the user apart,
+-- as sent again and not listed ('notAccepted'): the network may have it.
+-- All of them share one wait.
 --
 -- The first store tells the steps of the sync as it is asked, and the
 -- second is the same store without that. The wait asks the second, so
@@ -1141,7 +1140,7 @@ syncPending store plainStore pool seen = do
     Resending
       { listedAgain = fromIntegral (length back),
         refusedAgain = lefts handed,
-        takenNotListed = [(txid, notListedAgain) | txid <- rights handed, txid `notElem` back],
+        takenNotListed = [(txid, notAccepted) | txid <- rights handed, txid `notElem` back],
         nowInConflict = fromIntegral (length conflicted),
         nowRetired = txHash . txOf . fst <$> done
       }

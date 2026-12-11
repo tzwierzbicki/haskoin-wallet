@@ -512,12 +512,19 @@ The store at https://api.haskoin.com/btc/ answered with an error: StringError
 any other command that needs that server stops. `hw` then says what the
 server reports
 as wrong, so that you can tell a server that is catching up from one that
-lost its nodes:
+lost its node:
 
 ```console
-The store at http://localhost:3000/ says it is not healthy: its index is 6
-blocks behind the chain it knows, and it has no peer
+The store at http://localhost:3000/ says it is not healthy: its node does not
+answer, and its index is 6 blocks behind the chain it knows
 ```
+
+A server that was just installed says `it is building its database`, or `its
+node is still downloading the chain`: that takes hours. One that has just
+started says `it is starting`, or `it is checking its chain against its
+node, as after each start`: that takes a moment. A newer server may fail a
+check that `hw` does not know. `hw` then gives the words of the server,
+after `In its words:`.
 
 A server also says it is not healthy when its last block is older than the
 age it allows. A test network can stay quiet for hours. The message then
@@ -527,17 +534,30 @@ hours`. To allow more, the operator of the server raises its
 not make it unhealthy: a server that has every block answers rightly.
 
 `hw` still waits for one state of a healthy server. A server that has just
-started, has lost its unconfirmed transactions, or has followed the chain
-by more than two blocks at once, loads them again from its nodes. That
-takes it from a second to some twenty seconds, as its operator set it up.
-Until it has them all, it may show fewer than the network has, and a
-payment of the wallet that is not confirmed yet would look gone. `sync` and
-`recover` skip its network then, as for a server that is not healthy, and
-any other command that needs the server stops. Each says why:
+started, has lost its unconfirmed transactions, or has followed a
+reorganisation of the chain, reads them again from its node. Until it has
+them all, it may show fewer than its node has, and a payment of the wallet
+that is not confirmed yet would look gone. `sync` and `recover` skip its
+network then, as for a server that is not healthy, and any other command
+that needs the server stops. Each says why:
 
 ```console
 The store at http://localhost:3000/ is still loading its unconfirmed
 transactions. Try again in a few minutes
+```
+
+This lasts some seconds most of the time. It can last until the next block,
+when the server could not take in one of the transactions of its node.
+
+`hw` reads this state from the health report of the server. A server of
+another version may report it in a way that this `hw` cannot read. `hw`
+cannot tell then whether the server has every unconfirmed transaction, so it
+refuses the server:
+
+```console
+hw cannot read what the store at http://localhost:3000/ (Haskoin Store 3.0.0)
+says of its unconfirmed transactions. This hw and that store do not go together:
+one of them needs an upgrade
 ```
 
 A healthy server may still not have the chain that the wallet synced with:
@@ -545,11 +565,19 @@ after you change the server of a network, for example, or when a server
 starts again with an empty index. [`sync`](wallets-and-portfolios.md#hw-sync) refuses such a server,
 and says how to follow it when its chain is the right one.
 
-A haskoin-store keeps its unconfirmed transactions in a Redis server. When
-that server is down, haskoin-store answers no other request, and the message
-says `its Redis server does not answer`. When its database stops taking
-writes, the server imports no new block, and the message says `its database
-takes no writes, so it imports nothing`.
+When the database of a server stops taking writes, the server imports no
+new block, and the message says `its database takes no writes, so it imports
+nothing`.
+
+`hw` asks the address that the configuration names, and no other. A server
+that moved may answer with a redirect, to an address in `https://` for
+example. `hw` does not follow it, and names the address:
+
+```console
+The store at http://store.example/ sent hw to https://store.example/ (HTTP 301).
+hw follows no redirect: if the store is there, give that address in the
+configuration
+```
 
 Some answers are not an error of haskoin-store at all, such as the error page
 of a proxy. `hw` shows such an answer with its HTTP status only:

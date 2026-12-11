@@ -47,6 +47,10 @@ commands and options have new names, so read
   public server is no longer a default. The setup proposes it for the
   networks you choose. A network without a key has no server, and `sync` and
   `recover` leave it alone.
+- **A server of your own must be Haskoin Store 3.** `hw` 0.10 works with no
+  older haskoin-store. Haskoin Store 3 reads the chain from a node of your
+  own, over its RPC, so a server that only connected to the peers of the
+  network must be set up again.
 - **The test networks are hidden.** Show one before you use it, as in
   `hw setconfig --show-network btctest4`.
 - **A passphrase with accents is now normalized**, as BIP39 asks. A wallet
@@ -302,12 +306,11 @@ Using `hw`:
 - **`hw` needs Haskoin Store 3.** It supports no older server. It asks the
   server through the client of Haskoin Store that haskoin-core holds, in
   JSON, so `hw` 0.9 does not work with such a server. It reads the health
-  report of Haskoin Store 3 as a list of checks, and tells which check
-  failed in the words of the store. It takes the answer of the store to a
-  transaction it hands on: 202 when its node took it, and 400 with the
-  reason of the node when the node refused it. It waits 30 seconds for a
-  connection and for the start of an answer, and reads no answer of more
-  than 512 MiB: room for the largest Bitcoin Cash block in full.
+  report of Haskoin Store 3 as a list of checks, and says in its own words
+  what a server that is not healthy reports as wrong. It takes the answer of
+  the store to a transaction it hands on: 202 when its node took it, and 400
+  with the reason of the node when the node refused it. It follows no
+  redirect: it asks the address that the configuration names, and no other.
 - **`hw` explains what the server answered.** It shows the errors of the
   server, and why `broadcast` could not publish a transaction. It said only
   the name of the error before.

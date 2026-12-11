@@ -1175,12 +1175,9 @@ signed and stays pending: broadcast 3f2a9c1e sends it again, and deletetx
 3f2a9c1e deletes it and frees its coins
 ```
 
-The server cannot always tell. A node of Bitcoin gives its reason over its
-RPC alone, which the operator of the server may connect or not. Without it,
-the node says nothing of a transaction that it refuses for its fee, and the
-server answers as for a transaction that the node took. So `broadcast` waits
-ten seconds for the server to list the transaction, and fails when it does
-not:
+The server lists a transaction a moment after its node took it. `broadcast`
+waits up to ten seconds for that, and fails when the server does not list the
+transaction:
 
 ```console
 $ hw broadcast 3f2a9c1e --yes
@@ -1190,10 +1187,10 @@ transaction stays pending as sent: sync looks for it and sends it again, and
 deletetx 3f2a9c1e gives it up
 ```
 
-`hw` cannot tell then whether the network has the transaction. The node may
-have refused it. But the node may hold it, or the server may be late, and the
-payment may still be confirmed. So the transaction stays pending, marked as
-sent, and `hw` does not call it "not sent":
+`hw` cannot tell then whether the network has the transaction. The node of
+the server took it, so the server may only be late, and the payment may
+still be confirmed. So the transaction stays pending, marked as sent, and
+`hw` does not call it "not sent":
 
 - **Do not pay again.** The pending transaction holds its coins, so a new
   payment spends other coins. If both are confirmed, the recipient is paid
@@ -1235,13 +1232,14 @@ transaction.
 >   nothing to send for it, and says so. [`txs`](transactions.md#hw-txs) shows its state. On
 >   Bitcoin, [`bumpfee`](#hw-bumpfee) replaces a payment that stays
 >   unconfirmed.
-> - **The server keeps a transaction that its nodes dropped.** A haskoin-store
->   holds an unconfirmed transaction for days after the nodes forgot it.
->   `txs` shows the payment as unconfirmed for that time. `hw` does not send
->   it again, since `sync` saw it. On Bitcoin, replace it with `bumpfee`. On
->   Bitcoin Cash, wait for the server to drop it. `txs` then shows it as
->   dead, its coins are spendable again, and you can prepare the payment
->   again.
+> - **The server forgets a transaction that its node dropped.** A node drops
+>   an unconfirmed transaction when its mempool is full, or when the
+>   transaction is too old. The server then stops listing it. After the next
+>   `sync`, `txs` shows the payment as dead, and its coins are spendable
+>   again. `hw` does not send it again, since `sync` saw it. Other nodes may
+>   still hold the payment, and it may still be confirmed: a later `sync`
+>   then shows it as confirmed. A new payment that spends none of its coins
+>   can be confirmed too, and the recipient is then paid twice.
 
 ## `hw bumpfee`
 

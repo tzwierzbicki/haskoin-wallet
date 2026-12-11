@@ -253,8 +253,8 @@ spec = aroundAll withRegtest $
               `shouldReturn` Text.pack ("The transaction " <> txid <> " is not pending: it was sent, and a sync has seen it on the network, so there is nothing to send. txs shows where it stands. A payment of Bitcoin that stays unconfirmed is replaced with bumpfee")
 
     describe ("A transaction sent on " <> networkOf chain <> " while the node of the store is down") $ do
-      -- The store also says that the ZeroMQ messages of its node stopped,
-      -- once it notices, so the test reads the first sentence and the end
+      -- The store also says that it gets no news from its node, once it
+      -- notices, so the test reads the first reason and the end
       it "is refused by broadcast, which says that the store is not healthy, and that the transaction stays signed and pending" $
         onChains $ \chains ->
           withPaidWallet chains chain $ \home -> do
@@ -262,7 +262,7 @@ spec = aroundAll withRegtest $
             stopService chains ("node-" <> (if chain == Btc then "btc" else "bch"))
             waitForNodeLost chains chain
             failure <- errorOf =<< hwJson home ["broadcast", txid, "--yes"] []
-            failure `shouldSatisfy` Text.isPrefixOf (Text.pack (store chains <> " says it is not healthy. The node does not answer its RPC: the store can read nothing more from it until it does"))
+            failure `shouldSatisfy` Text.isPrefixOf (Text.pack (store chains <> " says it is not healthy: its node does not answer"))
             failure `shouldSatisfy` Text.isSuffixOf (Text.pack (" The transaction is signed and stays pending: broadcast " <> take 8 txid <> " sends it again, and deletetx " <> take 8 txid <> " deletes it and frees its coins"))
   where
     -- What a store answers of a payment at 10 satoshis per byte once its

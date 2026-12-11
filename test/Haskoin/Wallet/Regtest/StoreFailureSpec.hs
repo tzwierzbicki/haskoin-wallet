@@ -78,15 +78,15 @@ spec = aroundAll withRegtest $ do
           spendableOf home Btc `shouldReturn` 100000
 
   describe "sync, while the node of btcreg is down" $ do
-    -- The store also says that the ZeroMQ messages of its node stopped,
-    -- once it notices, so the test reads the first sentence alone
+    -- The store also says that it gets no news from its node, once it
+    -- notices, so the test reads the first reason alone
     it "says that the store of btcreg is not healthy, since its node does not answer" $
       onChains $ \chains ->
         paidOnBoth chains $ \home -> do
           stopService chains "node-btc"
           waitForNodeLost chains Btc
           failure <- notSyncedOn Btc =<< syncNow home
-          failure `shouldSatisfy` maybe False (Text.isPrefixOf (store chains <> " says it is not healthy. The node does not answer its RPC: the store can read nothing more from it until it does"))
+          failure `shouldSatisfy` maybe False (Text.isPrefixOf (store chains <> " says it is not healthy: its node does not answer"))
 
     it "still syncs bchreg" $
       onChains $ \chains ->
@@ -106,9 +106,8 @@ spec = aroundAll withRegtest $ do
         paidOnBoth chains $ \home -> do
           startStoreWith chains Btc 1 4000000000
           failure <- notSyncedOn Btc =<< syncNow home
-          failure `shouldSatisfy` maybe False (Text.isPrefixOf (store chains <> " says it is not healthy. "))
-          failure `shouldSatisfy` maybe False (Text.isInfixOf "The best header is ")
-          failure `shouldSatisfy` maybe False (Text.isInfixOf " old, more than the 1 second allowed: the node may be stuck or behind, or the network has found no block for that long")
+          failure `shouldSatisfy` maybe False (Text.isPrefixOf (store chains <> " says it is not healthy: its last block is "))
+          failure `shouldSatisfy` maybe False (Text.isSuffixOf " old, and it allows 1 second")
 
     -- A store that has every block answers rightly, whatever the age of
     -- its last transaction

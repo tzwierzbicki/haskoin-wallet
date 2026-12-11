@@ -14,6 +14,7 @@ import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Monad (forM_, replicateM, replicateM_)
 import Control.Monad.IO.Class (liftIO)
 import qualified Data.ByteString as BS
+import qualified Data.ByteString.Lazy as BL
 import Data.IORef (modifyIORef)
 import Data.List (sort)
 import Data.Maybe (listToMaybe)
@@ -1781,6 +1782,18 @@ commandLineSpec = do
           newTestPortfolio home
           (errorOf <$> hwJson home ["sync", "--network", "btc"] [])
             `shouldReturn` Right (Text.pack ("The store at " <> url <> "btc/ is still loading its unconfirmed transactions. Try again in a few minutes"))
+
+    -- 64 MiB is 67108864 bytes. The web client read a body in full: a
+    -- store sending one without end filled the memory in seconds.
+    it "refuses an answer of the store one byte over 64 MiB, before it decodes it" $
+      withServerSending (BL.replicate 67108865 0) $ \home url ->
+        (errorOf <$> hwJson home ["fees"] [])
+          `shouldReturn` Right (Text.pack ("The store at " <> url <> "btc/ sent an answer of more than 64 MiB, which hw does not read"))
+
+    it "reads an answer of the store of 64 MiB, whatever it then makes of it" $
+      withServerSending (BL.replicate 67108864 0) $ \home url ->
+        (errorOf <$> hwJson home ["fees"] [])
+          `shouldNotReturn` Right (Text.pack ("The store at " <> url <> "btc/ sent an answer of more than 64 MiB, which hw does not read"))
 
     -- hw crashed with the exception of the system before, and wrote no JSON
     it "tells when a file it reads does not exist, naming it" $

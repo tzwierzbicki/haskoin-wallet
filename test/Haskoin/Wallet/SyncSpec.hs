@@ -548,7 +548,7 @@ spec = do
         liftIO $
           syncResNotListed res
             `shouldBe` [ ( txHash (txSignDataTx signedSpend),
-                           "The transaction was handed to the network but the store has not seen it after 10 seconds. A node says nothing of a transaction it refuses, so its fee may be too low for the network"
+                           "The transaction was handed to the network but the store has not seen it after 10 seconds"
                          )
                        ]
 

@@ -16,6 +16,7 @@ module Haskoin.Wallet.StoreSpec (spec) where
 import Control.Monad (forM_)
 import Control.Monad.Except (ExceptT, catchError, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
+import Data.Aeson (object)
 import Data.Default (def)
 import Data.Either (isLeft)
 import Data.IORef (modifyIORef, newIORef, readIORef)
@@ -173,6 +174,14 @@ callSpec =
       called (Warpy.Redirected (toEnum 301) "https://store.test/")
         `shouldBe` "The store at http://store.test/ sent hw to https://store.test/ (HTTP 301). hw follows no redirect: if the store is there, give that address in the configuration"
 
+    -- A server that moved to https:// redirects the page of the health
+    -- check, and the configuration takes the address of the store
+    it "names the address of the store, without the page of its health check, when the health check is redirected" $
+      storeOfHealthPage "https://store.test/btc/health" `shouldBe` "https://store.test/btc/"
+
+    it "names the address of a redirect as it is when it is not that of a health check" $
+      storeOfHealthPage "https://other.test/" `shouldBe` "https://other.test/"
+
     it "says when the address of the store is not valid" $
       callFailureMessage "store.test" (askFailure "store.test" (Left "no scheme"))
         `shouldBe` "The store at store.test could not be reached: the address store.test is not valid: no scheme"
@@ -197,7 +206,12 @@ reachedSpec =
     -- as https://
     it "tells that the host could not be reached when the TLS handshake fails, and that an address in https:// of a server in plain HTTP fails so" $
       callFailure "https://store.test/" (Warpy.Unreachable "HandshakeFailed (Error_Protocol \"record exceeding maximum size\" RecordOverflow)")
-        `shouldBe` HostUnreached "its TLS handshake failed (HandshakeFailed (Error_Protocol \"record exceeding maximum size\" RecordOverflow)). A server that takes plain HTTP fails this way when its address starts with https://"
+        `shouldBe` HostUnreached "its TLS handshake failed (record exceeding maximum size). A server that takes plain HTTP fails this way when its address starts with https://"
+
+    -- The TLS library gave no words of its own for this failure
+    it "shows the failure of a TLS handshake as the client gives it when it has no words in quotes" $
+      callFailure "https://store.test/" (Warpy.Unreachable "HandshakeFailed Error_EOF")
+        `shouldBe` HostUnreached "its TLS handshake failed (HandshakeFailed Error_EOF). A server that takes plain HTTP fails this way when its address starts with https://"
 
     it "names the store and its address in the message of a host it could not reach" $
       callFailureMessage "https://store.test/" (HostUnreached "the connection failed")
@@ -411,7 +425,15 @@ healthSpec = do
       withServerAnswering (healthAnswer (storeReport "btctest4" (nodeWith False True) blocksWell databaseWell mempoolWell fleetWell)) $ \_ url -> do
         storeOn <- uncheckedWebStores (storesAt (cs url))
         runExceptT (storeHealth (storeOn btcTest4))
-          `shouldReturn` Left (Unhealthy ("The store at " <> url <> " says it is not healthy. The node does not answer its RPC: the store can read nothing more from it until it does."))
+          `shouldReturn` Left (Unhealthy ("The store at " <> url <> " says it is not healthy: its node does not answer"))
+
+    -- A store of another version, whose check of the mempool has no field
+    -- primed: haskoin-core cannot read it
+    it "of the web store refuses a store whose check of the mempool it cannot read, with the version of the store" $
+      withServerAnswering (Text.replace "\"primed\":true," "" (healthAnswer (wellReport "btctest4"))) $ \_ url -> do
+        storeOn <- uncheckedWebStores (storesAt (cs url))
+        runExceptT (storeHealth (storeOn btcTest4))
+          `shouldReturn` Left (Unhealthy ("hw cannot read what the store at " <> url <> " (Haskoin Store 3.0.0) says of its unconfirmed transactions. This hw and that store do not go together: one of them needs an upgrade"))
 
     -- The same store, with a time that is none. haskoin-core reads the
     -- check of its service as one of a kind it does not know, so the store
@@ -440,30 +462,58 @@ healthSpec = do
     -- always. The test changes the one it is about.
     let report = storeReport "btc"
         said = unhealthyStore "https://api.haskoin.com/"
-        notWell = "The store at https://api.haskoin.com/ says it is not healthy. "
-        noRpc = "The node does not answer its RPC: the store can read nothing more from it until it does."
 
-    it "says that the node of the store does not answer its RPC" $
+    it "says that the node of the store does not answer" $
       said (report (nodeWith False True) blocksWell databaseWell mempoolWell fleetWell)
-        `shouldBe` notWell <> noRpc
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its node does not answer"
 
-    it "says that the messages of the node of the store do not arrive" $
+    it "says that the store gets no news from its node" $
       said (report (nodeWith True False) blocksWell databaseWell mempoolWell fleetWell)
-        `shouldBe` notWell <> "The ZeroMQ messages of the node do not arrive: the store does not hear of new blocks and transactions until they do."
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: it gets no news of new blocks and transactions from its node"
+
+    it "says that the node of the store is still downloading the chain" $
+      said (report (Store.NodeHealth True True False Nothing Nothing False) blocksWell databaseWell mempoolWell fleetWell)
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its node is still downloading the chain"
+
+    -- The store looked at 120 blocks of 800000
+    it "says that the store is checking its chain, as after each start" $
+      said (report (Store.NodeHealth True True True Nothing (Just (120, 800000)) False) blocksWell databaseWell mempoolWell fleetWell)
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: it is checking its chain against its node, as after each start"
+
+    it "gives the reason of the store when it stopped following its node" $
+      said (report (Store.NodeHealth True True True (Just "the node is pruned") Nothing False) blocksWell databaseWell mempoolWell fleetWell)
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: it stopped following its node (the node is pruned)"
 
     -- 800006 headers - 800000 blocks = 6
     it "says how far the index of the store is behind its headers" $
       said (report nodeWell (blocksWith 800006 60) databaseWell mempoolWell fleetWell)
-        `shouldBe` notWell <> "The database is 6 blocks behind the best header, at height 800,006, more than the 3 allowed: the store is syncing, or cannot import blocks fast enough. The best header is 1 minute old, within the 4 hours allowed."
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its index is 6 blocks behind the chain it knows"
+
+    it "says that the store does not know the best block of its node yet" $
+      said (report nodeWell (Store.BlocksHealth Nothing 800000 3 60 14400) databaseWell mempoolWell fleetWell)
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: it does not know the best block of its node yet"
 
     -- 18000 seconds are 5 hours, and 14400 are 4
-    it "says how old the best block is, and what the store allows" $
+    it "says how old the last block is, and what the store allows" $
       said (report nodeWell (blocksWith 800000 18000) databaseWell mempoolWell fleetWell)
-        `shouldBe` notWell <> "The best header is 5 hours old, more than the 4 hours allowed: the node may be stuck or behind, or the network has found no block for that long. The database has every block up to the best header, at height 800,000."
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its last block is 5 hours old, and it allows 4 hours"
 
     it "says that the database of the store takes no writes" $
       said (report nodeWell blocksWell (databaseWith Store.WritesStopped) mempoolWell fleetWell)
-        `shouldSatisfy` isPrefixOf (notWell <> "RocksDB stopped writes until compactions or flushes catch up: the store imports nothing.")
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its database takes no writes, so it imports nothing"
+
+    it "says that a store which builds its database is doing so" $
+      said (Store.healthOf [Store.serviceCheck (Store.ServiceHealth "3.0.0" "btc" 1700000000), Store.preparationCheck (Store.PreparationHealth Store.PrepareBootstrap True True (Just 800000) (Just 800000) (Just 800000) Nothing Nothing Nothing)])
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: it is building its database"
+
+    -- A check of a later store, which this hw does not know
+    it "gives the words of the store for a failing check of a kind it does not know" $
+      said (Store.healthOf [Store.serviceCheck (Store.ServiceHealth "3.0.0" "btc" 1700000000), Store.Check Store.Failing "The disk of the store is full." (Store.OtherDetail "disk" (object []))])
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy. In its words: The disk of the store is full."
+
+    it "gives its own reasons first, then the words of the store for a check it does not know" $
+      said (Store.healthOf [Store.serviceCheck (Store.ServiceHealth "3.0.0" "btc" 1700000000), Store.nodeCheck (nodeWith False True), Store.Check Store.Failing "The disk of the store is full." (Store.OtherDetail "disk" (object []))])
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its node does not answer. In its words: The disk of the store is full."
 
     it "counts a store whose database writes slowly as well" $
       storeIsWell (report nodeWell blocksWell (databaseWith Store.WritesDelayed) mempoolWell fleetWell) `shouldBe` True
@@ -477,7 +527,7 @@ healthSpec = do
     -- The one reason is the node: the mempool is no reason
     it "gives no reason about the mempool of a store that is not well" $
       said (report (nodeWith False True) blocksWell databaseWell (mempoolWith True True True 3 1 0 60) fleetWell)
-        `shouldBe` notWell <> noRpc
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its node does not answer"
 
     -- 2400 seconds are 40 minutes, and the store allows 1800, 30 minutes,
     -- without a transaction or a block. A store that has every block
@@ -492,11 +542,15 @@ healthSpec = do
     -- The node of the store follows a chain that the keeper does not hold
     it "says that the node of the store follows another chain than the fleet" $
       said (report nodeWell blocksWell databaseWell mempoolWell (fleetWith False True))
-        `shouldSatisfy` isPrefixOf (notWell <> "Its node follows another chain than the block that the keeper of its fleet holds next")
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its node follows another chain than the stores it works with"
+
+    it "says that the node of the store is behind the fleet" $
+      said (report nodeWell blocksWell databaseWell mempoolWell (Store.FleetHealth False True False True))
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its node is behind the stores it works with"
 
     it "gives every reason when the store fails several checks" $
       said (report (nodeWith False True) (blocksWith 800006 60) databaseWell mempoolWell fleetWell)
-        `shouldBe` notWell <> noRpc <> " The database is 6 blocks behind the best header, at height 800,006, more than the 3 allowed: the store is syncing, or cannot import blocks fast enough. The best header is 1 minute old, within the 4 hours allowed."
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its node does not answer, and its index is 6 blocks behind the chain it knows"
 
     -- A store returns fewer unconfirmed transactions than its nodes have
     -- until it has read the mempool of each of them. hw waits for it.
@@ -513,11 +567,21 @@ healthSpec = do
         refusal (report nodeWell blocksWell databaseWell mempoolWell fleetWell)
           `shouldBe` Nothing
 
-      -- It had the mempool once, and reads it again after a gap in the
-      -- messages of its node: it still has what it had
-      it "takes a healthy store whose mempool is not synced for a moment after it was full" $
+      -- It had the mempool once and is not synced now, as after a
+      -- reorganisation of the chain: it may lack transactions of its node
+      it "refuses a healthy store whose mempool was full once and is not synced now" $
         refusal (report nodeWell blocksWell databaseWell (mempoolWith False True True 0 0 0 60) fleetWell)
-          `shouldBe` Nothing
+          `shouldBe` Just loading
+
+      -- The check of a mempool of another version of the store, whose data
+      -- hw cannot read
+      it "refuses a healthy store whose check of the mempool it cannot read, and says that hw and the store do not go together" $
+        refusal (Store.healthOf [Store.serviceCheck (Store.ServiceHealth "3.0.0" "btc" 1700000000), Store.nodeCheck nodeWell, Store.Check Store.Passing "The shared mempool holds what the node's holds." (Store.OtherDetail "mempool" (object []))])
+          `shouldBe` Just "hw cannot read what the store at https://api.haskoin.com/ (Haskoin Store 3.0.0) says of its unconfirmed transactions. This hw and that store do not go together: one of them needs an upgrade"
+
+      it "refuses a healthy store whose check of the fleet it cannot read" $
+        refusal (Store.healthOf [Store.serviceCheck (Store.ServiceHealth "3.0.0" "btc" 1700000000), Store.nodeCheck nodeWell, Store.mempoolCheck mempoolWell, Store.Check Store.Passing "The store is the keeper of its fleet." (Store.OtherDetail "fleet" (object []))])
+          `shouldBe` Just "hw cannot read what the store at https://api.haskoin.com/ (Haskoin Store 3.0.0) says of its unconfirmed transactions. This hw and that store do not go together: one of them needs an upgrade"
 
       -- The pool of its fleet lost what it had, and fills again from the node
       it "refuses a healthy store whose fleet is filling its shared mempool again" $
@@ -531,7 +595,7 @@ healthSpec = do
       -- What to wait for is the node: the mempool comes after it
       it "gives only the reasons of a store that is not well and is still loading its mempool" $
         refusal (report (nodeWith False True) blocksWell databaseWell notRead fleetWell)
-          `shouldBe` Just (notWell <> noRpc)
+          `shouldBe` Just "The store at https://api.haskoin.com/ says it is not healthy: its node does not answer"
 
   describe "The health checks of the stores of several networks" $ do
     -- btc is up, btctest has no server, and the store of bch is down

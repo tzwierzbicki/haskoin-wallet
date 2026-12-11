@@ -14,8 +14,8 @@ tests of all this. The memory `host-per-network` has the decisions.
   fails every question with `noServer`, so a command on one network needs no
   check of its own. `servedNetworks` sorts networks into up, down and none.
 - The health question of `webStore` checks the network of the store, then
-  `storeRefusal` (`Store.hs`): a store not well, or whose mempool is still
-  loading. A store of `webStores` asks it before its first answer and once
+  `storeRefusal` (`Store.hs`): a store not well, whose mempool check hw cannot
+  read, or whose mempool is not synced. A store of `webStores` asks it before its first answer and once
   in a run (`checkedOnce`): a new command needs no check of its own. Call
   `checkHealth` only where the moment matters, as before a mnemonic.
 - A message names the address as the file has it, with its path: `The store
@@ -23,7 +23,13 @@ tests of all this. The memory `host-per-network` has the decisions.
 - Calls go through `Haskoin.Store.Api.Client` of haskoin-core, on warpy: one
   client per network and address (`Connections`). `callFailure` puts warpy's
   `Failure` in words; warpy passes the HTTP library's names, as
-  "NoResponseDataReceived" (`unansweredReason`). An answer over warpy's 512 MiB bound is `AnswerTooLarge`.
+  "NoResponseDataReceived" (`unansweredReason`). `answerLimit` (64 MiB) is the
+  `maxAnswer` of the client: warpy's own bound is 512 MiB.
+- A failing check is told from its data (`failingReasons`), in the store's
+  text only for a kind hw does not know. A check haskoin-core cannot read is
+  an `OtherDetail` with the name of its kind: no reader fails.
+- haskoin-core from `42831da2` needs `restoring` in the mempool check. Move its
+  pin with `regtest/images`, then refuse on `restoring`, not on `synced`.
 - A server that cannot be reached is not asked again for its other networks.
   "The same server" is the scheme, the name and the port (`serverOf`).
 

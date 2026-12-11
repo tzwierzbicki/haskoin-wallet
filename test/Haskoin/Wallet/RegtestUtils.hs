@@ -939,7 +939,7 @@ nodeStarted chains chain = do
 -- | Wait until the store of a chain has the best block of its node, holds
 -- the mempool of its node and no more, says it is healthy, and says that
 -- its mempool is synced: a minute at most. hw refuses a store whose
--- mempool is not yet primed ('Haskoin.Wallet.Store.mempoolLoading').
+-- mempool is not synced ('Haskoin.Wallet.Store.mempoolLoading').
 waitSynced :: Regtest -> Chain -> IO ()
 waitSynced chains chain = do
   inStep <- waitFor 600 (null <$> behind)
@@ -1006,8 +1006,8 @@ startService chains chain = do
 -- | Start the store of a chain again with other limits on the age of its
 -- last block and of its last transaction, in seconds, as a haskoin-store
 -- has them by default, and wait until it is ready: its health has checks,
--- and none of type @preparation@, which a store has while it waits for its
--- node. On a quiet chain, it then says it is not healthy when its last
+-- none of type @preparation@, which a store has while it waits for its
+-- node, and it follows its node. On a quiet chain, it then says it is not healthy when its last
 -- block is too old. A last transaction too old makes its mempool check
 -- degraded, which fails nothing.
 startStoreWith :: Regtest -> Chain -> Int -> Int -> IO ()
@@ -1017,8 +1017,16 @@ startStoreWith chains chain blockAge txAge = do
   up <- waitFor 600 (ready <$> storeJson chains chain "health")
   unless up $ ioError (userError ("The store of " <> chainName chain <> " was not ready again within a minute"))
   where
+    -- Past its preparation, and past what every start fails for a moment:
+    -- the check of its node, while it checks its chain against the node,
+    -- and the best block of the node, which it has not heard yet. A test
+    -- then reads the one reason it is about.
     ready health = case field "checks" =<< health of
-      Just (Json.Array checks) -> not (null checks) && all ((/= Just (Json.String "preparation")) . field "type") checks
+      Just (Json.Array checks) ->
+        not (null checks)
+          && all ((/= Just (Json.String "preparation")) . field "type") checks
+          && and [field "ok" check == Just (Json.Bool True) | check <- toList checks, field "type" check == Just (Json.String "node")]
+          && and [(field "headers" =<< field "data" check) `notElem` [Nothing, Just Json.Null] | check <- toList checks, field "type" check == Just (Json.String "blocks")]
       _ -> False
 
 -- | Wait until the store of a chain says that it lost its node: its check
