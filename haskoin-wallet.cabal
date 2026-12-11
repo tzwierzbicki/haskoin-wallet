@@ -282,7 +282,6 @@ library
     , filepath >=1.4
     , haskoin-core >=4.0.0
     , http-api-data
-    , http-client >=0.7
     , http-types >=0.12.3
     , lens >=4.18.1
     , lens-aeson >=1.1
@@ -345,7 +344,6 @@ executable hw
     , haskoin-core >=4.0.0
     , haskoin-wallet
     , http-api-data
-    , http-client >=0.7
     , http-types >=0.12.3
     , lens >=4.18.1
     , lens-aeson >=1.1

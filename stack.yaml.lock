@@ -5,15 +5,15 @@
 
 packages:
 - completed:
-    commit: 3ae1c5d72b74d6b3bab5ef4a91d8ebea66a6e15b
+    commit: 0f311b99acc35e9e3b797ca4d249346f05bc61bc
     git: https://github.com/jprupp/haskoin-core.git
     name: haskoin-core
     pantry-tree:
-      sha256: 2a709d6d478fbdee96f59fbbc913eb01e0e637e1c7d89d92a858091138764f9e
+      sha256: de31a4b963315121506be3e957449f7f19d0d7e15c37f32c06a73f5f4311f61e
       size: 18138
     version: 4.0.0
   original:
-    commit: 3ae1c5d72b74d6b3bab5ef4a91d8ebea66a6e15b
+    commit: 0f311b99acc35e9e3b797ca4d249346f05bc61bc
     git: https://github.com/jprupp/haskoin-core.git
 - completed:
     commit: 4a8910257e40e1b371964a7c82ce0c4e7bfe8da4

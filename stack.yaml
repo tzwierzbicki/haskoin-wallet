@@ -11,8 +11,14 @@ extra-deps:
   # is not on Hackage yet: a commit of its master stands in for it, and its
   # Hackage release must replace it. hw depends on no Haskell package of
   # haskoin-store: the regtests run the store from its published image
+  #
+  # Not the newest commit of its master: from 42831da2, the reader of the
+  # check of the mempool needs the field restoring, which neither the store
+  # images of regtest/images nor Haskoin Store 3.0.0 send, and hw refuses a
+  # store whose check of the mempool it cannot read. Move this pin and
+  # those images together (see Haskoin.Wallet.Store.mempoolLoading).
   - git: https://github.com/jprupp/haskoin-core.git
-    commit: 3ae1c5d72b74d6b3bab5ef4a91d8ebea66a6e15b
+    commit: 0f311b99acc35e9e3b797ca4d249346f05bc61bc
   # secp256k1-haskell 3.1.2, which haskoin-core 4.0.0 needs, is not on
   # Hackage yet either
   - git: https://github.com/jprupp/secp256k1-haskell.git

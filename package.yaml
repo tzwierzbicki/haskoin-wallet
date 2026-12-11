@@ -68,7 +68,6 @@ dependencies:
   # and their client (Haskoin.Store.Api), and Health, the report of
   # /health as a list of checks (see Haskoin.Wallet.Store.storeRefusal).
   - haskoin-core >= 4.0.0
-  - http-client >= 0.7
   - http-types >= 0.12.3
   - lens >= 4.18.1
   - lens-aeson >= 1.1
@@ -160,6 +159,9 @@ tests:
       - hspec >= 2.7.1
       - QuickCheck >= 2.13.2
       - HUnit >= 1.6.0.0
+      # The requests of the regtests to their store: see
+      # Haskoin.Wallet.RegtestUtils
+      - http-client >= 0.7
       - crypton >= 1.1
       - file-embed ^>= 0.0.16.0
       - podman-test >= 0.1.0
