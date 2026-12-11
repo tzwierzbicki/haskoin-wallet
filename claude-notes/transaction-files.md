@@ -55,6 +55,9 @@ Reading, signing and sending a transaction file (`show FILE`, `signtx
   pending goes on the network of its pool and is marked sent. One not held
   goes through `transactionPool`, and nothing in the wallet is updated, but
   when the store took it and does not list it: `keptAsSent` imports it, sent.
+- A file not held that spends the coin of a pending transaction is sent, and
+  `conflictWith` (in `sendSigned`) marks that transaction conflicted. A test of
+  the warning before it: `withRivalFile` in `Workflow/SigningSpec.hs`.
 - "Invalid signature for input N (ADDRESS)" comes from `verifyInputs` in
   `Tx/Signing.hs`. A file signed for Bitcoin and sent on bch gets it when no
   portfolio is involved, since the two chains sign differently.

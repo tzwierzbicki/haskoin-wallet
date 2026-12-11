@@ -601,6 +601,19 @@ bumpFeeSpec = do
         (errorOf <$> hwJson home ["importtx", home </> "spender.psbt"] [])
           `shouldReturn` Right ("The transaction spends the coin " <> shortCoin <> ", and the pending transaction " <> short <> " replaces the payment this coin comes from: the coin goes once the replacement is sent. hw deletetx " <> short <> " deletes that transaction and frees the coin")
 
+    -- The same file, which show reads and the wallet does not hold
+    it "is named by show for a file that spends it, with the replacement that removes it" $
+      withChain paidChain $ \home chain -> do
+        stuck <- sentPayment home
+        _ <- answer home ["sync"] []
+        spender <- nosigOf =<< txOf =<< answer home ["preparetx", fixedTo (otherAddr 1) "0.0001", "--fee-rate", "10", "--output", home </> "spender.psbt"] []
+        _ <- answer home ["deletetx", spender, "--yes"] []
+        replacement <- nosigOf =<< txOf =<< answer home ["bumpfee", stuck, "--fee-rate", "20"] []
+        (change, _) <- changeOn chain
+        shown <- txOf =<< answer home ["show", home </> "spender.psbt"] []
+        [(rivalCoin rival, rivalCoinInWallet rival, Text.unpack (txHashToHex (rivalTx rival)), rivalHold rival) | rival <- txInfoRivals shown]
+          `shouldBe` [(change, True, replacement, ReplacesItsPayment)]
+
     it "is not locked by lockcoin, which names the replacement, and deletetx, which frees the coin" $
       withChain paidChain $ \home chain -> do
         (_, nosig) <- replacedPending home

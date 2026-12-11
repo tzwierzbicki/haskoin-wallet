@@ -18,7 +18,7 @@ module Haskoin.Wallet.Commands.Send
   )
 where
 
-import Control.Monad (unless, when)
+import Control.Monad (forM_, unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT, throwError, withExceptT)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Class (lift)
@@ -30,7 +30,7 @@ import Haskoin.Wallet.Amounts (UnitChoice)
 import Haskoin.Wallet.Cli.Command
 import Haskoin.Wallet.Cli.Pager (showBeforeQuestion)
 import Haskoin.Wallet.Cli.PrettyPrinter.Payment (preparedDoc)
-import Haskoin.Wallet.Cli.PrettyPrinter.Transaction (txAnswerDoc)
+import Haskoin.Wallet.Cli.PrettyPrinter.Transaction (rivalSentence, txAnswerDoc)
 import Haskoin.Wallet.Cli.Prompt
 import Haskoin.Wallet.Cli.Response
 import Haskoin.Wallet.Commands.Answer (seenFromPlace)
@@ -47,7 +47,8 @@ import Haskoin.Wallet.Database.Coin
 import Haskoin.Wallet.Database.PastGap (fillPastGap)
 import Haskoin.Wallet.Database.PendingTx
 import Haskoin.Wallet.Database.Portfolio
-import Haskoin.Wallet.Database.TxInfo (allPools, liveSummary)
+import Haskoin.Wallet.Database.Rival (fillRivals)
+import Haskoin.Wallet.Database.TxInfo (TxInfo (..), allPools, liveSummary)
 import Haskoin.Wallet.ShortId
 import Haskoin.Wallet.Store
 import Haskoin.Wallet.Sync
@@ -177,15 +178,22 @@ sendTxRead cfg storeOn choice agreement givenM (TxFileRead (TxFile netM tsd _ _)
     signedTx = txSignDataTx tsd
     -- On stderr, with the question, to keep the --json answer clean
     beforeSending held net poolM info = do
-      when (agreement == AsksFirst) $ do
-        seenM <- mapM (seenFromPlace . snd) poolM
-        naming <- lift walletNaming
-        -- With what a recovery would miss of it, which the user reads
-        -- before the answer
-        shown <- maybe (return info) (\(pool, _) -> fillPastGap (configGap cfg) pool info) poolM
-        liftIO $ showBeforeQuestion (configNoPager cfg) =<< txAnswerDoc naming net seenM choice shown
-        confirmed <- askYes terminal (ScriptOption "--yes") "Send this transaction to the network? This cannot be undone."
-        unless confirmed $ throwError "The transaction was not sent"
+      naming <- lift walletNaming
+      -- With the pending transactions that hold a coin it spends, which
+      -- the user reads before the transaction leaves
+      rivalled <- fillRivals net (fst <$> poolM) tsd info
+      if agreement == AsksFirst
+        then do
+          seenM <- mapM (seenFromPlace . snd) poolM
+          -- With what a recovery would miss of it, which the user reads
+          -- before the answer
+          shown <- maybe (return rivalled) (\(pool, _) -> fillPastGap (configGap cfg) pool rivalled) poolM
+          liftIO $ showBeforeQuestion (configNoPager cfg) =<< txAnswerDoc naming net seenM choice shown
+          confirmed <- askYes terminal (ScriptOption "--yes") "Send this transaction to the network? This cannot be undone."
+          unless confirmed $ throwError "The transaction was not sent"
+        else -- No view comes before this sending: the warning stands alone
+          forM_ (rivalSentence naming <$> txInfoRivals rivalled) $ \(shared, outcome) ->
+            liftIO $ tell terminal ("Warning: " <> shared <> " " <> outcome)
       if agreement == AgreedBeforeSecret
         then return id
         else (`followedBy` whatIsLeft held) <$ keepSoFar

@@ -465,6 +465,10 @@ changes:
   refuses a file that names a transaction it replaces and spends none of its
   coins. Such a file locked the coins of that payment, and deleted the
   payment once the file was sent.
+- **`hw` says when a transaction file takes the coin of a pending payment.**
+  Before `signtx --input` signs such a file or `broadcast --input` sends it,
+  a warning names the coin and the pending payment, which can then no longer
+  be sent.
 - **`hw` says when the network takes a transaction file.** Before it signs or
   sends, it warns of a relative lock, which `hw` never writes, and says when
   a lock time has no effect.

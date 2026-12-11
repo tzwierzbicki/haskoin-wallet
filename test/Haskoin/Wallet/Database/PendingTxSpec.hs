@@ -37,11 +37,12 @@ import Haskoin.Wallet.Database.Coin
 import Haskoin.Wallet.Database.PendingTx
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.RawTx
+import Haskoin.Wallet.Database.Rival (fillRivals)
 import Haskoin.Wallet.Database.Tag (setTagLocksCoins, tagAddress, tagTx, txTags)
 import Haskoin.Wallet.Database.TxInfo
 import Haskoin.Wallet.Database.TxLabel (txLabel)
 import Haskoin.Wallet.Keys (AccountKind (..), keyAddress, legacyPath)
-import Haskoin.Wallet.ShortId (shortIdOf)
+import Haskoin.Wallet.ShortId (shortHashText, shortIdOf)
 import Haskoin.Wallet.Store
 import Haskoin.Wallet.Tags (ShownTag (..))
 import Haskoin.Wallet.TestUtils
@@ -69,6 +70,7 @@ spec = do
   droppedSpec
   fingerprintSpec
   poolOfTxSpec
+  rivalsSpec
 
 -- | Nothing before sending: the transaction goes on, as with broadcast --yes
 withoutAsking :: (Monad m) => Network -> Maybe (Pool, Place) -> TxInfo -> ExceptT String m (String -> String)
@@ -280,8 +282,8 @@ sweepOfSecondFunding =
 -- the first receiving address of the account, from a coin of another
 -- wallet, and names the transactions given as those it replaces
 claimingToReplace :: [TxHash] -> TxSignData
-claimingToReplace named =
-  TxSignData (spendingTx [(txHash outsideCoin, 0)] [(externalAddr 0, 9000)]) [outsideCoin] [] [legacyPath (Deriv :/ idx 0 :/ idx 0)] Nothing Nothing named noLabel
+claimingToReplace claimed =
+  TxSignData (spendingTx [(txHash outsideCoin, 0)] [(externalAddr 0, 9000)]) [outsideCoin] [] [legacyPath (Deriv :/ idx 0 :/ idx 0)] Nothing Nothing claimed noLabel
   where
     outsideCoin = spendingTx [(fakeTxHash 7, 0)] [(otherAddr 3, 10000)]
 
@@ -1272,7 +1274,9 @@ sendingFileSpec =
     -- Another pending payment holds the coin: the file cannot become
     -- pending beside it. The transaction left all the same, so the
     -- sending answers, and does not fail on what importtx would refuse.
-    it "keeps nothing of such a transaction that cannot become pending, and still says that the store does not list it" $
+    -- The network may have the transaction of the file, which spends
+    -- the coin of that payment: the payment is in conflict from then on.
+    it "keeps nothing of such a transaction that cannot become pending, marks the pending payment whose coin it spends as in conflict, and still says that the store does not list it" $
       inDatabaseE $ do
         (accId, _) <- testNewAcc
         unsigned <- unsignedPayment cfg accId
@@ -1282,7 +1286,7 @@ sendingFileSpec =
         liftIO $ listing `shouldBe` NotListed "The transaction was handed to the network but the store has not seen it after 10 seconds"
         liftIO $ sent `shouldBe` SentOutside btc (txHash (txSignDataTx signed))
         ((pendingFlags <$>) <$> pendingOf accId Nothing Nothing)
-          `dbShouldBeE` [Just ((other, False, False, False))]
+          `dbShouldBeE` [Just ((other, False, False, True))]
     -- The file spends the coin of 20000, and names as replaced a pending
     -- payment that spends the coin of 10000 whole: 9808 and 192 of fee,
     -- with no change. importtx refuses such a file. The store took the
@@ -1991,3 +1995,57 @@ poolOfTxSpec =
         _ <- testPortfolio
         activeM <- lift activePortfolioId
         found (transactionPool cfg activeM Nothing outsideTx) `dbShouldBeE` Nothing
+
+-- The pending payment fecdc9bb spends the coin of 20000 of the funded
+-- account, 14e52a55:0. The file spends that coin whole: 19000 to another
+-- wallet.
+rivalsSpec :: Spec
+rivalsSpec =
+  describe "The pending transactions that hold a coin of a transaction read from a file" $ do
+    let cfg = def :: Config
+        ofFile = TxSignData (spendingTx [(txHash funding, 0)] [(otherAddr 3, 19000)]) [funding] [legacyPath (Deriv :/ idx 0 :/ idx 0)] [] Nothing Nothing [] noLabel
+        rivalsOf accId tsd = do
+          pool <- poolOf accId
+          info <- fillRivals btc (Just pool) tsd =<< txInfoOf pool tsd
+          return [(rivalCoin r, rivalCoinInWallet r, shortHashText (rivalTx r), rivalPortfolio r, rivalHold r, rivalSent r) | r <- txInfoRivals info]
+    it "are the pending payment that spends the coin, by the hash pendingtxs shows" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        _ <- signedPending cfg accId
+        rivalsOf accId ofFile
+          `dbShouldBeE` [(OutPoint (txHash funding) 0, True, "fecdc9bb", Nothing, SpendsCoin, False)]
+    it "say that the pending payment was sent" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        (pendingHash, _) <- signedPending cfg accId
+        _ <- lift $ setPendingTxOnline pendingHash
+        rivalsOf accId ofFile
+          `dbShouldBeE` [(OutPoint (txHash funding) 0, True, "fecdc9bb", Nothing, SpendsCoin, True)]
+    it "leave out the pending transaction that the file is of" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        (_, signed) <- signedPending cfg accId
+        rivalsOf accId signed `dbShouldBeE` []
+    -- It can no longer be sent, so the file takes nothing from it
+    it "leave out a pending transaction in conflict" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        (pendingHash, _) <- signedPending cfg accId
+        held <- requirePendingTx pendingHash
+        lift $ setPendingTxConflicted held True
+        rivalsOf accId ofFile `dbShouldBeE` []
+    -- The view says so on its line "Replaces"
+    it "leave out a pending transaction that the file names as replaced" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        (_, signed) <- signedPending cfg accId
+        rivalsOf accId ofFile {txSignDataReplaces = [txHash (txSignDataTx signed)]} `dbShouldBeE` []
+    -- The sweep is of the second wallet, and the payment of portfolio0 of
+    -- the first, which pendingtxs of the second does not list
+    it "name the portfolio of a pending transaction of another portfolio than the one of the file" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        _ <- signedPending cfg accId
+        otherId <- otherAccount cfg
+        rivalsOf otherId sweepOfFunding
+          `dbShouldBeE` [(OutPoint (txHash funding) 0, True, "fecdc9bb", Just (PortfolioRef 0 0), SpendsCoin, False)]

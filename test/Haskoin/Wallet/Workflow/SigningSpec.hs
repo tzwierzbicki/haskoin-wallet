@@ -1375,6 +1375,71 @@ notPublishedSpec = do
           <> " sends it again, and deletetx "
           <> Text.pack (shortOf txid)
           <> " deletes it and frees its coins"
+  -- The wallet holds the payment of 20000 as pending, signed and not
+  -- sent: it spends the coin of 50000. The file is another payment of the
+  -- wallet from that coin, 40000 to another wallet, which the wallet
+  -- does not hold. The network keeps one transaction for a coin.
+  describe "A file that spends the coin of a pending payment" $ do
+    let withRivalFile home = do
+          nosig <- paymentSigned home
+          short <- shortOf <$> (txidOf =<< onePendingTx home)
+          writeTxFile (home </> "rival.psbt") signedPayment
+          return (nosig, short)
+        spendsAlready short = Text.pack ("This transaction spends the coin " <> shortCoinArg payment 0 <> ", which the pending transaction " <> short <> " spends already: once this one is sent, " <> short <> " can no longer be sent.")
+        wordsOf = Text.unwords . Text.words
+        conflictedOf info = case txInfoStatus info of
+          Pending status -> pendingConflicted status
+          OnChain _ -> False
+
+    it "is shown by broadcast with the pending payment and the coin, before the question" $
+      withChain paidChain $ \home _ -> do
+        (_, short) <- withRivalFile home
+        run <- hw home ["broadcast", "--input", home </> "rival.psbt"] ["n"]
+        wordsOf (fst (Text.breakOn sendQuestion (runErr run)))
+          `shouldSatisfy` Text.isInfixOf ("Warning : " <> spendsAlready short)
+
+    -- --yes shows no transaction before it sends
+    it "is sent by broadcast --yes after the same warning on stderr" $
+      withChain paidChain $ \home chain -> do
+        (_, short) <- withRivalFile home
+        run <- hw home ["broadcast", "--input", home </> "rival.psbt", "--yes"] []
+        wordsOf (runErr run) `shouldSatisfy` Text.isInfixOf ("Warning: " <> spendsAlready short)
+        (map txHash . inMempool <$> readIORef chain) `shouldReturn` [txHash (txSignDataTx signedPayment)]
+
+    it "is shown by signtx with the same warning, before the mnemonic" $
+      withChain paidChain $ \home _ -> do
+        (_, short) <- withRivalFile home
+        writeTxFile (home </> "unsigned.psbt") unsignedPayment
+        run <- hw home ["signtx", "--input", home </> "unsigned.psbt", "--output", home </> "signed.psbt"] seedOnce
+        wordsOf (shownBeforeMnemonic run) `shouldSatisfy` Text.isInfixOf ("Warning : " <> spendsAlready short)
+
+    it "is shown by show with the pending payment as its rival" $
+      withChain paidChain $ \home _ -> do
+        (_, short) <- withRivalFile home
+        shown <- txOf =<< answer home ["show", home </> "rival.psbt"] []
+        [(rivalCoin rival, rivalCoinInWallet rival, take 8 (Text.unpack (txHashToHex (rivalTx rival))), rivalPortfolio rival, rivalHold rival, rivalSent rival) | rival <- txInfoRivals shown]
+          `shouldBe` [(OutPoint (txHash payment) 0, True, short, Nothing, SpendsCoin, False)]
+
+    it "has no warning when it is the file of the pending payment itself" $
+      withChain paidChain $ \home _ -> do
+        synced home
+        nosig <- nosigOf =<< txOf =<< answer home ["preparetx", fixedTo (otherAddr 0) "0.0002", "--fee-rate", "10"] []
+        _ <- answer home ["signtx", nosig, "--output", home </> "held.psbt"] seedOnce
+        run <- hw home ["broadcast", "--input", home </> "held.psbt"] ["n"]
+        runErr run `shouldSatisfy` Text.isInfixOf sendQuestion
+        runErr run `shouldSatisfy` (not . Text.isInfixOf "Warning")
+
+    -- The sync after the sending fails, so no sync marks the pending
+    -- payment. Sent then, it would be a rival of the file on the network,
+    -- with no word that the two spend one coin.
+    it "leaves the pending payment in conflict once it is sent, also when the sync that follows fails" $
+      withChainAwayAfterSending paidChain $ \home _ -> do
+        (nosig, short) <- withRivalFile home
+        _ <- hwJson home ["broadcast", "--input", home </> "rival.psbt", "--yes"] []
+        (conflictedOf <$> onePendingTx home) `shouldReturn` True
+        (errorOf <$> hwJson home ["broadcast", nosig, "--yes"] [])
+          `shouldReturn` Right (Text.pack ("The transaction " <> short <> " is in conflict: a coin it spends was spent by another transaction, or is gone. It can no longer be sent: delete it with deletetx " <> short))
+
   describe "broadcast of a transaction the store says no node would take" $ do
     it "fails with what the store said, then with what the wallet keeps and what to do with it" $
       withChainNotPublishing (NotPublished "bad-txns-inputs-missingorspent") paidChain $ \home _ -> do

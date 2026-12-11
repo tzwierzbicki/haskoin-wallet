@@ -180,11 +180,11 @@ import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Account (CoinTotals (..), accountNetwork, accountPool, accountsOnNetwork, getAccountById, getAccountsById, poolAccounts)
 import Haskoin.Wallet.Database.Address (CoinBalance (..), addrPath)
 import Haskoin.Wallet.Database.BestBlock
-import Haskoin.Wallet.Database.PendingTx (CoinHold (..), PendingTx, intercalateAnd, paysPool, pendingHolds, pendingShortId, pendingTxShownHash, poolsPaidBy, sentHolds, tagLockedOutpoints, tagLocks, userLockedOutpoints)
+import Haskoin.Wallet.Database.PendingTx (PendingTx, intercalateAnd, paysPool, pendingHolds, pendingShortId, pendingTxShownHash, poolsPaidBy, sentHolds, tagLockedOutpoints, tagLocks, userLockedOutpoints)
 import Haskoin.Wallet.Database.Portfolio (Place, poolPlace)
 import Haskoin.Wallet.Database.RawTx (getRawTx, lookupRawTx)
 import Haskoin.Wallet.Database.Tag (TagFilter, addressTagsAt, coinAtKept, isTagFiltered, noTagFilter)
-import Haskoin.Wallet.Database.TxInfo (coinLabel, liveSummaries, spentTxids, walletTransaction)
+import Haskoin.Wallet.Database.TxInfo (CoinHold (..), coinLabel, liveSummaries, spentTxids, walletTransaction)
 import Haskoin.Wallet.Keys (PoolPath (..), addressKind)
 import Haskoin.Wallet.ShortId (ShortId, shortHashText, shortIdKey)
 import Haskoin.Wallet.Tags (ShownTag, Tag, tagText)

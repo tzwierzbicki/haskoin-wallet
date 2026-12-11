@@ -42,6 +42,7 @@ import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.PastGap (fillPastGap)
 import Haskoin.Wallet.Database.PendingTx
 import Haskoin.Wallet.Database.Portfolio
+import Haskoin.Wallet.Database.Rival (fillRivals)
 import Haskoin.Wallet.Database.TxInfo
 import Haskoin.Wallet.FileIO
 import Haskoin.Wallet.Keys
@@ -206,10 +207,11 @@ showToSign cfg choice signing net poolM txFile = do
             Just held | held.pendingTxPool == pool -> filled {txInfoStatus = heldStatus held filled.txInfoStatus}
             _ -> filled
       seen <- seenFromPlace =<< poolPlace pool
-      -- With what a recovery would miss of it, which the user reads
+      -- With what a recovery would miss of it, and the pending
+      -- transactions that hold a coin it spends, which the user reads
       -- before the secret
-      (,Just seen) <$> fillPastGap (configGap cfg) pool info
-    Nothing -> (,Nothing) <$> (lift . fillContacts net =<< liftEither (parseOutsideTxSignData net tsd))
+      (,Just seen) <$> (fillRivals net poolM tsd =<< fillPastGap (configGap cfg) pool info)
+    Nothing -> (,Nothing) <$> (fillRivals net Nothing tsd =<< lift . fillContacts net =<< liftEither (parseOutsideTxSignData net tsd))
   naming <- lift walletNaming
   doc <- liftIO $ txAnswerDoc naming net seenM choice info
   liftIO $ showBeforeQuestion (configNoPager cfg) doc

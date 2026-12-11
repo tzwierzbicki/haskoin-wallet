@@ -353,7 +353,11 @@ arbitraryTxStatus =
     ]
 
 arbitraryTxInfo :: Network -> Gen TxInfo
-arbitraryTxInfo net = TxInfo <$> arbitraryTxSummary net <*> arbitraryTxStatus <*> arbitraryText <*> arbitraryTxidLabels <*> arbitraryElsewhere net <*> arbitraryTxTags net <*> arbitraryContacts net <*> resize 2 (listOf arbitraryPastGap)
+arbitraryTxInfo net = TxInfo <$> arbitraryTxSummary net <*> arbitraryTxStatus <*> arbitraryText <*> arbitraryTxidLabels <*> arbitraryElsewhere net <*> arbitraryTxTags net <*> arbitraryContacts net <*> resize 2 (listOf arbitraryPastGap) <*> resize 2 (listOf arbitraryRival)
+
+-- | A pending transaction that holds a coin another transaction spends
+arbitraryRival :: Gen Rival
+arbitraryRival = Rival <$> arbitraryOutPoint <*> arbitrary <*> arbitraryTxHash <*> arbitraryMaybe arbitraryPortfolioRef <*> elements [SpendsCoin, ReplacesItsPayment] <*> arbitrary
 
 -- | An output that a recovery from the mnemonic would not find
 arbitraryPastGap :: Gen PastGap

@@ -860,15 +860,6 @@ insertPendingTx pool changeBackM opened tsd summary replaced = do
   time <- liftIO getCurrentTime
   lift $ P.insert_ $ DBPendingTx pool.poolPortfolio (poolNetworkName pool) (hashBytes (nosigHash tx)) (blob tsd) False False time (tagsText keptOpen)
 
--- | How a pending transaction holds a coin against the others
-data CoinHold
-  = -- | It spends the coin ('pendingInputs')
-    SpendsCoin
-  | -- | It replaces the payment the coin comes from, so the coin goes once
-    -- it is sent ('replacedOutpoints')
-    ReplacesItsPayment
-  deriving (Eq, Show)
-
 -- | Why a transaction cannot become pending in the pool, for a coin it
 -- spends that another pending transaction holds: the coin, that
 -- transaction, by the short id pendingtxs shows, and the command that
@@ -1785,7 +1776,9 @@ data Sent
 -- network of the configuration when it names none.
 --
 -- Nothing in the wallet is updated for a transaction it does not hold,
--- with one exception. Once the store lists the transaction, the sync
+-- with two exceptions. A pending transaction that spends one of its
+-- coins is marked as in conflict, from the moment the store took it
+-- ('conflictWith'). And once the store lists the transaction, the sync
 -- after the sending brings it into the history. When the store took it
 -- and does not list it, the network may have it, and the wallet would
 -- have no trace of it: its coins free for the next payment, which could
@@ -1822,9 +1815,30 @@ sendSigned cfg storeOn beforeSending activeM netM tsd = do
       listing <- withExceptT afterAgreement $ do
         fromStore $ checkHealth (storeOn net)
         fromStore $ broadcast (storeOn net) signedTx
+      conflictWith net signedTx
       case (listing, poolM) of
         (NotListed _, Just pool) -> (,listing) . fromMaybe outside <$> keptAsSent pool completed
         _ -> return (outside, listing)
+
+-- | Mark as in conflict the pending transactions of the wallet, on a
+-- network, that spend a coin of a transaction which a store just took
+-- and which the wallet does not hold: the network has a rival of each,
+-- as far as the wallet knows.
+--
+-- The sync that follows a sending marks them from what the store
+-- reports, and every later sync checks the mark again
+-- (@recordStanding@ of "Haskoin.Wallet.Sync"). When that first sync
+-- fails, or when the store does not list the transaction, nothing else
+-- marks them: a payment that the file took the coin of stayed "signed,
+-- not sent", and broadcast then sent it as a rival of the file, with no
+-- word that the two spend one coin.
+conflictWith :: (MonadUnliftIO m) => Network -> Tx -> ExceptT String (DB m) ()
+conflictWith net tx = do
+  held <- pendingOn net
+  lift . forM_ held $ \p ->
+    when (any (`elem` pendingInputs p) spent) $ setPendingTxConflicted p True
+  where
+    spent = [input.outpoint | input <- tx.inputs]
 
 -- | Keep a signed transaction of a pool, which the wallet does not hold
 -- and which a store took, as a pending transaction marked as sent: what

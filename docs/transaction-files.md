@@ -187,6 +187,68 @@ on the `Change` line for instance. An index far greater than the number of
 payments you made is the sign of a wrong file. To see the line, read the file
 with `show` on a computer that syncs the portfolio.
 
+## A coin that a pending transaction holds
+
+A pending transaction holds the coins it spends: no other payment of `hw`
+takes them, and [`importtx`](transactions.md#hw-importtx) refuses a file that
+spends one. `signtx --input` and `broadcast --input` keep nothing of their
+file, and take it all the same. Such a file can be a replacement that another
+computer of the wallet made, or a payment that you signed, deleted here and
+kept as a file. The network keeps one transaction for a coin, so the pending
+transaction and the file cannot both be confirmed.
+
+The full view of a file that the wallet does not hold has a `Warning` line
+for each such coin, with its first part in red on a terminal:
+
+```console
+$ hw show other.psbt
+from a file        Outgoing     -0.00050000 btc  signed, not sent, 52.3 sat/vB
+  Portfolio: portfolio0
+  Network  : btc
+  Types    : bip44
+  Txid     : 571128fdb6561a2068243db110f4e335df5166fe57cf760d7bb642e1a44ef878
+  Short id : 571128fd
+  Warning  : This transaction spends the coin a16ab47f:0, which the pending
+             transaction 89c70fb2 spends already: once this one is sent,
+             89c70fb2 can no longer be sent.
+  Fee      : 0.00010000 btc, 52.3 sat/vB
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
+  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00040000 btc
+```
+
+The line names the coin and the pending transaction by their
+[short ids](command-line.md#short-ids), and the portfolio of the pending
+transaction when it is another one. It ends with what follows:
+
+- `once this one is sent, 89c70fb2 can no longer be sent`: the pending
+  transaction was not sent.
+- `89c70fb2 was sent, and the network keeps one of the two`: the pending
+  transaction may be on the network. A node takes the file only as a
+  [replacement](payments.md#hw-bumpfee) of it, with a higher fee.
+- `the coin goes once 89c70fb2 is on the network, and this transaction with
+  it`: the pending transaction is a replacement, and the file spends a coin
+  of the payment it replaces.
+
+`show`, `signtx`, `signsweep` and `broadcast` have the line. `signtx` shows
+it before it asks for the mnemonic, and `broadcast` before its question.
+`broadcast --yes` shows no transaction before it sends: it writes the same
+sentence on the error output, after the word `Warning:`. The line is a
+warning, and the command goes on. With `--json`, each such coin is under
+`rivals`: the `coin`, whether it is `inwallet`, the hash of the `pending`
+transaction and its `portfolio`, or `null` for the portfolio of the view, its
+`hold` (`spends` or `replaces`), and whether it was `sent`.
+
+The file of the pending transaction itself has no such line, and neither has
+a replacement for the transaction that it names on its `Replaces` line. A
+pending transaction in conflict is not named: it can no longer be sent.
+
+Once the server took the file, `hw` marks the pending transaction that spends
+the same coin as [conflicted](transactions.md#hw-pendingtxs), and `broadcast`
+refuses to send it. The next `sync` checks the mark with the server.
+
+**The offline computer shows no such line.** It holds no pending transaction
+of the online computer.
+
 ## A lock in a file
 
 A transaction can tell the network to wait. `hw` writes one such lock, the

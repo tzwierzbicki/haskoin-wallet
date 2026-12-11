@@ -200,6 +200,7 @@ library
       Haskoin.Wallet.Database.PendingTx
       Haskoin.Wallet.Database.Portfolio
       Haskoin.Wallet.Database.RawTx
+      Haskoin.Wallet.Database.Rival
       Haskoin.Wallet.Database.Schema.KeyBytes
       Haskoin.Wallet.Database.Schema.V5
       Haskoin.Wallet.Database.Tag

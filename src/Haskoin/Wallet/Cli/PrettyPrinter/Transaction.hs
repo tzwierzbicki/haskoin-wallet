@@ -22,6 +22,7 @@ module Haskoin.Wallet.Cli.PrettyPrinter.Transaction
     pendingTableColumns,
     pendingRowDoc,
     verboseTxDoc,
+    rivalSentence,
     heldTxsDoc,
     editedTxDoc,
     signedDoc,
@@ -52,7 +53,7 @@ import Haskoin.Wallet.Database.Address (isIntPath)
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.TxInfo
 import Haskoin.Wallet.Keys (PoolPath (..), kindName, poolPathText)
-import Haskoin.Wallet.ShortId (shortHashText)
+import Haskoin.Wallet.ShortId (shortCoinText, shortHashText)
 import Haskoin.Wallet.Tx.Addresses (HeldAddress (..), TxAddress (..), paidOutputs, paidTo, spentFrom)
 import Haskoin.Wallet.Tx.LockTime (CoinAge (..), lockTimeApplies, longestLocks)
 import Haskoin.Wallet.Tx.Size (PaidRate, paidRateText)
@@ -143,7 +144,7 @@ localTxTime = traverse utcToLocalZonedTime . txTime
 -- of a payment is: without a sign or a colour, since it is neither in
 -- nor out ('spentOfOthers').
 headlineDoc :: (Natural -> String) -> AmountUnit -> Maybe ZonedTime -> TxInfo -> Doc Style
-headlineDoc countText unit time (TxInfo summary status _ _ _ _ _ _) =
+headlineDoc countText unit time (TxInfo summary status _ _ _ _ _ _ _) =
   cellsLine
     [ plainCell (headlineTime status time),
       plainCell (text (typeWord (summaryType summary))),
@@ -469,7 +470,7 @@ pendingStatusWord status = styled style (pendingStatusText status)
 -- so no row names its portfolio, and its paths are written as given
 -- ('activePaths'): alone, but for an address of another portfolio.
 txRowDoc :: PathNaming -> Network -> AmountUnit -> [Column] -> Maybe Integer -> Maybe ZonedTime -> TxInfo -> Doc Style
-txRowDoc paths net unit headed balanceM time info@(TxInfo summary status _ _ _ _ _ _) =
+txRowDoc paths net unit headed balanceM time info@(TxInfo summary status _ _ _ _ _ _ _) =
   tableLine (zip headed cells)
   where
     cells =
@@ -727,7 +728,7 @@ pendingStatusWidth = 10
 -- transaction of another portfolio than the active one name their
 -- portfolio.
 pendingRowDoc :: UnitChoice -> WalletNaming -> PathNaming -> [Column] -> Place -> Maybe ZonedTime -> TxInfo -> Doc Style
-pendingRowDoc choice naming paths headed place time info@(TxInfo summary status _ _ _ _ _ _) =
+pendingRowDoc choice naming paths headed place time info@(TxInfo summary status _ _ _ _ _ _ _) =
   tableLine . zip headed $
     [hashWord status]
       <> [pretty (walletName (refWallet ref)) | naming == WithWallets]
@@ -770,7 +771,7 @@ pendingRowDoc choice naming paths headed place time info@(TxInfo summary status 
 -- (the type t'PathNaming'), and the path of an address of another portfolio
 -- names that portfolio.
 verboseTxDoc :: PathNaming -> Network -> AmountUnit -> [Doc Style] -> Maybe Integer -> Maybe ZonedTime -> TxInfo -> Doc Style
-verboseTxDoc paths net unit named balanceM time info@(TxInfo summary status label _ _ _ _ _) =
+verboseTxDoc paths net unit named balanceM time info@(TxInfo summary status label _ _ _ _ _ _) =
   vcat $
     headlineDoc fullConfirmations unit time info
       : ( indent 2
@@ -778,7 +779,7 @@ verboseTxDoc paths net unit named balanceM time info@(TxInfo summary status labe
               <> [field 9 "Label" <> labelWord label | not (Text.null label)]
               <> [field 9 "Tags" <> tagsCell tags | let tags = txOwnTags (txInfoTags info), not (null tags)]
               <> statusFields time summary status
-              <> warningField net info
+              <> warningField paths.namingWallets net info
               <> spendsField unit info
               <> [feeField unit summary]
               <> [field 9 "Balance" <> neutralAmount unit balance | Just balance <- [balanceM]]
@@ -828,12 +829,59 @@ statusFields time _ (Pending status) =
 -- user must know before signing or sending it, and would not look for.
 -- The field is among the first, so that the first screen of a tall view
 -- has it. The relative lock comes first: it is about the whole
--- transaction, and it says that hw did not write it.
-warningField :: Network -> TxInfo -> [Doc Style]
-warningField net info =
+-- transaction, and it says that hw did not write it. Then what the
+-- transaction takes from a pending one, and last what a recovery would
+-- miss of it.
+warningField :: WalletNaming -> Network -> TxInfo -> [Doc Style]
+warningField naming net info =
   [field 9 "Warning" <> align (vcat warnings) | not (null warnings)]
   where
-    warnings = relativeLockWarning net info <> pastGapWarnings info
+    warnings = relativeLockWarning net info <> rivalWarnings naming info <> pastGapWarnings info
+
+-- | The warnings of a transaction of a file that spends a coin which a
+-- pending transaction of the wallet holds (the type t'Rival'): a sentence
+-- for each such coin ('rivalSentence'). What the two transactions share
+-- is in the colour of a failure.
+rivalWarnings :: WalletNaming -> TxInfo -> [Doc Style]
+rivalWarnings naming info =
+  [ flow ((styled Failure <$> words shared) <> wordsOf outcome)
+  | (shared, outcome) <- rivalSentence naming <$> txInfoRivals info
+  ]
+
+-- | What a rival of a transaction takes from it, in two parts: the coin
+-- that both hold, with the pending transaction, then which of the two
+-- the network keeps. The pending transaction is named by the short id
+-- that pendingtxs shows, and with its portfolio when the view is of
+-- another one. A coin of the wallet is named by its short id, as coins
+-- lists it, and a coin from outside in full.
+--
+-- A pending transaction that spends the coin, and was not sent, can no
+-- longer be sent once this one is. One that was sent may be on the
+-- network, which then keeps either. One that replaces the payment the
+-- coin comes from removes the coin, and this transaction with it.
+--
+-- broadcast --yes shows no view before it sends, and writes the two
+-- parts as one line.
+rivalSentence :: WalletNaming -> Rival -> (String, String)
+rivalSentence naming rival = case rivalHold rival of
+  SpendsCoin ->
+    ( spends <> ", which " <> named <> " spends already:",
+      if rivalSent rival
+        then short <> " was sent, and the network keeps one of the two."
+        else "once this one is sent, " <> short <> " can no longer be sent."
+    )
+  ReplacesItsPayment ->
+    ( spends <> ", and " <> named <> " replaces the payment this coin comes from:",
+      "the coin goes once " <> short <> " is on the network, and this transaction with it."
+    )
+  where
+    outpoint = rivalCoin rival
+    coin
+      | rivalCoinInWallet rival = shortCoinText outpoint
+      | otherwise = cs (txHashToHex outpoint.hash) <> ":" <> show outpoint.index
+    spends = "This transaction spends the coin " <> coin
+    short = shortHashText (rivalTx rival)
+    named = "the pending transaction " <> short <> maybe "" ((" of " <>) . portfolioWords naming) (rivalPortfolio rival)
 
 -- | The warning of a transaction not sent yet that has a relative lock
 -- ('longestLocks'): the network takes it only when the coins it spends

@@ -412,7 +412,49 @@ data TxInfo = TxInfo
     -- database when a transaction in preparation is shown
     -- ("Haskoin.Wallet.Database.PastGap"), and never stored: each sync
     -- changes what a recovery finds.
-    txInfoPastGap :: ![PastGap]
+    txInfoPastGap :: ![PastGap],
+    -- | The pending transactions of the wallet that hold a coin this
+    -- transaction spends (the type t'Rival'). Filled in from the database
+    -- when a transaction read from a file is shown
+    -- ("Haskoin.Wallet.Database.Rival"), and never stored.
+    txInfoRivals :: ![Rival]
+  }
+  deriving (Eq, Show)
+
+-- | How a pending transaction holds a coin against the others
+data CoinHold
+  = -- | It spends the coin ('Haskoin.Wallet.Database.PendingTx.pendingInputs')
+    SpendsCoin
+  | -- | It replaces the payment the coin comes from, so the coin goes once
+    -- it is sent ('Haskoin.Wallet.Database.PendingTx.replacedOutpoints')
+    ReplacesItsPayment
+  deriving (Eq, Show)
+
+-- | A pending transaction of the wallet that holds a coin which a
+-- transaction in preparation spends too. The network keeps one
+-- transaction for a coin, so one of the two never confirms: the user
+-- reads this before signing or sending a file.
+--
+-- A transaction that the wallet holds has no rival: it holds its coins
+-- against every other one. A rival is of a file that the wallet does not
+-- hold, which signtx and broadcast take all the same
+-- ("Haskoin.Wallet.Database.Rival").
+data Rival = Rival
+  { -- | The coin that both hold
+    rivalCoin :: !OutPoint,
+    -- | Whether the coin is one of the wallet, which coins lists and a
+    -- short id names. A coin from outside, which a sweep spends, is named
+    -- in full.
+    rivalCoinInWallet :: !Bool,
+    -- | The pending transaction, by the hash that pendingtxs shows for it
+    rivalTx :: !TxHash,
+    -- | Its portfolio, when that is another one than the portfolio of the
+    -- view: pendingtxs of the active portfolio does not list it
+    rivalPortfolio :: !(Maybe PortfolioRef),
+    -- | How it holds the coin
+    rivalHold :: !CoinHold,
+    -- | Whether it was sent: the network may have it
+    rivalSent :: !Bool
   }
   deriving (Eq, Show)
 
@@ -804,6 +846,41 @@ instance Json.FromJSON PastGap where
         <*> o .: "after"
         <*> o .: "gap"
 
+-- | A rival is written with the coin, whether the wallet has it, the hash
+-- of the pending transaction and its portfolio, or null for the portfolio
+-- of the view, how that transaction holds the coin (\"spends\" or
+-- \"replaces\"), and whether it was sent
+instance Json.ToJSON Rival where
+  toJSON rival =
+    object
+      [ "coin" .= rivalCoin rival,
+        "inwallet" .= rivalCoinInWallet rival,
+        "pending" .= rivalTx rival,
+        "portfolio" .= (object . portfolioRefPairs <$> rivalPortfolio rival),
+        "hold" .= holdWord (rivalHold rival),
+        "sent" .= rivalSent rival
+      ]
+    where
+      holdWord :: CoinHold -> Text
+      holdWord SpendsCoin = "spends"
+      holdWord ReplacesItsPayment = "replaces"
+
+instance Json.FromJSON Rival where
+  parseJSON =
+    withObject "Rival" $ \o ->
+      Rival
+        <$> o .: "coin"
+        <*> o .: "inwallet"
+        <*> o .: "pending"
+        <*> (traverse (withObject "PortfolioRef" parsePortfolioRef) =<< o .:? "portfolio")
+        <*> (holdOf =<< o .: "hold")
+        <*> o .: "sent"
+    where
+      holdOf :: Text -> Parser CoinHold
+      holdOf "spends" = return SpendsCoin
+      holdOf "replaces" = return ReplacesItsPayment
+      holdOf other = fail ("Not a hold of a coin: " <> cs other)
+
 instance MarshalJSON Network TxSummary where
   marshalValue net = object . summaryPairs net
   unmarshalValue net = withObject "TxSummary" (summaryParser net)
@@ -825,6 +902,7 @@ instance MarshalJSON Network TxInfo where
             )
         <*> (maybe (return Map.empty) (mapTextAddr net) =<< o .:? "contacts")
         <*> o .:? "pastgap" .!= []
+        <*> o .:? "rivals" .!= []
 
 -- | The balance joins the keys of the transaction, in the same flat object
 instance MarshalJSON Network ListedTx where
@@ -856,8 +934,12 @@ instance MarshalJSON Network ListedTx where
 -- The outputs of the portfolio that a recovery from the mnemonic would
 -- not find are under "pastgap" (the type t'PastGap'): none for a
 -- transaction on the chain, and none on a computer that never synced.
+--
+-- The pending transactions of the wallet that hold a coin the
+-- transaction spends are under "rivals" (the type t'Rival'): none but
+-- for a transaction read from a file.
 txInfoPairs :: Network -> TxInfo -> [Pair]
-txInfoPairs net (TxInfo summary status label inputs elsewhere tags contacts pastGap) =
+txInfoPairs net (TxInfo summary status label inputs elsewhere tags contacts pastGap rivals) =
   ["network" .= net.name, "types" .= summaryKinds summary]
     <> summaryPairs net summary
     <> statusPairs status
@@ -868,7 +950,8 @@ txInfoPairs net (TxInfo summary status label inputs elsewhere tags contacts past
          "addresstags" .= mapAddrText net (txAddressTags tags),
          "keptaddresstags" .= txKeptAddressTags tags,
          "contacts" .= mapAddrText net contacts,
-         "pastgap" .= pastGap
+         "pastgap" .= pastGap,
+         "rivals" .= rivals
        ]
 
 -- | The fields of a summary in JSON, which 'txInfoPairs' writes among
@@ -1687,7 +1770,7 @@ wholeHistory pool = do
         status = ChainStatus tid ref (Just (dBTxInfoTime row)) confirmations dead []
         ownTags = plainTag <$> Map.findWithDefault [] tid tags
         shownContacts = Map.restrictKeys contacts (Set.fromList (counterpartAddresses summary))
-        info = TxInfo summary (OnChain status) (Map.findWithDefault "" tid labels) Map.empty Map.empty noTxTags {txOwnTags = ownTags} shownContacts []
+        info = TxInfo summary (OnChain status) (Map.findWithDefault "" tid labels) Map.empty Map.empty noTxTags {txOwnTags = ownTags} shownContacts [] []
     return (runIdentity (relabelAddresses labelOf info), dBTxInfoStanding row, tid)
   total <- lift $ poolTotal pool
   return $ fst <$> snd (mapAccumL (withBalance UsualOrder) total listed)
@@ -1950,7 +2033,7 @@ chainTxInfo heightM row = do
   replacements <- if dead then replacementsOf pool (dBTxInfoStanding row) summary else return []
   let status = ChainStatus tid ref (Just (dBTxInfoTime row)) confirmations dead replacements
   label <- lift $ txLabel pool tid
-  lift $ fillTxInfo pool $ TxInfo summary (OnChain status) label Map.empty Map.empty noTxTags Map.empty []
+  lift $ fillTxInfo pool $ TxInfo summary (OnChain status) label Map.empty Map.empty noTxTags Map.empty [] []
 
 {- What replaced a dead transaction -}
 

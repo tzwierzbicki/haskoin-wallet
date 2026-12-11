@@ -1087,7 +1087,9 @@ A file may hold a transaction that the wallet does not hold as pending, such
 as a payment that another computer with the same wallet prepared.
 `broadcast --input` finds its portfolio as [`show`](addresses.md#hw-show) does, shows the
 transaction as that portfolio sees it, and sends it on the network of that
-portfolio.
+portfolio. When the file spends a coin that a pending transaction of the wallet
+spends too, a `Warning` line names both before the question: see
+[a coin that a pending transaction holds](transaction-files.md#a-coin-that-a-pending-transaction-holds).
 
 Once the server lists the transaction, `broadcast` syncs the wallet, as
 [`send`](#hw-send) does: the portfolio that paid, and any other portfolio of

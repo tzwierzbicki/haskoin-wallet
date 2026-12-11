@@ -38,6 +38,7 @@ import Haskoin.Wallet.Database.File (databaseHeaderLength, databaseShown, starts
 import Haskoin.Wallet.Database.PastGap (fillPastGap)
 import Haskoin.Wallet.Database.PendingTx
 import Haskoin.Wallet.Database.Portfolio
+import Haskoin.Wallet.Database.Rival (fillRivals)
 import Haskoin.Wallet.Database.TxInfo
 import Haskoin.Wallet.FileIO
 import Haskoin.Wallet.Keys (pathStep)
@@ -220,7 +221,8 @@ shownDatabaseFile target fileScope file = do
 -- ('transactionPool'): a transfer between two portfolios is shown as the
 -- one that pays sees it. An address it pays that another portfolio of the
 -- database holds is named so, and so is one of the address book
--- ('fillAddresses'): no file carries that.
+-- ('fillAddresses'): no file carries that. A pending transaction of the
+-- wallet that holds a coin the file spends is named too ('fillRivals').
 shownTxFile :: Config -> Target -> FilePath -> BS.ByteString -> ExceptT String (DB IO) Response
 shownTxFile cfg target file bytes = do
   TxFileRead txFile@(TxFile netM tsd _ _) _ <- txFileOfBytes (commandNetwork cfg target.network) file bytes
@@ -231,10 +233,10 @@ shownTxFile cfg target file bytes = do
     Just pool -> do
       keys <- lift $ poolKeys pool
       info <- liftEither (parseTxFile pool.poolNetwork keys txFile {txFileData = completed})
-      txAnswer cfg pool =<< lift (fillAddresses pool info)
+      txAnswer cfg pool =<< fillRivals pool.poolNetwork poolM tsd =<< lift (fillAddresses pool info)
     Nothing -> do
       let net = commandNetwork cfg named
-      ResponseOutsideTx net <$> (lift . fillContacts net =<< liftEither (parseOutsideTxSignData net tsd))
+      ResponseOutsideTx net <$> (fillRivals net Nothing tsd =<< lift . fillContacts net =<< liftEither (parseOutsideTxSignData net tsd))
 
 -- | A file of a wallet, as importwallet reads it: each wallet and each
 -- portfolio as importwallet would leave it, with the labels and locks of

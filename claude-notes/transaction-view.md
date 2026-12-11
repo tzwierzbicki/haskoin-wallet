@@ -69,10 +69,11 @@ sending. The memory `output-views` has the decisions of the maintainer.
   sweep the wallet does not hold.
 - The contacts of the addresses shown: `shownCounterparts` and `fillContacts`
   in `Database/TxInfo.hs`.
-- The `Warning` field (`warningField`) has two sources. A relative lock is
-  read from the summary (`summaryVersion`, `summarySequences`, the rules in
-  `Tx/LockTime.hs`), so every verbose view has it. An output that a recovery
-  would not find is `txInfoPastGap`, which only `fillPastGap` fills.
+- The `Warning` field (`warningField`) has three sources. A relative lock is
+  read from the summary (rules in `Tx/LockTime.hs`): every verbose view has
+  it. `txInfoPastGap`: only `fillPastGap` fills it. `txInfoRivals`, a pending
+  transaction that holds a coin of a file: only `fillRivals` (`Database/Rival.hs`),
+  in `showToSign`, `shownTxFile` and `sendTxRead` (stderr alone with `--yes`).
 - A module of `Commands/` calls `fillPastGap` (`Database/PastGap.hs`), where
   the `Config` has the gap: `txAnswer`, `storePrepared`, `showToSign`,
   `shownTxs`, the callback of `sendTxRead`.
@@ -91,9 +92,8 @@ sending. The memory `output-views` has the decisions of the maintainer.
   hw (`paid_rate`), and does not know the type `external` of a sweep vector.
 - A new constructor of `TxType` or of `Response`: also `Arbitrary.hs`, and
   `placeOf` and `txOf` in `Workflow/TestUtils.hs`.
-- A new field of `TxInfo`: the tests build it by hand about 150 times, most
-  as `noTxTags Map.empty []`, which one replacement over `test/` extends.
-  Then `arbitraryTxInfo`, and the JSON literals named below.
+- A new field of `TxInfo`: about 150 tests end it `noTxTags Map.empty [] []`,
+  which one replacement extends. Then `arbitraryTxInfo`, and the printer's patterns.
 - A new field of `TxSummary`: `Arbitrary.hs`, the summaries of `TestUtils.hs`,
   `stuckSummary` of `Tx/BumpFeeSpec.hs`, and, for its JSON key, the four
   literals of `Database/TxInfoSpec.hs` that hold a summary.
