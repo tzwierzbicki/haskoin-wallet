@@ -58,3 +58,7 @@ are in the working notes of `CLAUDE.md`.
 - A port podman published, with nothing behind it in the container: a request
   sent under 1 ms after the connection gets a reset, and a later one a plain
   close. A regtest of it takes both sentences of `unreachableStore`.
+- A sync just after `forgetMempool`, `restartNode` or `startService` refused
+  ("not following its node yet: it is checking"): a store image before
+  haskoin-store 25100169 passes `waitSynced` a moment before its check. Read
+  such syncs with `syncedOn`; the fix comes only with a new pod image.
