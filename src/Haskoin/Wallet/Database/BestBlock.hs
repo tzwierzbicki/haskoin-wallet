@@ -34,8 +34,8 @@ import qualified Database.Persist as P
 import Haskoin
 import qualified Haskoin.Store.Data as Store
 import Haskoin.Wallet.Database
-import Numeric.Natural (Natural)
 import Haskoin.Wallet.Util (liftMaybe)
+import Numeric.Natural (Natural)
 
 {- The best block in the database -}
 
