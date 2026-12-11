@@ -21,8 +21,9 @@ and their index) and the working notes, and keeps them without asking:
 
 - Build: `haskell-dev build`
 - All tests: `haskell-dev test`
-- Regtests: `haskell-dev test Regtest`. After any change to `regtest/Containerfile`
-  or `regtest/rootfs/`, run `regtest/build.sh services`
+- Regtests: `haskell-dev test Regtest`. They need Podman. They run published
+  images, which `regtest/images` pins by digest: the nodes, Valkey and the
+  pod images of Haskoin Store 3. Nothing is built locally.
 - One spec: `haskell-dev test Database.Coin` (a word of the module name;
   `--match "/Haskoin.Wallet.Database.Coin/group/"` narrows it)
 - Format: the whole codebase is formatted with ormolu. Run `haskell-format`
@@ -47,9 +48,12 @@ and their index) and the working notes, and keeps them without asking:
   - Do not recommend searching addresses on the offline computer if that only works
     for small wallets and large wallets would miss the address.
   - Keep the stackage resolver aligned with the one in haskoin-core.
-  - We only support the latest version of haskoin-store and haskoin-store-data, 
-    the one pinned in stack.yaml. We don't write any code to keep 
-    backwards-compatibility with older versions. 
+  - We only support Haskoin Store 3, through the API client of haskoin-core,
+    at the commit pinned in stack.yaml. `hw` has no Haskell dependency on
+    haskoin-store or haskoin-store-data. The regtests run the store from its
+    images in `regtest/images`: that pin and the pin of haskoin-core move
+    together. We don't write any code to keep backwards-compatibility with
+    older versions.
   - Before asking the user to make a decision, consider, in order:
     * Any relevant official specifications
     * How other wallets or bitcoin-core implement the feature (if it makes sense)
