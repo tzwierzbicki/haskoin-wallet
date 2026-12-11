@@ -6,17 +6,15 @@ pending transaction, its change address and the coins it holds.
 ## The change address
 
 - No row says that a change address is taken. `changeAddress` in
-  `Database/PendingTx.hs` gives the lowest change address that has no
-  transaction and that no pending transaction pays.
+  `Database/PendingTx.hs` gives the lowest one that has no transaction and
+  that no pending transaction pays. Every new pending transaction takes one
+  in `insertPendingTx`, and gives it back in `removePendingTx`.
 - A change address that a pending transaction pays needs its row:
   `nextChangeAddress` leaves out the held paths among the rows only, and
   then generates the next index without a look at them. For a file of
   another computer, `generatePaidAddresses` makes the row in `insertPendingTx`.
 - `insertPendingTx` refuses a coin the wallet lacks before an address it
   lacks: with no coins, as offline, `importtx` stops at the coin.
-- `insertPendingTx` is where every new pending transaction takes one
-  (preparetx, send, bumpfee, importtx), and `removePendingTx` where it is
-  given back.
 
 ## What a pending transaction holds
 
@@ -80,8 +78,6 @@ pending transaction, its change address and the coins it holds.
   never lists it, without a pause: sent and `NotListed`, then
   `syncResNotListed`. `takingPublished` lists what it took. For the `hw` of
   the build: `withChainNotListing` (`HwTestUtils.hs`), ten seconds a test.
-- On a live chain, `startStoreWithoutNodeRpc` of `RegtestUtils.hs` gives the
-  store that takes a payment Bitcoin Core refuses, and never lists it.
 - What a failed sending says the wallet keeps: `whatIsLeft` and
   `mayStillConfirm` of `sendTxRead`. `BeforeSending` (`Database/PendingTx.hs`)
   returns what a failure after the agreement adds; `Agreement` says who agreed.
@@ -103,6 +99,10 @@ pending transaction, its change address and the coins it holds.
   until a sync finds it (`retirePendingTx`). The wallet then lists the coins
   it spent and not its change: `sentHolds` in `Database/PendingTx.hs` gives
   those coins, and `notSpendableNow` in `Database/Coin.hs` their total.
+- A payment that a sync saw and that the store stops listing: `resumeDropped`
+  (`Sync.hs`) makes it pending again through `pendingAgain`, from the raw
+  transaction its summary keeps (`rawToKeep`, `DBTxInfo.rawTx`), and deletes
+  the summary. One received, confirmed or replaced is marked dead.
 
 ## Tests
 

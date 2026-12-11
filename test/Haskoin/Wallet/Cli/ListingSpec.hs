@@ -333,7 +333,7 @@ walletWithPayments dir count dead =
     pool <- testPool
     lift $ do
       forM_ [1 .. count] $ \n ->
-        repsertSummary pool (fakeTxHash n) (Store.BlockRef (800000 + fromIntegral n) 1) fixtureTime paymentSummary
+        repsertSummary pool (fakeTxHash n) (Store.BlockRef (800000 + fromIntegral n) 1) fixtureTime paymentSummary Nothing
       markTxInfoDead pool (800000 + fromIntegral dead) (fakeTxHash dead)
       P.update accId [DBAccountBalanceConfirmed P.=. fromIntegral (count - 1) * 50000]
 

@@ -76,9 +76,11 @@ cmdBroadcast cfg choice namedM fileM yes givenM =
     -- transaction again and says nothing, so "Sent" would tell a user who
     -- is not sure the payment left that it left now.
     --
-    -- A transaction that the network dropped since is sent: the history
-    -- keeps it, marked so, the wallet no longer holds it as pending, and
-    -- its file is the one way to send it again.
+    -- A payment that the network dropped since is out of the history:
+    -- the sync made it pending again ('pendingAgain'), and its file is
+    -- sent as the file of any pending transaction is. A transaction that
+    -- the history keeps as dead is sent too: the wallet does not hold it
+    -- as pending, and its file is the one way to send it again.
     notSeenYet :: TxFileRead -> ExceptT String (DB IO) TxFileRead
     notSeenYet fileRead@(TxFileRead (TxFile _ tsd _ _) _) = do
       let txid = txHash (txSignDataTx tsd)

@@ -912,6 +912,10 @@ pastGapWarnings info = warning <$> txInfoPastGap info
 -- One that names none was dropped from the network, when the portfolio
 -- made it ('ownTransaction'): only a transaction that spends one of its
 -- coins could replace it, and the portfolio would hold that transaction.
+-- The sync makes a dropped payment pending again when the network may
+-- still take it ('Haskoin.Wallet.Database.PendingTx.pendingAgain'), so
+-- the one shown here is one it could not: a block held it and a
+-- reorganisation left it out, or the coins it spent are gone.
 -- Any other, a payment received for instance, was replaced or dropped,
 -- and the portfolio cannot tell which. Its payer can replace it with a
 -- transaction that pays the portfolio nothing, which the portfolio never

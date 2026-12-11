@@ -23,6 +23,14 @@
 -- ('refuseLockedCoins'): a file never becomes pending here, and a lock
 -- may come after the transaction.
 --
+-- The sync retires a pending transaction once the store lists it
+-- ('retirePendingTx'). The way back exists too. A node may drop a payment
+-- that no block holds yet, and the store then stops listing it. The sync
+-- makes such a payment of the pool pending again, marked as sent
+-- ('pendingAgain'), so that every rule of a pending transaction that was
+-- sent applies to it: it holds its coins, the sync sends it again,
+-- deletetx gives it up, and bumpfee replaces it.
+--
 -- A pending transaction can say which group its change belongs to: when
 -- the user asks, its change address gets the tags that every coin it
 -- spends has ('changeTakesTags'). The change address a deleted
@@ -58,13 +66,13 @@ import Haskoin.Wallet.Database.Account
 import Haskoin.Wallet.Database.Address
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.RawTx
-import Haskoin.Wallet.Database.Tag (clearAddressTags, copyTxTags, deleteTxTags, lockingTags, moveTxTags, setAddressTags, sharedAddressTags, tagTx, untagTx)
+import Haskoin.Wallet.Database.Tag (addressTagsAmong, clearAddressTags, copyTxTags, deleteTxTags, lockingTags, moveTxTags, setAddressTags, sharedAddressTags, tagTx, untagTx)
 import Haskoin.Wallet.Database.TxInfo
-import Haskoin.Wallet.Database.TxLabel (setTxLabel)
+import Haskoin.Wallet.Database.TxLabel (setTxLabel, txLabel)
 import Haskoin.Wallet.Keys (AccountKind, PoolPath (..), poolPathText)
 import Haskoin.Wallet.ShortId (ShortId, shortCoinText, shortHashText, startsWith)
 import Haskoin.Wallet.Store
-import Haskoin.Wallet.Tags (Tag, readTag, tagText, tagsText)
+import Haskoin.Wallet.Tags (ShownTag (..), Tag, readTag, tagText, tagsText)
 import Haskoin.Wallet.Tx.SignData
 import Haskoin.Wallet.Tx.Signing (SpentCoin (..), checkOutputReach, parseOutsideTxSignData, parseTxSignData, spentCoins, verifySignedTx)
 import Haskoin.Wallet.Util
@@ -1178,6 +1186,128 @@ paysPool pool p =
 poolsPaidBy :: (MonadUnliftIO m) => Network -> Tx -> DB m [Pool]
 poolsPaidBy net tx =
   map snd <$> heldOnNetwork net [addr | out <- tx.outputs, Right addr <- [scriptToAddressBS net out.script]]
+
+{- A payment that the store stopped listing -}
+
+-- | The ids of the transactions a transaction spends from, each once, in
+-- the order of its inputs
+parentIds :: Tx -> [TxHash]
+parentIds tx = nubOrd [input.outpoint.hash | input <- tx.inputs]
+
+-- | The transactions that a payment the store stopped listing spends
+-- from, when the network may still take the payment. Nothing when it may
+-- not, or when one of them is not known.
+--
+-- The first list is what the store answers about the transactions the
+-- payment spends from. A payment a coin of which another transaction
+-- spends has none ('conflictedInputs'): that transaction replaced it, and
+-- no node takes it again. The second list holds the transactions the
+-- wallet sent that are still pending. A payment may spend the change of
+-- one of them, which the store stopped listing too: the wallet then has
+-- the only copy, and that copy comes before what the store answers. A
+-- payment that spends from a transaction neither list has gets none: hw
+-- cannot tell what its coins are worth, nor whether they still exist.
+--
+-- A payment one coin of which a held transaction spends has none either.
+-- The wallet sent that transaction in its place, with bumpfee for
+-- instance, and the store lists neither yet. Sent again, the payment
+-- would compete with the one the user chose. The held transaction keeps
+-- the coins.
+droppedParents :: [Store.Transaction] -> [Tx] -> Tx -> Maybe [Tx]
+droppedParents listed held tx
+  | null (conflictedInputs listed Set.empty tx) && not (any spendsItsCoin held) = mapM (`Map.lookup` known) (parentIds tx)
+  | otherwise = Nothing
+  where
+    spent = Set.fromList ((.outpoint) <$> tx.inputs)
+    spendsItsCoin :: Tx -> Bool
+    spendsItsCoin other = any ((`Set.member` spent) . (.outpoint)) other.inputs
+    -- Of two entries with one key, the later one stays: the wallet's copy
+    known =
+      Map.fromList $
+        [(parent.txid, Store.transactionData parent) | parent <- listed]
+          <> [(txHash parent, parent) | parent <- held]
+
+-- | Make a payment of the pool that the store stopped listing pending
+-- again, marked as sent, given the transactions it spends from
+-- ('droppedParents'). Returns whether it did: a payment that does not
+-- read against those transactions is left as it is ('checkedForPool'),
+-- so that a transaction the store reported wrong cannot become a row that
+-- pendingtxs fails on.
+--
+-- This is the reverse of 'retirePendingTx'. A sync saw the payment on
+-- the network and retired its row. Before, the sync that no longer found
+-- it marked it dead and freed its coins, and hw never sent it again.
+-- Other nodes may still hold such a payment, and a user who paid again
+-- from the freed coins could pay twice. As a pending transaction that was
+-- sent, the payment holds its coins ('sentHolds'), the sync sends it
+-- again, deletetx gives it up and bumpfee replaces it. No rule is needed
+-- for a payment in a state of its own.
+--
+-- The row is written here, and not through 'insertPendingTx'. That one
+-- refuses what a payment made now may not do: spend a coin that a tag
+-- locks, or the change of another pending transaction. This payment did
+-- so when it was made, and the network had it.
+--
+-- The row takes the time of the payment, so that pendingtxs lists it
+-- where the user knows it. Its signing data holds what the summary and
+-- the store give: the transaction, those it spends from, and the paths
+-- of the addresses of the pool. The fee rate it was built for and the
+-- seed that signed it are not known. It is signed, so nothing needs
+-- them.
+--
+-- The label and the tags of the payment go back to the row, as
+-- 'retirePendingTx' took them from it. The summary is deleted, so txs
+-- does not list the payment while it is pending, as it does not list a
+-- payment that no sync saw yet. Kept dead in the history, it would read
+-- as dropped while the wallet still sends it. The sync that finds it
+-- listed again stores its summary again.
+--
+-- The row opens the tags that lock the coins it spends ('lockTagsAt'),
+-- as a replacement opens those of the sent transaction it replaces
+-- ('insertPendingTx'): no lock stops a transaction that was sent. Without
+-- them, broadcast would refuse a payment that the sync sends again
+-- anyway.
+pendingAgain :: (MonadUnliftIO m) => Pool -> DroppedPayment -> [Tx] -> ExceptT String (DB m) Bool
+pendingAgain pool dropped parents = do
+  label <- lift $ txLabel pool txid
+  let tsd =
+        TxSignData
+          { txSignDataTx = tx,
+            txSignDataInputs = parents,
+            txSignDataInputPaths = myInputsPath <$> Map.elems dropped.droppedSummary.summaryMyInputs,
+            txSignDataOutputPaths = myOutputsPath <$> Map.elems dropped.droppedSummary.summaryMyOutputs,
+            txSignDataFeeRate = Nothing,
+            txSignDataFingerprint = Nothing,
+            txSignDataReplaces = [],
+            txSignDataLabel = label
+          }
+  checked <- lift $ runExceptT (checkedForPool pool tsd)
+  case checked of
+    Left _ -> return False
+    Right info -> lift $ do
+      let spent = info.txInfoSummary
+      opened <- lockTagsAt pool.poolNetwork (Map.keys spent.summaryMyInputs <> Map.keys spent.summaryOtherInputs)
+      P.insert_ $ DBPendingTx pool.poolPortfolio (poolNetworkName pool) (hashBytes pendingId) (blob tsd) True False dropped.droppedTime (tagsText opened)
+      setTxLabel pool txid Text.empty
+      moveTxTags pool txid pendingId
+      deleteSummary pool txid
+      return True
+  where
+    tx = dropped.droppedTx
+    txid = txHash tx
+    pendingId = nosigHash tx
+
+-- | The tags that lock their coins among the tags of the addresses
+-- given, whatever the account of the network each address is of. They
+-- are read from the addresses and not from the coins ('tagLocks'): the
+-- sync makes a payment pending again before it stores the coins the
+-- payment gives back.
+lockTagsAt :: (MonadUnliftIO m) => Network -> [Address] -> DB m [Tag]
+lockTagsAt net addrs = do
+  closed <- lockingTags
+  accounts <- accountsOnNetwork net
+  tagged <- addressTagsAmong accounts (mapMaybe (addrToText net) addrs)
+  return $ filter (`elem` (shownTag <$> concat (Map.elems tagged))) closed
 
 {- Labels -}
 

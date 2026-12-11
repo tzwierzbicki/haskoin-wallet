@@ -136,7 +136,9 @@ summarized = storeSummary btc ourPaths
 
 -- | Store the summary of a transaction for the pool, as the sync does
 record :: Pool -> Store.Transaction -> ExceptT String (DB IO) Bool
-record pool tx = lift $ repsertSummary pool tx.txid tx.block (storeTime tx.timestamp) (summarized tx)
+record pool tx = lift $ repsertSummary pool tx.txid tx.block (storeTime tx.timestamp) summary (rawToKeep tx.block summary (Store.transactionData tx))
+  where
+    summary = summarized tx
 
 -- | The id of each listed transaction, in the order of the listing: those
 -- after the transaction given, or from the top, up to the count
@@ -699,6 +701,57 @@ storingSpec =
         lift $ markTxInfoDead pool 800000 (fakeTxHash 9)
         listedDead pool `dbShouldBeE` [False]
 
+    -- The spending is a payment of the pool: it spends the coin of 50000
+    -- at the first receiving address. A node may drop it while no block
+    -- holds it, and the sync then sends it again from this copy.
+    it "keeps the transaction of an unconfirmed payment of the pool, as the store reported it" $
+      inDatabaseE $ do
+        pool <- testPool
+        _ <- record pool (spendAt (Store.MemRef 1700000100))
+        (fmap (.droppedTx) <$> droppedPayment pool (fakeTxHash 2))
+          `dbShouldBeE` Just (spendingTx [(fakeTxHash 1, 0)] [(otherAddr 0, 40000), (internalAddr 0, 9000)])
+
+    it "gives an unconfirmed payment of the pool back with its summary and the time the store gave it" $
+      inDatabaseE $ do
+        pool <- testPool
+        _ <- record pool (spendAt (Store.MemRef 1700000100))
+        (fmap (\kept -> (kept.droppedSummary, kept.droppedTime)) <$> droppedPayment pool (fakeTxHash 2))
+          `dbShouldBeE` Just (spendSummary, seenTime)
+
+    -- The payer of a payment received sends it again, not the wallet
+    it "keeps no transaction of an unconfirmed payment that the pool received" $
+      inDatabaseE $ do
+        pool <- testPool
+        _ <- record pool (paymentAt (Store.MemRef 1700000000))
+        (fmap dBTxInfoRawTx <$> lift (storedRow pool (fakeTxHash 1))) `dbShouldBeE` Just Nothing
+
+    -- No node drops a transaction that a block holds
+    it "keeps no transaction of a payment of the pool that a block holds" $
+      inDatabaseE $ do
+        pool <- testPool
+        _ <- record pool spend
+        (fmap dBTxInfoRawTx <$> lift (storedRow pool (fakeTxHash 2))) `dbShouldBeE` Just Nothing
+
+    it "drops the transaction it kept once a block holds the payment" $
+      inDatabaseE $ do
+        pool <- testPool
+        _ <- record pool (spendAt (Store.MemRef 1700000100))
+        _ <- record pool spend
+        (fmap dBTxInfoRawTx <$> lift (storedRow pool (fakeTxHash 2))) `dbShouldBeE` Just Nothing
+
+    it "drops the transaction it kept once the payment is marked dead" $
+      inDatabaseE $ do
+        pool <- testPool
+        _ <- record pool (spendAt (Store.MemRef 1700000100))
+        lift $ markTxInfoDead pool 800001 (fakeTxHash 2)
+        (fmap dBTxInfoRawTx <$> lift (storedRow pool (fakeTxHash 2))) `dbShouldBeE` Just Nothing
+
+    it "reports no change when the same unconfirmed payment of the pool comes again" $
+      inDatabaseE $ do
+        pool <- testPool
+        _ <- record pool (spendAt (Store.MemRef 1700000100))
+        record pool (spendAt (Store.MemRef 1700000100)) `dbShouldBeE` False
+
     -- The block puts the spending, at position 2, before the payment it
     -- spends, at position 5
     it "keeps the turn a transaction has in its block when its summary is stored again there" $
@@ -1069,7 +1122,7 @@ listingSpec =
     it "refuses a stored summary that does not decode, naming the transaction" $
       inDatabaseE $ do
         pool <- testPool
-        lift $ P.insert_ $ DBTxInfo pool.poolPortfolio "btc" (hashBytes (fakeTxHash 9)) (S.encode (Store.BlockRef 800000 1)) (standingBytes (InBlock 800000 1 0)) seenTime 0 "nonsense" False fixtureTime
+        lift $ P.insert_ $ DBTxInfo pool.poolPortfolio "btc" (hashBytes (fakeTxHash 9)) (S.encode (Store.BlockRef 800000 1)) (standingBytes (InBlock 800000 1 0)) seenTime 0 "nonsense" False fixtureTime Nothing
         lift $
           dbShouldFailWith "The stored summary of transaction 0000000000000000000000000000000000000000000000000000000000000009 does not decode" $
             txsAfter pool Nothing Nothing
@@ -1146,8 +1199,8 @@ listingSpec =
       inDatabaseE $ do
         pool <- testPool
         lift $ do
-          _ <- repsertSummary pool idAb (Store.BlockRef 800000 1) seenTime paymentSummary
-          _ <- repsertSummary pool idCd (Store.BlockRef 800000 2) seenTime paymentSummary
+          _ <- repsertSummary pool idAb (Store.BlockRef 800000 1) seenTime paymentSummary Nothing
+          _ <- repsertSummary pool idCd (Store.BlockRef 800000 2) seenTime paymentSummary Nothing
           txidsStarting pool "ab" 21 `dbShouldBe` [idAb]
           txidsStarting pool "AB" 21 `dbShouldBe` [idAb]
           txidsStarting pool "ef" 21 `dbShouldBe` []
@@ -1163,7 +1216,7 @@ listingSpec =
         pool <- testPool
         lift $ do
           forM_ [lowestAb, highestAb, nextAb, idCd] $ \tid ->
-            repsertSummary pool tid (Store.BlockRef 800000 1) seenTime paymentSummary
+            repsertSummary pool tid (Store.BlockRef 800000 1) seenTime paymentSummary Nothing
           (sort . map txHashToHex <$> txidsWith pool (typedShortId "ab000000"))
             `dbShouldBe` [ "ab00000000000000000000000000000000000000000000000000000000000000",
                            "ab000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
@@ -1174,9 +1227,9 @@ listingSpec =
         pool <- testPool
         otherPool <- (`portfolioPool` btc) <$> portfolioOf testMnemonic2
         lift $ do
-          _ <- repsertSummary pool lowestAb (Store.BlockRef 800000 1) seenTime paymentSummary
-          _ <- repsertSummary otherPool lowestAb (Store.BlockRef 800000 1) seenTime paymentSummary
-          _ <- repsertSummary otherPool highestAb (Store.BlockRef 800000 2) seenTime paymentSummary
+          _ <- repsertSummary pool lowestAb (Store.BlockRef 800000 1) seenTime paymentSummary Nothing
+          _ <- repsertSummary otherPool lowestAb (Store.BlockRef 800000 1) seenTime paymentSummary Nothing
+          _ <- repsertSummary otherPool highestAb (Store.BlockRef 800000 2) seenTime paymentSummary Nothing
           (sort . map txHashToHex <$> walletTxidsWith (typedShortId "ab000000"))
             `dbShouldBe` [ "ab00000000000000000000000000000000000000000000000000000000000000",
                            "ab000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
@@ -1190,7 +1243,7 @@ listingSpec =
         -- A payment to the second wallet's first address
         let otherPaths = Map.fromList [(externalAddr2, legacyPath (Deriv :/ idx 0 :/ idx 0))]
             otherPayment = incomingTx (fakeTxHash 8) (Store.BlockRef 800000 2) externalAddr2 70000
-        _ <- lift $ repsertSummary otherPool (fakeTxHash 8) (Store.BlockRef 800000 2) seenTime (storeSummary btc otherPaths otherPayment)
+        _ <- lift $ repsertSummary otherPool (fakeTxHash 8) (Store.BlockRef 800000 2) seenTime (storeSummary btc otherPaths otherPayment) Nothing
         listedIds pool Nothing Nothing `dbShouldBeE` [fakeTxHash 1]
         listedIds otherPool Nothing Nothing `dbShouldBeE` [fakeTxHash 8]
 
@@ -1291,7 +1344,7 @@ elsewhereSpec =
         let pool1 = portfolioPool portfolio1 btc
             tx = betweenPortfolios
             received = storeSummary btc (Map.fromList [(account1Addr, legacyPath (Deriv :/ idx 0 :/ idx 0))]) tx
-        _ <- lift $ repsertSummary pool1 tx.txid tx.block (storeTime tx.timestamp) received
+        _ <- lift $ repsertSummary pool1 tx.txid tx.block (storeTime tx.timestamp) received Nothing
         (fmap txInfoElsewhere <$> storedTxInfo pool1 (fakeTxHash 2))
           `dbShouldBeE` Just (Map.fromList [(externalAddr 0, HeldElsewhere (PortfolioRef 0 0) (legacyPath (Deriv :/ idx 0 :/ idx 0)) "Rent")])
 
@@ -1679,7 +1732,7 @@ balanceSpec =
       inDatabaseE $ do
         pool <- paidAndSpent
         otherPool <- (`portfolioPool` btc) <$> portfolioOf testMnemonic2
-        _ <- lift $ repsertSummary otherPool (fakeTxHash 8) (Store.BlockRef 800002 1) seenTime paymentSummary
+        _ <- lift $ repsertSummary otherPool (fakeTxHash 8) (Store.BlockRef 800002 1) seenTime paymentSummary Nothing
         balanceBefore pool (fakeTxHash 2) `dbShouldBeE` 50000
 
     it "stores what a transaction adds or takes in its row, for --after to add up" $
@@ -1691,7 +1744,7 @@ balanceSpec =
     it "stores the new amount when the sync rebuilds a summary" $
       inDatabaseE $ do
         pool <- paidAndSpent
-        _ <- lift $ repsertSummary pool (fakeTxHash 2) (Store.BlockRef 800001 1) seenTime paymentSummary
+        _ <- lift $ repsertSummary pool (fakeTxHash 2) (Store.BlockRef 800001 1) seenTime paymentSummary Nothing
         (fmap dBTxInfoAmount <$> lift (storedRow pool (fakeTxHash 2))) `dbShouldBeE` Just 50000
 
 -- The story is the one above: the pool is paid 50000 at its first

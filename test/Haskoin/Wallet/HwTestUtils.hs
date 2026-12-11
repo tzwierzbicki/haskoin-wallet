@@ -54,7 +54,9 @@ module Haskoin.Wallet.HwTestUtils
     Chain (..),
     mine,
     takingTx,
+    withoutMempool,
     inMempool,
+    chainStore,
     withChain,
     withChainDownOn,
     withChainServing,
@@ -818,6 +820,13 @@ takingTx tx chain
   | otherwise = kept {chainTxs = kept.chainTxs <> [(tx, Nothing)]}
   where
     kept = withoutConflicts tx chain
+
+-- | The chain once its node forgot its mempool: the transactions that no
+-- block holds are gone, as when the node stopped without saving them. The
+-- store stops listing them. It takes each of them back when it is handed
+-- it again.
+withoutMempool :: Chain -> Chain
+withoutMempool chain = chain {chainTxs = [entry | entry@(_, Just _) <- chain.chainTxs]}
 
 -- | The transactions of the mempool: what hw sent to the network, until the
 -- chain is mined

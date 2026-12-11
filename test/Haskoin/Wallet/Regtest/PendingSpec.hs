@@ -1,8 +1,9 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | Pending transactions on live regtest chains: what sync makes of one
--- whose coin is gone, and what hw does when the store does not publish a
--- transaction. Every case runs on both chains. See
+-- whose coin is gone, what hw does when the store does not publish a
+-- transaction, and what sync makes of a payment that the node of the
+-- store forgot. Every case runs on both chains. See
 -- "Haskoin.Wallet.RegtestUtils" for the chains and the histories.
 --
 -- haskoin-store says what came of a transaction it was handed, when it
@@ -11,7 +12,7 @@
 -- passed them all. These tests ask the store itself.
 module Haskoin.Wallet.Regtest.PendingSpec (spec) where
 
-import Control.Monad (forM_, void)
+import Control.Monad (forM_, void, when)
 import qualified Data.Text as Text
 import Haskoin.Wallet.Database.TxInfo (TxType (..))
 import Haskoin.Wallet.HwTestUtils (hwJson)
@@ -235,22 +236,119 @@ spec = aroundAll withRegtest $
             return txid
 
       -- The store mirrors the mempool of its node, so it forgets the
-      -- payment too, and the next sync finds it gone. hw does not send it
-      -- again, since the sync that saw it retired it
-      it "is dead in the history after the next sync, and its coin is back" $
+      -- payment too, and the next sync finds it gone. Other nodes may
+      -- still hold it, so hw makes it pending again and sends it again
+      it "is sent again by the next sync, and the node takes it" $
+        onChains $ \chains ->
+          withPaidWallet chains chain $ \home -> do
+            txid <- forgotten chains home
+            synced <- syncedOn chain home
+            sentAgainOn chain synced `shouldReturn` 1
+            waitSynced chains chain
+            mempoolOf chains chain `shouldReturn` [Text.pack txid]
+
+      it "is pending and sent after that sync" $
+        onChains $ \chains ->
+          withPaidWallet chains chain $ \home -> do
+            txid <- forgotten chains home
+            _ <- syncedOn chain home
+            pendingOf home `shouldReturn` [(txid, True, True, False)]
+
+      -- The coin of 100000 it spends is the wallet's again, and the
+      -- payment holds it
+      it "leaves the wallet nothing to spend after that sync" $
         onChains $ \chains ->
           withPaidWallet chains chain $ \home -> do
             _ <- forgotten chains home
             _ <- syncedOn chain home
-            txsOn home chain `shouldReturn` [(TxOutgoing, -32260, Nothing), (TxIncoming, 100000, Just 1)]
-            spendableOf home chain `shouldReturn` 100000
+            spendableOf home chain `shouldReturn` 0
 
-      it "is refused by broadcast, which says that it was sent already" $
+      -- 226 bytes × 10 = 2260 of fee: the payment takes 32260
+      it "is in the history, unconfirmed, after the sync that follows" $
+        onChains $ \chains ->
+          withPaidWallet chains chain $ \home -> do
+            _ <- forgotten chains home
+            _ <- syncedOn chain home
+            waitSynced chains chain
+            _ <- syncNow home
+            txsOn home chain `shouldReturn` [(TxOutgoing, -32260, Just 0), (TxIncoming, 100000, Just 1)]
+
+      -- The history still has the payment: a sync saw it, and none has
+      -- found it gone
+      it "is refused by broadcast before any sync found it gone, which says that it was sent already" $
         onChains $ \chains ->
           withPaidWallet chains chain $ \home -> do
             txid <- forgotten chains home
             (errorOf =<< hwJson home ["broadcast", txid, "--yes"] [])
               `shouldReturn` Text.pack ("The transaction " <> txid <> " is not pending: it was sent, and a sync has seen it on the network, so there is nothing to send. txs shows where it stands. A payment of Bitcoin that stays unconfirmed is replaced with bumpfee")
+
+      -- The node now relays nothing under 20 satoshis per byte, and the
+      -- payment pays 10
+      describe "and that the network no longer takes for its fee" $ do
+        it "is told by the next sync as not sent again, with what the store said" $
+          onChains $ \chains ->
+            withPaidWallet chains chain $ \home -> do
+              txid <- forgotten chains home
+              restartNode chains chain "-minrelaytxfee=0.0002"
+              refused <- notPublishedOn chain =<< syncedOn chain home
+              [(sent', upTo (store chains <> notTaken chain) why) | (sent', why) <- refused] `shouldBe` [(txid, store chains <> notTaken chain)]
+
+        it "stays pending and sent, for the user to delete or replace" $
+          onChains $ \chains ->
+            withPaidWallet chains chain $ \home -> do
+              txid <- forgotten chains home
+              restartNode chains chain "-minrelaytxfee=0.0002"
+              _ <- syncedOn chain home
+              pendingOf home `shouldReturn` [(txid, True, True, False)]
+
+        it "gives its coin back once deleted" $
+          onChains $ \chains ->
+            withPaidWallet chains chain $ \home -> do
+              txid <- forgotten chains home
+              restartNode chains chain "-minrelaytxfee=0.0002"
+              _ <- syncedOn chain home
+              _ <- answer home ["deletetx", txid, "--yes"] []
+              spendableOf home chain `shouldReturn` 100000
+
+        -- Only Bitcoin replaces a payment. At 30 satoshis per byte the
+        -- node relays the replacement.
+        when (chain == Btc) $
+          it "is replaced by bumpfee at a fee the network takes" $
+            onChains $ \chains ->
+              withPaidWallet chains chain $ \home -> do
+                txid <- forgotten chains home
+                restartNode chains chain "-minrelaytxfee=0.0002"
+                _ <- syncedOn chain home
+                replacement <- replacedWith chains chain home testMnemonic txid 30
+                mempoolOf chains chain `shouldReturn` [Text.pack replacement]
+
+    describe ("A payment on " <> networkOf chain <> " that a sync saw on two computers of the wallet, and that its node then forgot") $ do
+      -- The other computer made the payment. This one never held it as
+      -- pending, and has it from the store alone.
+      it "is sent again by the computer that did not make it, and the node takes it" $
+        onChains $ \chains ->
+          withTwoComputers chains chain $ \home other -> do
+            txid <- pay chains chain other testMnemonic [outsideAddress chain <> ":0.0003", "--fee-rate", "10"]
+            _ <- syncNow home
+            forgetMempool chains chain
+            synced <- syncedOn chain home
+            sentAgainOn chain synced `shouldReturn` 1
+            waitSynced chains chain
+            mempoolOf chains chain `shouldReturn` [Text.pack txid]
+
+      -- The other computer held a payment from the same coin, signed and
+      -- not sent, and sends it once the node forgot the first: no node
+      -- takes the first again
+      it "stays dead, and names its rival, when the other computer then spent its coin" $
+        onChains $ \chains ->
+          withTwoComputers chains chain $ \home other -> do
+            rival <- signedBy other testMnemonic =<< prepared other chain [otherOutsideAddress chain <> ":0.0004", "--fee-rate", "20"]
+            txid <- pay chains chain home testMnemonic [outsideAddress chain <> ":0.0003", "--fee-rate", "10"]
+            forgetMempool chains chain
+            sent chains chain other rival
+            _ <- syncedOn chain home
+            deadOn home chain `shouldReturn` [(txid, [rival])]
+            pendingOf home `shouldReturn` []
 
     describe ("A transaction sent on " <> networkOf chain <> " while the node of the store is down") $ do
       -- The store also says that it gets no news from its node, once it

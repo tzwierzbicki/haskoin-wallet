@@ -1231,15 +1231,19 @@ transaction.
 > - **A payment that `sync` has seen is no longer pending.** `broadcast` has
 >   nothing to send for it, and says so. [`txs`](transactions.md#hw-txs) shows its state. On
 >   Bitcoin, [`bumpfee`](#hw-bumpfee) replaces a payment that stays
->   unconfirmed.
-> - **The server forgets a transaction that its node dropped.** A node drops
->   an unconfirmed transaction when its mempool is full, or when the
->   transaction is too old. The server then stops listing it. After the next
->   `sync`, `txs` shows the payment as dead, and its coins are spendable
->   again. `hw` does not send it again, since `sync` saw it. Other nodes may
->   still hold the payment, and it may still be confirmed: a later `sync`
->   then shows it as confirmed. A new payment that spends none of its coins
->   can be confirmed too, and the recipient is then paid twice.
+>   unconfirmed. It is pending again when the server stops listing it.
+> - **`sync` sends again a payment that the server stopped listing.** A node
+>   drops an unconfirmed transaction when its mempool is full, when the
+>   transaction is too old, or when the node stops without saving its
+>   mempool. The server then stops listing it. When no other transaction
+>   spends its coins, the next `sync` makes the payment pending again,
+>   marked as sent, and sends it again. It holds its coins until it is
+>   confirmed, replaced or deleted. [`pendingtxs`](transactions.md#hw-pendingtxs)
+>   lists it, and `txs` does not until the server lists it again. Other
+>   nodes may still hold it, so do not pay again from other coins. On
+>   Bitcoin, `bumpfee` replaces it at a higher fee.
+>   [`deletetx`](transactions.md#hw-deletetx) gives it up. A payment that you
+>   received stays dead: `hw` holds no coin for it.
 
 ## `hw bumpfee`
 

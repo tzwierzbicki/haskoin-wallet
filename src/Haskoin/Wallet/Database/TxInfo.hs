@@ -39,6 +39,12 @@
 -- ('replacementsOf'). They too are read when the transaction is shown,
 -- from the coins, and never stored: the network may still keep the
 -- transaction that was replaced, and what is read then turns around.
+--
+-- An unconfirmed payment of the pool is not dead as soon as the store
+-- stops listing it. Its summary keeps the transaction itself
+-- ('rawToKeep'), and the sync makes it pending again from that copy when
+-- no other transaction spent its coins
+-- ('Haskoin.Wallet.Database.PendingTx.pendingAgain').
 module Haskoin.Wallet.Database.TxInfo where
 
 import Conduit (MonadUnliftIO)
@@ -595,6 +601,12 @@ data TxsCursor = TxsCursor
 -- any other, and a block that confirmed another transaction in its place
 -- comes above it. Kept at the place it had in the mempool, it would stay
 -- above every confirmed transaction for good.
+--
+-- A payment of the pool that the store stopped listing while it was in
+-- the mempool is not dead when the network may still take it. The sync
+-- takes its summary out of the history and makes the payment pending
+-- again ('Haskoin.Wallet.Database.PendingTx.pendingAgain'). The store
+-- that lists it again gives it the standing of a new transaction.
 data Standing
   = -- | Unconfirmed: live and in the mempool. These come first, the
     -- newest first, each above the ones it spends from
@@ -1193,6 +1205,11 @@ decodeSummary net tid blob =
 -- height given ('DiedAt'): the one the pool had reached when the
 -- transaction was last seen alive, at the sync before this one. A summary
 -- that is dead already stays where it first died.
+--
+-- The raw transaction the summary kept goes ('rawToKeep'). The sync marks
+-- dead a payment that it does not make pending again
+-- ('Haskoin.Wallet.Database.PendingTx.pendingAgain'), so nothing reads
+-- that copy any more.
 markTxInfoDead :: (MonadUnliftIO m) => Pool -> BlockHeight -> TxHash -> DB m ()
 markTxInfoDead pool lastSeenAlive tid = do
   let key = txInfoKey pool tid
@@ -1200,8 +1217,15 @@ markTxInfoDead pool lastSeenAlive tid = do
   forM_ (mfilter (not . dBTxInfoDead) rowM) $ \row -> do
     let diedInMempool = dBTxInfoStanding row == mempoolStanding
     P.update key $
-      (DBTxInfoDead P.=. True)
-        : [DBTxInfoStanding P.=. standingBytes (DiedAt lastSeenAlive (dBTxInfoTime row)) | diedInMempool]
+      [DBTxInfoDead P.=. True, DBTxInfoRawTx P.=. Nothing]
+        <> [DBTxInfoStanding P.=. standingBytes (DiedAt lastSeenAlive (dBTxInfoTime row)) | diedInMempool]
+
+-- | Delete the summary of a transaction of the pool, with the rows of its
+-- addresses: nothing of it stays in the history
+deleteSummary :: (MonadUnliftIO m) => Pool -> TxHash -> DB m ()
+deleteSummary pool tid = do
+  P.delete (txInfoKey pool tid)
+  deleteTxAddresses pool tid
 
 -- | Delete the dead summaries of the pool that do not read. The store
 -- no longer lists their transactions, so nothing can write them again, and
@@ -1221,6 +1245,53 @@ dropUnreadableDead pool = do
       tid <- bytesToHash (dBTxInfoTxid row)
       _ <- S.decode (dBTxInfoBlockRef row) :: Either String Store.BlockRef
       decodeSummary pool.poolNetwork tid (dBTxInfoBlob row)
+
+-- | The raw transaction the summary of a transaction keeps, given the
+-- transaction as the store reports it: that of an unconfirmed payment of
+-- the pool, one that spends a coin of the pool. No other summary keeps
+-- one.
+--
+-- A node drops an unconfirmed transaction when its mempool is full, when
+-- the transaction is too old, or when the node stops without saving its
+-- mempool. The store then stops listing it, and hw can ask nobody for it
+-- any more. Other nodes may still hold it, and it may still confirm. So
+-- the wallet keeps a copy while the transaction can be dropped, for the
+-- sync to send it again
+-- ('Haskoin.Wallet.Database.PendingTx.pendingAgain').
+--
+-- A confirmed transaction is not dropped. A payment received is not the
+-- wallet's to send again: the wallet holds no coin for it, and its payer
+-- may have replaced it.
+rawToKeep :: Store.BlockRef -> TxSummary -> Tx -> Maybe Tx
+rawToKeep (Store.MemRef _) summary tx | paysFrom summary = Just tx
+rawToKeep _ _ _ = Nothing
+
+-- | A payment of the pool as the sync last saw it on the network,
+-- unconfirmed: what it reads of the summary to make the payment pending
+-- again once the store stops listing it
+data DroppedPayment = DroppedPayment
+  { -- | The transaction, signed, as the store reported it
+    droppedTx :: !Tx,
+    -- | Its summary, which has the paths of the addresses of the pool
+    -- that it spends from and pays
+    droppedSummary :: !TxSummary,
+    -- | The time the store gave it: when the store first saw it
+    droppedTime :: !UTCTime
+  }
+  deriving (Eq, Show)
+
+-- | The payment of the pool that the live summary of a transaction keeps
+-- the raw transaction of: nothing when the pool has no live summary of
+-- it, or one without a raw transaction. Only the summary of an
+-- unconfirmed payment of the pool keeps one ('rawToKeep').
+droppedPayment :: (MonadUnliftIO m) => Pool -> TxHash -> ExceptT String (DB m) (Maybe DroppedPayment)
+droppedPayment pool tid = do
+  rowM <- lift $ P.get (txInfoKey pool tid)
+  fmap join . forM (mfilter (not . dBTxInfoDead) rowM) $ \row ->
+    forM (dBTxInfoRawTx row) $ \raw -> liftEither $ do
+      tx <- S.decode raw
+      summary <- decodeSummary pool.poolNetwork tid (dBTxInfoBlob row)
+      return (DroppedPayment tx summary (dBTxInfoTime row))
 
 -- | The time the store gives a transaction, in seconds since 1970
 storeTime :: Word64 -> UTCTime
@@ -1244,9 +1315,13 @@ storeTime = posixSecondsToUTCTime . fromIntegral
 -- shows are written as rows the same way ('counterpartAddresses'), for
 -- txs to keep the transactions at the tagged contacts of the address
 -- book.
+--
+-- The row keeps the raw transaction given, or none: the sync gives the
+-- one of an unconfirmed payment of the pool ('rawToKeep'). It is written
+-- at every write, so the summary of a payment that confirmed keeps none.
 repsertSummary ::
-  (MonadUnliftIO m) => Pool -> TxHash -> Store.BlockRef -> UTCTime -> TxSummary -> DB m Bool
-repsertSummary pool tid ref time summary = do
+  (MonadUnliftIO m) => Pool -> TxHash -> Store.BlockRef -> UTCTime -> TxSummary -> Maybe Tx -> DB m Bool
+repsertSummary pool tid ref time summary rawM = do
   now <- liftIO getCurrentTime
   let key = txInfoKey pool tid
       net = pool.poolNetwork
@@ -1261,7 +1336,8 @@ repsertSummary pool tid ref time summary = do
             dBTxInfoAmount = fromInteger (summaryAmount summary),
             dBTxInfoBlob = BS.toStrict $ marshalJSON net summary,
             dBTxInfoDead = False,
-            dBTxInfoCreated = now
+            dBTxInfoCreated = now,
+            dBTxInfoRawTx = S.encode <$> rawM
           }
   writeTxAddresses pool tid =<< summaryAddressRows pool summary
   writeTxOtherAddresses pool tid [address | addr <- counterpartAddresses summary, Just address <- [addrToText net addr]]

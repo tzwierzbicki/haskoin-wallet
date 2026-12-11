@@ -76,9 +76,17 @@
 -- dead transaction has no block, and a block of Bitcoin Cash does not keep
 -- a transaction after the ones it spends from. A summary also keeps its
 -- amount in a column, beside the blob that holds it, so that txs can add up
--- the amounts without reading the blobs. A coin keeps its address, which
--- gives its script, and not the whole coin as the store reported it. It
--- also keeps the time of the summary of its transaction, which coins shows.
+-- the amounts without reading the blobs. The summary of an unconfirmed
+-- payment of the portfolio also keeps the transaction itself, as the store
+-- reported it. A node may drop such a payment, and the store then stops
+-- listing it. The sync makes the payment pending again from that copy, and
+-- sends it again ('Haskoin.Wallet.Database.PendingTx.pendingAgain'). No
+-- other table could give it: the raw transactions are those the coins of
+-- the wallet come from, and a payment may leave the wallet no coin. A
+-- confirmed summary and a payment received keep none. A coin keeps its
+-- address, which gives its script, and not the whole coin as the store
+-- reported it. It also keeps the time of the summary of its transaction,
+-- which coins shows.
 -- The sync writes both, the summary first. Whether a coin is locked and
 -- whether a change address is free are read from the pending transactions,
 -- which a locked column of the coins and a free column of the addresses
@@ -290,6 +298,7 @@ DBTxInfo
   blob ByteString
   dead Bool default=0
   created UTCTime default=CURRENT_TIMESTAMP
+  rawTx ByteString Maybe
   Primary portfolio network txid
   deriving Show
   deriving Eq

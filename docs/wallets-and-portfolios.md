@@ -2614,8 +2614,9 @@ No server set for: btcreg. To set one: hw setconfig --host NETWORK=URL
 ```
 
 A transaction counts as updated when `sync` finds it new or in another block.
-It also counts when the network replaced or dropped it, and `txs` then shows it
-as dead.
+It also counts when the network replaced or dropped it. `txs` then shows it
+as dead, unless it is a payment of the wallet that `sync` makes pending
+again.
 
 When the sender of a payment replaced it, its coin is gone and the coin of the
 replacement takes its place. If you had locked the first coin with
@@ -2635,6 +2636,19 @@ of the coin: `hw` counts such a coin and never spends it. See
 - When another transaction spent one of its coins, `sync` marks it in conflict.
   It does the same when one of its coins is gone, as after a reorganization
   that removed the payment the coin came from.
+
+A payment of the wallet can also become pending again. `sync` takes a payment
+off the pending transactions once the server lists it. The node of the server
+may then drop the payment before a block holds it: its mempool is full, the
+payment is too old, or the node stopped without saving its mempool. The
+server then stops listing the payment, and other nodes may still hold it. So
+when no other transaction spent its coins, `sync` makes the payment pending
+again, marked as sent, and sends it again in the same run. The payment holds
+its coins until it is confirmed, replaced or deleted.
+[`pendingtxs`](transactions.md#hw-pendingtxs) lists it, and `txs` does not until the server
+lists it again. `sync` does the same for a payment that another computer with
+the same mnemonic made. A payment that another transaction replaced stays
+dead, and so does a payment that you received.
 
 The server may answer that it did not publish a transaction that `sync` sent
 again. `sync` then goes on, and names the transaction with what the server

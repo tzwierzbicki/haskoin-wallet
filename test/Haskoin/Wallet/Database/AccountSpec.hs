@@ -124,7 +124,7 @@ filled portfolio addr n = do
   (accId, _) <- accountOf portfolio btc Bip44
   _ <- genExtAddress def accId ""
   _ <- refreshCoins btc accId (const seenTime) [addr] [storeCoin (fakeTxHash n, 0) (Just 800000) addr 1000]
-  _ <- lift $ repsertSummary pool (fakeTxHash n) (Store.BlockRef 800000 1) fixtureTime paymentSummary
+  _ <- lift $ repsertSummary pool (fakeTxHash n) (Store.BlockRef 800000 1) fixtureTime paymentSummary Nothing
   lift $ setTxLabel pool (fakeTxHash n) "rent"
   lift $ P.insert_ $ pendingRow pool (spendingTx [(fakeTxHash n, 0)] [(otherAddr 0, 900)])
   lift $ updateSyncedBlock pool (SyncedBlock (fakeBlockHash n) 800000) (SyncedBlock (fakeBlockHash 0) 799900)
@@ -746,13 +746,13 @@ activitySpec =
     it "is true once it has a transaction in its history" $
       inDatabaseE $ do
         portfolio <- testPortfolio
-        _ <- lift $ repsertSummary (portfolioPool portfolio btc) (fakeTxHash 1) (Store.BlockRef 800000 1) fixtureTime paymentSummary
+        _ <- lift $ repsertSummary (portfolioPool portfolio btc) (fakeTxHash 1) (Store.BlockRef 800000 1) fixtureTime paymentSummary Nothing
         lift (portfolioHasActivity portfolio.portfolioId) `dbShouldBeE` True
 
     it "is true though the only transaction of its history is dead" $
       inDatabaseE $ do
         portfolio <- testPortfolio
-        _ <- lift $ repsertSummary (portfolioPool portfolio btc) (fakeTxHash 1) (Store.MemRef 0) fixtureTime paymentSummary
+        _ <- lift $ repsertSummary (portfolioPool portfolio btc) (fakeTxHash 1) (Store.MemRef 0) fixtureTime paymentSummary Nothing
         lift $ markTxInfoDead (portfolioPool portfolio btc) 800000 (fakeTxHash 1)
         lift (portfolioHasActivity portfolio.portfolioId) `dbShouldBeE` True
 

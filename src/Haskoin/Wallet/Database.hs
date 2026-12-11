@@ -116,7 +116,7 @@ import Control.Monad.Reader (ReaderT, runReaderT)
 import Control.Monad.Trans (lift)
 import qualified Data.ByteString as BS
 import Data.Either (isLeft)
-import Data.List (isPrefixOf)
+import Data.List (isInfixOf, isPrefixOf)
 import qualified Data.Serialize as S
 import Data.String.Conversions (cs)
 import Data.Text (Text)
@@ -225,11 +225,15 @@ databaseFailure failure = case seError failure of
   ErrorNotFound -> DatabaseDamaged said
   ErrorCorrupt -> DatabaseDamaged said
   ErrorNotAConnection -> DatabaseDamaged said
-  ErrorError | any (`isPrefixOf` said) ["no such table", "no such column"] -> DatabaseOfOtherBuild said
+  ErrorError | any (`isPrefixOf` said) ["no such table", "no such column"] || lacksColumn `isInfixOf` said -> DatabaseOfOtherBuild said
   ErrorReadOnly -> DatabaseReadOnly said
   _ -> DatabaseFailed said
   where
     said = sqliteWords failure
+    -- What SQLite says of a column that a row to write gives and the
+    -- table lacks: "table T has no column named C". Of a column that a
+    -- statement reads, it says "no such column".
+    lacksColumn = " has no column named "
 
 -- | What SQLite says of a failure, without what persistent puts around
 -- it: persistent writes the message of SQLite after a colon and a space.

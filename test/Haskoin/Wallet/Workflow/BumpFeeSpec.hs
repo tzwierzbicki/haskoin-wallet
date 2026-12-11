@@ -19,6 +19,7 @@ import Haskoin.Wallet.Database.Address (CoinBalance (..))
 import Haskoin.Wallet.Database.Coin (CoinLock (..), LeftReason (..))
 import Haskoin.Wallet.Database.TxInfo
 import Haskoin.Wallet.HwTestUtils
+import Haskoin.Wallet.Store (PublishFailure (..))
 import Haskoin.Wallet.TestUtils
 import Haskoin.Wallet.Workflow.TestUtils
 import Numeric.Natural (Natural)
@@ -166,6 +167,28 @@ bumpFeeSpec = do
         bumped <- txOf =<< answer home ["bumpfee", stuck, "--fee-rate", "20"] []
         (paidToOthers bumped, paidToWallet bumped, feeOf bumped)
           `shouldBe` (Map.fromList [(otherAddr 0, 20000)], Map.fromList [(internalAddr 0, 25480)], 4520)
+
+    -- A sync saw the payment, the network forgot it, and the server
+    -- refuses it when the next sync sends it again: it is pending again,
+    -- as sent. Its replacement spends the same coin, so only one of the
+    -- two can confirm. The coin of 50000 pays 20000 and 226 bytes × 20 =
+    -- 4520 of fee, and leaves 25480.
+    it "is replaced while it is pending again, after the network forgot it" $
+      withChainNotPublishingAgain (NotPublished "mempool min fee not met") paidChain $ \home chain -> do
+        stuck <- forgottenPayment home chain
+        _ <- answer home ["sync"] []
+        bumped <- txOf =<< answer home ["bumpfee", stuck, "--fee-rate", "20"] []
+        (paidToOthers bumped, paidToWallet bumped, feeOf bumped)
+          `shouldBe` (Map.fromList [(otherAddr 0, 20000)], Map.fromList [(internalAddr 0, 25480)], 4520)
+
+    -- The server takes the replacement, which it was never handed before
+    it "gives way to its replacement, which the network takes, while it is pending again" $
+      withChainNotPublishingAgain (NotPublished "mempool min fee not met") paidChain $ \home chain -> do
+        stuck <- forgottenPayment home chain
+        _ <- answer home ["sync"] []
+        nosig <- nosigOf =<< txOf =<< answer home ["bumpfee", stuck, "--fee-rate", "20"] []
+        replacement <- signAndSend home nosig
+        (map txidArg . inMempool <$> readIORef chain) `shouldReturn` [replacement]
 
     it "is replaced when bumpfee names it by the short id of its txid" $
       withChain paidChain $ \home _ -> do

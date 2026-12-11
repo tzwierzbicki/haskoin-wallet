@@ -51,6 +51,7 @@ module Haskoin.Wallet.Workflow.TestUtils
     writeBothKeysFile,
     paymentSigned,
     sentPayment,
+    forgottenPayment,
     PayWith (..),
     paidWith,
     paidAllWith,
@@ -427,6 +428,17 @@ sentPayment :: FilePath -> IO String
 sentPayment home = do
   nosig <- paymentSigned home
   txidOf =<< txOf =<< answer home ["broadcast", nosig, "--yes"] []
+
+-- | 'sentPayment', seen on the network by a sync, then forgotten by the
+-- network: the node of the store dropped its mempool, and the store no
+-- longer lists the payment. The id of the payment. No sync has found it
+-- gone yet: the history still has it, unconfirmed.
+forgottenPayment :: FilePath -> IORef Chain -> IO String
+forgottenPayment home chain = do
+  txid <- sentPayment home
+  _ <- answer home ["sync"] []
+  modifyIORef chain withoutMempool
+  return txid
 
 -- | The two ways to make a payment from the same options: one command
 -- that takes the three steps, send or sendall, or the command that

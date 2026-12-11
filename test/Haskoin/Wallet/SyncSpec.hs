@@ -21,7 +21,7 @@ import Control.Monad.Except (ExceptT, liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (MonadIO, liftIO)
 import Control.Monad.Trans (lift)
 import Data.Default (def)
-import Data.IORef (IORef, atomicModifyIORef', modifyIORef, newIORef, readIORef)
+import Data.IORef (IORef, atomicModifyIORef', modifyIORef, newIORef, readIORef, writeIORef)
 import Data.List (find, sort, sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe, mapMaybe)
@@ -44,6 +44,7 @@ import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.RawTx (hasRawTx, insertRawTx, lookupRawTx)
 import Haskoin.Wallet.Database.TxInfo (ChainStatus (..), ListedTx (..), MyInputs (..), MyOutputs (..), TxInfo (..), TxSummary (..), TxType (..), listedTxsAfter, markTxInfoDead, repsertSummary, summaryKinds, txInfoHash, txInfoKey, txsAfter)
 import Haskoin.Wallet.Database.TxLabel (setTxLabel, txLabel)
+import Haskoin.Wallet.HwTestUtils (Chain (..), chainStore, inMempool, takingTx)
 import Haskoin.Wallet.Keys (AccountKind (..), ForeignKind (..), legacyPath, portfolioNetworks)
 import Haskoin.Wallet.Store
 import Haskoin.Wallet.Sync
@@ -236,19 +237,24 @@ spec = do
         liftIO $ (syncResTxUpdates res, syncResCoinUpdates res) `shouldBe` (2, 2)
 
     -- The balance of externalAddr 0 is the same before and after the
-    -- replacement: nothing left, no coin, 2 transactions, 50000 received
+    -- replacement: nothing left, no coin, 2 transactions, 50000 received.
+    -- The store lists each spending under the hash of its raw
+    -- transaction, as a store does.
     it "takes in a replacement that spends the coin the spending it replaces spent, with no change, and marks that spending dead" $
       inDatabaseE $ do
         pool <- account
         _ <- syncWith mempoolSpentStore pool
         _ <- syncWith spendingReplacedStore pool
-        -- Each spending: 49000 paid + 1000 of fee = 50000 out
-        summaries pool
-          `dbShouldBeE` [ (Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000),
-                          (Just (fakeTxHash 3), Store.MemRef 1700000000, -50000),
-                          (Just (fakeTxHash 4), Store.MemRef 1700000100, -50000)
-                        ]
-        deadSummaries pool `dbShouldBeE` [Just (fakeTxHash 3)]
+        -- 49000 paid + 1000 of fee = 50000 out, then 48000 paid + 2000 of
+        -- fee = 50000 out
+        stored <- summaries pool
+        liftIO $
+          stored
+            `shouldMatchList` [ (Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000),
+                                (Just (txHash (coinSpendTx 49000)), Store.MemRef 1700000000, -50000),
+                                (Just (txHash (coinSpendTx 48000)), Store.MemRef 1700000100, -50000)
+                              ]
+        deadSummaries pool `dbShouldBeE` [Just (txHash (coinSpendTx 49000))]
 
     it "brings a dead payment back when the store lists it again" $
       inDatabaseE $ do
@@ -436,6 +442,21 @@ spec = do
             store = realPaymentStore {fakeTransactions = weightless <$> realPaymentStore.fakeTransactions}
         result <- lift $ runExceptT $ syncWith store pool
         liftIO $ result `shouldBe` Left "The store reports a weight of 0 for the transaction a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e"
+
+    -- The sync keeps such a payment as the store reports it, and may send
+    -- it again under that id. Transaction 3 spends the coin of the
+    -- payment.
+    it "refuses a store that lists an unconfirmed payment of the portfolio under an id that its inputs and outputs do not hash to" $
+      inDatabaseE $ do
+        pool <- account
+        let misnamed = spendingStoreTx (fakeTxHash 3) (Store.MemRef 1700000000) (fakeTxHash 1, 0) (externalAddr 0) [(otherAddr 0, 49000)]
+            store =
+              mempoolSpentStore
+                { fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.MemRef 1700000000) (fakeTxHash 3), Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 1)])],
+                  fakeTransactions = paymentStore.fakeTransactions <> [misnamed]
+                }
+        result <- lift $ runExceptT $ syncWith store pool
+        liftIO $ result `shouldBe` Left "The store reports inputs and outputs for the transaction 0000000000000000000000000000000000000000000000000000000000000003 that do not hash to that id"
 
     it "refuses a store that lists fewer coins than it counts" $
       inDatabaseE $ do
@@ -834,6 +855,148 @@ spec = do
         balances pool `dbShouldBeE` (50000, 0, 1)
         getBest bch `dbShouldBeE` Just (BestBlock (headerHash (blockAt 800002 1).header) 800002 (Just 1700000000))
         getBest btc `dbShouldBeE` Nothing
+
+  -- A node drops a payment that no block holds yet when its mempool is
+  -- full, when the payment is too old, or when it stops without saving its
+  -- mempool, and the store then stops listing the payment. Other nodes may
+  -- still hold it. The store of these tests serves a chain held in a
+  -- reference ('chainStore'): it lists each transaction under the hash of
+  -- its raw transaction, and takes into its mempool what it is handed.
+  describe "A payment of the portfolio that the store stopped listing" $ do
+    let syncOn chain pool = sync cfg (chainStore chain 1700000000) pool Incremental noQuestion
+        -- The pool with its first change address too, internalAddr 0,
+        -- synced with the chain of 'realPaymentChain'
+        paid = do
+          pool <- account
+          _ <- changeAddress cfg pool Bip44
+          chain <- liftIO $ newIORef realPaymentChain
+          _ <- syncOn chain pool
+          return (pool, chain)
+        -- The same, once the network took the payments given, in that
+        -- order, and a sync saw them. The wallet never held them as
+        -- pending: another computer with the same mnemonic made them.
+        seen payments = do
+          (pool, chain) <- paid
+          liftIO $ forM_ payments $ modifyIORef chain . takingTx
+          _ <- syncOn chain pool
+          return (pool, chain)
+        -- The node of the store forgets its mempool
+        forgetting chain = liftIO $ writeIORef chain realPaymentChain
+
+    it "is pending again, as sent, after the sync that no longer finds it" $
+      inDatabaseE $ do
+        (pool, chain) <- seen [changeSpendTx]
+        forgetting chain
+        _ <- syncOn chain pool
+        ((pendingFlags <$>) <$> pendingTxsAfter pool Nothing Nothing)
+          `dbShouldBeE` [Just (nosigHash changeSpendTx, True, True, False)]
+
+    it "is handed to the store again by the sync that makes it pending" $
+      inDatabaseE $ do
+        (pool, chain) <- seen [changeSpendTx]
+        forgetting chain
+        res <- syncOn chain pool
+        liftIO $ syncResRebroadcast res `shouldBe` 1
+        liftIO $ (inMempool <$> readIORef chain) `shouldReturn` [changeSpendTx]
+
+    -- txs lists the payment received alone, in block 800000
+    it "is out of the history while it is pending again, and not dead" $
+      inDatabaseE $ do
+        (pool, chain) <- seen [changeSpendTx]
+        forgetting chain
+        _ <- syncOn chain pool
+        summaries pool `dbShouldBeE` [(Just realPaymentId, Store.BlockRef 800000 0, 50000)]
+
+    -- The sync that finds it gone takes it out of the history
+    it "is counted as a transaction updated by the sync that makes it pending" $
+      inDatabaseE $ do
+        (pool, chain) <- seen [changeSpendTx]
+        forgetting chain
+        res <- syncOn chain pool
+        liftIO $ syncResTxUpdates res `shouldBe` 1
+
+    -- The coin of 50000 it spends is the portfolio's again, since the
+    -- store lists it unspent, and the payment holds it
+    it "holds the coin it spends, which the portfolio cannot spend" $
+      inDatabaseE $ do
+        (pool, chain) <- seen [changeSpendTx]
+        forgetting chain
+        res <- syncOn chain pool
+        coins pool `dbShouldBeE` [OutPoint realPaymentId 0]
+        liftIO $ syncResSpendable res `shouldBe` 0
+
+    it "is pending again on a full sync too" $
+      inDatabaseE $ do
+        (pool, chain) <- seen [changeSpendTx]
+        forgetting chain
+        _ <- sync cfg (chainStore chain 1700000000) pool Full noQuestion
+        ((pendingFlags <$>) <$> pendingTxsAfter pool Nothing Nothing)
+          `dbShouldBeE` [Just (nosigHash changeSpendTx, True, True, False)]
+
+    -- The user sent it from this wallet, with a label. The first sync
+    -- sees it, the second finds it gone and sends it again, and the third
+    -- finds it listed. txs lists the newest first.
+    it "is back in the history with its label once the store lists it again" $
+      inDatabaseE $ do
+        (pool, chain) <- paid
+        lift $ P.insert_ $ pendingRow pool changeSpendTx
+        lift (setPendingTxOnline (nosigHash changeSpendTx)) `dbShouldBeE` 1
+        held <- requirePendingTx (nosigHash changeSpendTx)
+        lift $ setPendingTxLabel held "Rent"
+        liftIO $ modifyIORef chain (takingTx changeSpendTx)
+        _ <- syncOn chain pool
+        forgetting chain
+        _ <- syncOn chain pool
+        _ <- syncOn chain pool
+        (map txInfoLabel <$> txsAfter pool Nothing Nothing) `dbShouldBeE` ["Rent", ""]
+        pendingHashes pool `dbShouldBeE` []
+
+    -- The other computer of the wallet replaced the payment by one that
+    -- spends the same coin, and the network took that one. No node takes
+    -- the first again.
+    it "stays dead when another transaction spends its coin" $
+      inDatabaseE $ do
+        (pool, chain) <- seen [txSignDataTx signedSpend]
+        liftIO $ modifyIORef chain (takingTx changeSpendTx)
+        _ <- syncOn chain pool
+        deadSummaries pool `dbShouldBeE` [Just (txHash (txSignDataTx signedSpend))]
+        pendingHashes pool `dbShouldBeE` []
+
+    -- The network dropped the second payment with the first, whose
+    -- change it spends. That change no longer exists.
+    it "stays dead when it spent the change of a payment that another transaction replaced" $
+      inDatabaseE $ do
+        (pool, chain) <- seen [changeSpendTx, changeSpentAgainTx]
+        liftIO $ modifyIORef chain (takingTx (txSignDataTx signedSpend))
+        _ <- syncOn chain pool
+        dead <- deadSummaries pool
+        liftIO $ dead `shouldMatchList` [Just (txHash changeSpendTx), Just (txHash changeSpentAgainTx)]
+        pendingHashes pool `dbShouldBeE` []
+
+    -- No node takes the second payment without the first
+    it "is sent again before the payment that spends its change" $
+      inDatabaseE $ do
+        (pool, chain) <- seen [changeSpendTx, changeSpentAgainTx]
+        forgetting chain
+        published <- liftIO $ newIORef []
+        _ <- sync cfg (notingPublished published (chainStore chain 1700000000)) pool Incremental noQuestion
+        liftIO $ readIORef published `shouldReturn` [changeSpendTx, changeSpentAgainTx]
+
+    -- A block held the payment, and a reorganisation left it out: block
+    -- 800002 is another one, and the chain is one block longer. The store
+    -- lists the payment again if the network still has it. The sync does
+    -- not send it from here.
+    it "stays dead when a block held it and a reorganisation left it out" $
+      inDatabaseE $ do
+        pool <- account
+        _ <- changeAddress cfg pool Bip44
+        _ <- syncWith changeSpentStore pool
+        published <- liftIO $ newIORef []
+        let leftOut = realPaymentStore {fakeBest = blockAt 800003 7, fakeBlocks = [blockAt 800002 9, blockAt 800003 7]}
+        _ <- sync cfg (notingPublished published (toStore leftOut)) pool Incremental noQuestion
+        deadSummaries pool `dbShouldBeE` [Just (txHash changeSpendTx)]
+        pendingHashes pool `dbShouldBeE` []
+        liftIO $ readIORef published `shouldReturn` []
 
   describe "The balances of txs when the history changes in the middle" $ do
     -- The payment of 10000 lands between the 30000 and the 20000:
@@ -1259,7 +1422,7 @@ spec = do
     it "writes again a summary that reads but says the wrong thing" $
       inDatabaseE $ do
         pool <- syncedAccount
-        _ <- lift $ repsertSummary pool (fakeTxHash 3) (Store.BlockRef 800002 1) fixtureTime paymentSummary
+        _ <- lift $ repsertSummary pool (fakeTxHash 3) (Store.BlockRef 800002 1) fixtureTime paymentSummary Nothing
         _ <- fullSync pool
         summaries pool `dbShouldBeE` rightSummaries
 
@@ -1297,7 +1460,7 @@ spec = do
     it "marks dead a transaction no address lists, and keeps it for the history" $
       inDatabaseE $ do
         pool <- syncedAccount
-        _ <- lift $ repsertSummary pool (fakeTxHash 9) (Store.BlockRef 800001 5) fixtureTime paymentSummary
+        _ <- lift $ repsertSummary pool (fakeTxHash 9) (Store.BlockRef 800001 5) fixtureTime paymentSummary Nothing
         _ <- fullSync pool
         -- It keeps the place of its block: position 5 of block 800001,
         -- above the payment at position 1
@@ -1311,7 +1474,7 @@ spec = do
     it "deletes a dead summary that does not read, which would stop txs for good" $
       inDatabaseE $ do
         pool <- syncedAccount
-        _ <- lift $ repsertSummary pool (fakeTxHash 9) (Store.BlockRef 800001 5) fixtureTime paymentSummary
+        _ <- lift $ repsertSummary pool (fakeTxHash 9) (Store.BlockRef 800001 5) fixtureTime paymentSummary Nothing
         lift $ markTxInfoDead pool 800002 (fakeTxHash 9)
         lift $ P.update (summaryKey pool 9) [DBTxInfoBlob P.=. "nonsense"]
         _ <- fullSync pool
@@ -1320,7 +1483,7 @@ spec = do
     it "deletes a live summary that does not read and that no address lists" $
       inDatabaseE $ do
         pool <- syncedAccount
-        _ <- lift $ repsertSummary pool (fakeTxHash 9) (Store.BlockRef 800001 5) fixtureTime paymentSummary
+        _ <- lift $ repsertSummary pool (fakeTxHash 9) (Store.BlockRef 800001 5) fixtureTime paymentSummary Nothing
         lift $ P.update (summaryKey pool 9) [DBTxInfoBlockRef P.=. "nonsense"]
         _ <- fullSync pool
         listedBalances pool `dbShouldBeE` rightBalances
@@ -2858,39 +3021,45 @@ replacementLostStore =
     { fakeTransactions = [seenAt 1700003700 (incomingTx (fakeTxHash 1) (Store.BlockRef 800000 1) (externalAddr 0) 50000)]
     }
 
--- | The coin of 'paymentStore' spent in the mempool by transaction 3, which
+-- | The coin of 'paymentStore' spent in the mempool by a transaction that
 -- pays otherAddr 0 49000 with a fee of 1000, and no change
 mempoolSpentStore :: FakeStore
 mempoolSpentStore =
   paymentStore
     { fakeBalances = [Store.Balance (externalAddr 0) 0 0 0 2 50000],
-      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.MemRef 1700000000) (fakeTxHash 3), paymentRef])],
-      fakeTransactions = paymentStore.fakeTransactions <> [mempoolSpending 3 1700000000],
+      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.MemRef 1700000000) (txHash (coinSpendTx 49000)), paymentRef])],
+      fakeTransactions = paymentStore.fakeTransactions <> [mempoolSpending 49000 1700000000],
       fakeUnspents = []
     }
   where
     paymentRef = Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 1)
 
--- | That spending replaced by transaction 4, which spends the same coin and
--- pays otherAddr 0 the same 49000. The store still has transaction 3,
--- marked as deleted, and the balance of externalAddr 0 is the one
--- 'mempoolSpentStore' reports.
+-- | That spending replaced by another one, which spends the same coin and
+-- pays otherAddr 0 48000 with a fee of 2000. The store still has the
+-- first spending, marked as deleted, and the balance of externalAddr 0 is
+-- the one 'mempoolSpentStore' reports.
 spendingReplacedStore :: FakeStore
 spendingReplacedStore =
   mempoolSpentStore
-    { fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.MemRef 1700000100) (fakeTxHash 4), paymentRef])],
+    { fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.MemRef 1700000100) (txHash (coinSpendTx 48000)), paymentRef])],
       fakeTransactions =
         paymentStore.fakeTransactions
-          <> [replaced (mempoolSpending 3 1700000000), mempoolSpending 4 1700000100]
+          <> [replaced (mempoolSpending 49000 1700000000), mempoolSpending 48000 1700000100]
     }
   where
     paymentRef = Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 1)
 
--- | Transaction n in the mempool since the given time, spending the coin of
--- 'paymentStore' to pay otherAddr 0 49000 with a fee of 1000
-mempoolSpending :: Word8 -> Word64 -> Store.Transaction
-mempoolSpending n time =
-  spendingStoreTx (fakeTxHash n) (Store.MemRef time) (fakeTxHash 1, 0) (externalAddr 0) [(otherAddr 0, 49000)]
+-- | The raw transaction that spends the coin of 'paymentStore' to pay
+-- otherAddr 0 the amount given, with no change: the rest of the 50000 is
+-- its fee
+coinSpendTx :: Natural -> Tx
+coinSpendTx paid = spendingTx [(fakeTxHash 1, 0)] [(otherAddr 0, paid)]
+
+-- | The transaction of 'coinSpendTx' as the store reports it, in the
+-- mempool since the given time, under the hash of its raw transaction
+mempoolSpending :: Natural -> Word64 -> Store.Transaction
+mempoolSpending paid time =
+  storeTx (txHash (coinSpendTx paid)) (Store.MemRef time) [inputFrom (fakeTxHash 1, 0) (externalAddr 0) 50000] [outputTo (otherAddr 0) (fromIntegral paid)] (50000 - fromIntegral paid)
 
 -- | externalAddr 0 paid 30000 by transaction 2 at height 800001 and 20000
 -- by transaction 3 at height 800002
@@ -3374,6 +3543,28 @@ changeSpendTx =
         Nothing
         []
         noLabel
+
+-- | The wallet's own payment from the change of 'changeSpendTx', signed:
+-- 8000 of its 9000 to otherAddr 1, and 1000 of fee
+changeSpentAgainTx :: Tx
+changeSpentAgainTx =
+  txSignDataTx $
+    signedByWallet $
+      TxSignData
+        (spendingTx [(txHash changeSpendTx, 1)] [(otherAddr 1, 8000)])
+        [changeSpendTx]
+        [legacyPath (Deriv :/ idx 1 :/ idx 0)]
+        []
+        Nothing
+        Nothing
+        []
+        noLabel
+
+-- | The chain of 'realPaymentStore', for a store that serves a chain
+-- ('chainStore'): the payment of 50000 to externalAddr 0 in block 800000,
+-- under the best block 800002, and an empty mempool
+realPaymentChain :: Chain
+realPaymentChain = Chain 800002 [(realPaymentTx, Just 800000)]
 
 -- | The payment of 'realPaymentStore' spent by 'changeSpendTx', confirmed
 -- at height 800001: the coin is gone, the change is a coin at internalAddr 0

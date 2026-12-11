@@ -420,8 +420,8 @@ poolOfBothTypes = do
   extendChainTo segwitId AddrInternal 1
   -- What the summaries say does not matter here: the plan reads the block
   -- of each transaction
-  _ <- lift $ repsertSummary pool (txHash legacyFunding) (Store.BlockRef 800000 1) seenTime paymentSummary
-  _ <- lift $ repsertSummary pool (txHash segwitFunding) (Store.BlockRef 800000 2) seenTime paymentSummary
+  _ <- lift $ repsertSummary pool (txHash legacyFunding) (Store.BlockRef 800000 1) seenTime paymentSummary Nothing
+  _ <- lift $ repsertSummary pool (txHash segwitFunding) (Store.BlockRef 800000 2) seenTime paymentSummary Nothing
   return pool
 
 -- | The plan of the replacement of the stuck payment in that portfolio,

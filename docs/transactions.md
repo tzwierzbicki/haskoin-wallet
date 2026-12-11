@@ -197,7 +197,7 @@ became of it:
 | Status | Meaning |
 |---|---|
 | `replaced by` | Another transaction took its place. The txid of each replacement follows in full, on the lines below. |
-| `dropped from the network` | A payment of the portfolio that nothing replaced. It never went out. |
+| `dropped from the network` | A payment of the portfolio that nothing replaced, and that `sync` could not make pending again. A reorganization removed it from the chain, or the coins it spent no longer exist. |
 | `replaced, or dropped from the network` | Any other dead transaction, such as a payment received. The portfolio cannot tell which. |
 
 `--tabular` shows each transaction on one row of a table, as a spreadsheet
@@ -386,10 +386,19 @@ hw txs --reverse                            # the oldest transaction first
 >   replacement from the coins of the portfolio, and the payer spent coins of
 >   their own. When the payer bumps the fee, the replacement is in the list
 >   too, paid at the same address.
+> - **A payment of the portfolio that the server stops listing is not dead
+>   at once.** A node may drop an unconfirmed payment, and other nodes may
+>   still hold it. When no other transaction spent its coins,
+>   [`sync`](wallets-and-portfolios.md#hw-sync) takes the payment out of this list, makes it
+>   pending again, and sends it again. [`pendingtxs`](#hw-pendingtxs) lists
+>   it until the server lists it again. `txs` then shows it as before, with
+>   its label and its tags. A payment that another transaction replaced
+>   stays in this list, dead.
 > - **A payment that no sync saw leaves no dead transaction.** That is a
 >   payment whose sending could not sync the wallet. When you bump it before
 >   any sync has seen it, the history never holds it. `txs` then shows the
->   replacement alone.
+>   replacement alone. The same goes for a payment that `sync` made pending
+>   again: when you replace it or delete it, `txs` no longer shows it.
 > - **The CSV file and the spreadsheet name the replacement by its txid in
 >   full.** Their Status column says `dead`, and `Replaced by` gives the txid.
 >   Several replacements share the cell, with a comma and a space between
@@ -415,6 +424,9 @@ transaction is one that you prepared, signed, or sent, and that no sync has
 seen on the network yet. The command that sends a transaction syncs the
 wallet right away, so a sent transaction stays in this list only when that
 sync failed, or when the server took the transaction and does not list it.
+A payment of the wallet is in this list again, marked as sent, when the
+server stopped listing it before a block held it:
+[`sync`](wallets-and-portfolios.md#hw-sync) keeps it pending and sends it again.
 Unlike the other listings, `pendingtxs` is not
 limited to the [active portfolio](wallets-and-portfolios.md#the-active-portfolio). Each pending
 transaction waits for you to sign, send or delete it, and one that you forgot
@@ -632,8 +644,10 @@ Delete the pending transaction? [y/N] y
 
 A transaction that you sent may still be confirmed, even when the server
 does not list it. The server may be late, a node may hold the transaction,
-and whoever has it can send it again. A new payment that spends none of its
-coins would then pay a second time, and the question says so:
+and whoever has it can send it again. That is also the state of a payment
+that [`sync`](wallets-and-portfolios.md#hw-sync) made pending again when the server stopped
+listing it. A new payment that spends none of its coins would then pay a
+second time, and the question says so:
 
 ```console
 $ hw deletetx 3f2a9c1e

@@ -42,6 +42,7 @@ spec = do
   feesSpec
   storeCheckSpec
   receivingSpec
+  droppedSpec
   paymentSpec
   minConfSpec
   beforeSyncSpec
@@ -723,7 +724,7 @@ receivingSpec = do
       let refusal = NotPublished "bad-txns-inputs-missingorspent"
           forgotten home chain = do
             txid <- sentPayment home
-            modifyIORef chain $ \now -> now {chainTxs = [entry | entry@(_, Just _) <- now.chainTxs]}
+            modifyIORef chain withoutMempool
             return txid
 
       it "syncs the network all the same" $
@@ -784,6 +785,158 @@ unreadableSummaries :: FilePath -> IO ()
 unreadableSummaries home =
   runDBWith 100 (home </> ".hw" </> "portfolios.sqlite") $
     P.updateWhere ([] :: [P.Filter DBTxInfo]) [DBTxInfoBlob P.=. encodeUtf8 "{\"type\": \"word of another build\"}"]
+
+{- A payment that the network forgot -}
+
+-- | A node drops a payment that no block holds yet when its mempool is
+-- full, when the payment is too old, or when it stops without saving its
+-- mempool. The server then stops listing the payment. Other nodes may
+-- still hold it, and it may still be confirmed. So the sync that finds it
+-- gone makes it pending again, marked as sent, and sends it again: it
+-- holds its coins until it is confirmed, replaced or deleted.
+--
+-- The payment is the one of 'forgottenPayment': 20000 satoshis from the
+-- coin of 50000, at 10 satoshis a byte.
+droppedSpec :: Spec
+droppedSpec = do
+  -- The store takes the payment back when it is handed it again
+  describe "A payment that a sync saw and that the network then forgot" $ do
+    it "is sent again by the next sync" $
+      withChain paidChain $ \home chain -> do
+        txid <- forgottenPayment home chain
+        _ <- answer home ["sync"] []
+        (map txidArg . inMempool <$> readIORef chain) `shouldReturn` [txid]
+
+    it "is pending, as signed and sent, after the sync that sent it again" $
+      withChain paidChain $ \home chain -> do
+        _ <- forgottenPayment home chain
+        _ <- answer home ["sync"] []
+        onePendingState home `shouldReturn` Just (True, True)
+
+    -- The payment received is 3 blocks deep: 800000 under 800002
+    it "is not in txs while it is pending again" $
+      withChain paidChain $ \home chain -> do
+        _ <- forgottenPayment home chain
+        _ <- answer home ["sync"] []
+        (txsOf <$> hwJson home ["txs"] []) `shouldReturn` Right [(TxIncoming, 50000, Just 3)]
+
+    -- 20000 and 226 bytes × 10 = 2260 of fee leave the portfolio: 22260
+    it "is in txs again, unconfirmed, after the sync that follows" $
+      withChain paidChain $ \home chain -> do
+        _ <- forgottenPayment home chain
+        _ <- answer home ["sync"] []
+        _ <- answer home ["sync"] []
+        (txsOf <$> hwJson home ["txs"] []) `shouldReturn` Right [(TxOutgoing, -22260, Just 0), (TxIncoming, 50000, Just 3)]
+
+    it "is no longer pending after the sync that follows" $
+      withChain paidChain $ \home chain -> do
+        _ <- forgottenPayment home chain
+        _ <- answer home ["sync"] []
+        _ <- answer home ["sync"] []
+        (txsOf <$> hwJson home ["pendingtxs"] []) `shouldReturn` Right []
+
+    it "shows the label the user gave it in the history, while it is pending again" $
+      withChain paidChain $ \home chain -> do
+        txid <- forgottenPayment home chain
+        _ <- answer home ["label", txid, "Rent"] []
+        _ <- answer home ["sync"] []
+        (txInfoLabel <$> onePendingTx home) `shouldReturn` "Rent"
+
+    it "shows the tag the user gave it in the history, while it is pending again" $
+      withChain paidChain $ \home chain -> do
+        txid <- forgottenPayment home chain
+        _ <- answer home ["tag", txid, "rent"] []
+        _ <- answer home ["sync"] []
+        (ownTagsOf <$> onePendingTx home) `shouldReturn` ["rent"]
+
+    it "has its label in the history again once the server lists it" $
+      withChain paidChain $ \home chain -> do
+        txid <- forgottenPayment home chain
+        _ <- answer home ["label", txid, "Rent"] []
+        _ <- answer home ["sync"] []
+        _ <- answer home ["sync"] []
+        (txInfoLabel <$> latestTx home) `shouldReturn` "Rent"
+
+  -- The store took the payment once, and refuses it when the sync hands
+  -- it again: the network no longer takes it
+  describe "A payment that a sync saw, that the network then forgot, and that the server refuses when sync sends it again" $ do
+    let refusal = NotPublished "bad-txns-inputs-missingorspent"
+
+    it "is named by sync as not sent again, with what the server said" $
+      withChainNotPublishingAgain refusal paidChain $ \home chain -> do
+        txid <- forgottenPayment home chain
+        refused <- notPublishedOf <$> hwJson home ["sync"] []
+        fmap (map fst) refused `shouldBe` Right [txid]
+        refused `shouldSatisfy` either (const False) (all ((" refused the transaction: bad-txns-inputs-missingorspent" `isSuffixOf`) . snd))
+
+    it "is shown by pendingtxs as signed and sent" $
+      withChainNotPublishingAgain refusal paidChain $ \home chain -> do
+        _ <- forgottenPayment home chain
+        _ <- answer home ["sync"] []
+        onePendingState home `shouldReturn` Just (True, True)
+
+    it "is not listed by txs" $
+      withChainNotPublishingAgain refusal paidChain $ \home chain -> do
+        _ <- forgottenPayment home chain
+        _ <- answer home ["sync"] []
+        (txsOf <$> hwJson home ["txs"] []) `shouldReturn` Right [(TxIncoming, 50000, Just 3)]
+
+    -- The coin of 50000 is the portfolio's again, since the server lists
+    -- it unspent, and the payment holds it
+    it "locks the coin it spends" $
+      withChainNotPublishingAgain refusal paidChain $ \home chain -> do
+        _ <- forgottenPayment home chain
+        _ <- answer home ["sync"] []
+        (fmap (map (\(outpoint, _, _, lock, _) -> (outpoint, lock))) . coinsShown <$> hwJson home ["coins"] [])
+          `shouldReturn` Right [(OutPoint (txHash payment) 0, Just LockedByTransaction)]
+
+    it "leaves the portfolio nothing to spend" $
+      withChainNotPublishingAgain refusal paidChain $ \home chain -> do
+        _ <- forgottenPayment home chain
+        (spendableOn btc <$> hwJson home ["sync"] []) `shouldReturn` Right [(mainPortfolioRef, 0)]
+
+    -- Other nodes may still hold it: whoever has the payment can send it
+    it "is deleted by deletetx after a question that says it was sent, and that it may still be confirmed" $
+      withChainNotPublishingAgain refusal paidChain $ \home chain -> do
+        txid <- forgottenPayment home chain
+        _ <- answer home ["sync"] []
+        run <- hw home ["deletetx", txid] ["n"]
+        run `shouldSatisfy` printedSentence "It was sent, and the server does not list it. It may still be confirmed: a new payment that spends none of its coins would then pay twice. The coins it spends can be spent again"
+
+    -- 50000 received, and nothing spent
+    it "gives its coin back once the user deletes it" $
+      withChainNotPublishingAgain refusal paidChain $ \home chain -> do
+        txid <- forgottenPayment home chain
+        _ <- answer home ["sync"] []
+        _ <- answer home ["deletetx", txid, "--yes"] []
+        (spendableOn btc <$> hwJson home ["sync"] []) `shouldReturn` Right [(mainPortfolioRef, 50000)]
+
+  -- portfolio0 pays 30000 to the first receiving address of portfolio1.
+  -- The payment spends a coin of portfolio0 alone, so portfolio0 sends it
+  -- again. portfolio1 only received it.
+  describe "A payment between two portfolios that a sync saw, that the network then forgot, and that the server refuses when sync sends it again" $ do
+    let refusal = NotPublished "bad-txns-inputs-missingorspent"
+        forgottenTransfer home chain = do
+          syncedTwoPortfolios home
+          txid <- txidOf =<< txOf =<< answer home ["send", fixedTo account1Addr "0.0003", "--fee-rate", "10"] seedOnce
+          _ <- answer home ["sync"] []
+          modifyIORef chain withoutMempool
+          _ <- answer home ["sync"] []
+          return txid
+
+    it "is pending again, as signed and sent, in the portfolio that paid" $
+      withChainNotPublishingAgain refusal paidChain $ \home chain -> do
+        _ <- forgottenTransfer home chain
+        listed <- hwJson home ["pendingtxs"] []
+        case listed of
+          ResponsePendingTxs _ held -> [(place, pendingState info) | (place, info) <- held] `shouldBe` [(mainPlace, Just (True, True))]
+          other -> expectationFailure ("Not the pending transactions: " <> show other)
+
+    it "is dead in the history of the portfolio that was paid" $
+      withChainNotPublishingAgain refusal paidChain $ \home chain -> do
+        txid <- forgottenTransfer home chain
+        switchTo home 0 1
+        (fmap (map (Text.unpack . txHashToHex)) . deadTxsOf <$> hwJson home ["txs"] []) `shouldReturn` Right [txid]
 
 {- Amounts and fees -}
 
@@ -1932,6 +2085,24 @@ bitcoinCashSpec =
           paidToOthers prepared `shouldBe` Map.fromList [(otherAddr 0, 20000)]
           nosig <- nosigOf prepared
           void $ answer home ["deletetx", nosig, "--yes"] []
+
+    -- No payment is replaced on Bitcoin Cash, and a node drops one as on
+    -- Bitcoin. The payment of 20000 spends the coin of 50000.
+    it "is pending again, as signed and sent, once a sync saw it, the network forgot it and the next sync found it gone" $
+      withChain (confirmedChain cashCoinTx) $ \home chain -> do
+        cashSynced home
+        _ <- answer home ["send", cashFixedTo (otherAddr 0) "0.0002", "--network", "bch", "--fee-rate", "10"] seedOnce
+        modifyIORef chain withoutMempool
+        _ <- answer home ["sync"] []
+        onePendingState home `shouldReturn` Just (True, True)
+
+    it "holds its coin while it is pending again, when the server refuses it" $
+      withChainNotPublishingAgain (NotPublished "bad-txns-inputs-missingorspent") (confirmedChain cashCoinTx) $ \home chain -> do
+        cashSynced home
+        _ <- answer home ["send", cashFixedTo (otherAddr 0) "0.0002", "--network", "bch", "--fee-rate", "10"] seedOnce
+        _ <- answer home ["sync"] []
+        modifyIORef chain withoutMempool
+        (spendableOn bch <$> hwJson home ["sync"] []) `shouldReturn` Right [(mainPortfolioRef, 0)]
 
     -- The example of the CashAddr specification, in its legacy form
     -- 1BpEi6…, which is a valid address of Bitcoin too, and does not say

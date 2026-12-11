@@ -299,7 +299,7 @@ summarise = summariseFor accountPaths
 summariseFor :: Map Address SoftPath -> DBAccountId -> Store.Transaction -> ExceptT String (DB IO) ()
 summariseFor paths accId tx = do
   pool <- poolOf accId
-  void $ lift $ repsertSummary pool tx.txid tx.block (storeTime tx.timestamp) (storeSummary btc (Map.map legacyPath paths) tx)
+  void $ lift $ repsertSummary pool tx.txid tx.block (storeTime tx.timestamp) (storeSummary btc (Map.map legacyPath paths) tx) Nothing
 
 -- | Transaction 1 confirmed at 800000: someone else pays the first payment
 firstPaymentTx :: Store.Transaction

@@ -187,6 +187,9 @@ Payments:
 - **A payment sent is in the wallet at once.** `send`, `sendall`, `sweep` and
   `broadcast` sync the portfolios of the transaction once it is sent. Its
   change is there for the next payment, with no `sync` in between.
+- **`sync` sends again a payment that the server stopped listing.** A node
+  may drop an unconfirmed payment. `sync` then keeps the payment pending, with
+  its coins held, and sends it again.
 - **`preparesendall`** pays all the coins of a portfolio on a network. It asks
   about the coins worth less than their fee.
 - **Coin control.** `--coin` and `--spend-from` choose the coins to spend, and

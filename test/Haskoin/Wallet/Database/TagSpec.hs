@@ -103,8 +103,8 @@ twoPayments = do
   pool <- testPool
   (accId, rows) <- receivingAddresses 2
   lift $ do
-    void $ repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime paymentSummary
-    void $ repsertSummary pool (fakeTxHash 2) (Store.BlockRef 800001 1) seenTime secondPaymentSummary
+    void $ repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime paymentSummary Nothing
+    void $ repsertSummary pool (fakeTxHash 2) (Store.BlockRef 800001 1) seenTime secondPaymentSummary Nothing
     P.update accId [DBAccountBalanceConfirmed P.=. 80000]
   return (pool, accId, rows)
 
@@ -118,8 +118,8 @@ paidFromTwo = do
   pool <- testPool
   (accId, _) <- receivingAddresses 2
   lift $ do
-    void $ repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime paymentSummary
-    void $ repsertSummary pool (fakeTxHash 2) (Store.BlockRef 800001 1) seenTime secondPaymentSummary {summaryOtherInputs = Map.fromList [(otherAddr 1, 31000)]}
+    void $ repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime paymentSummary Nothing
+    void $ repsertSummary pool (fakeTxHash 2) (Store.BlockRef 800001 1) seenTime secondPaymentSummary {summaryOtherInputs = Map.fromList [(otherAddr 1, 31000)]} Nothing
     P.update accId [DBAccountBalanceConfirmed P.=. 80000]
   return pool
 
@@ -587,14 +587,14 @@ otherAddressSpec =
     it "are those a payment pays" $
       inDatabaseE $ do
         pool <- testPool
-        lift $ void $ repsertSummary pool (fakeTxHash 2) (Store.BlockRef 800001 1) seenTime spendSummary
+        lift $ void $ repsertSummary pool (fakeTxHash 2) (Store.BlockRef 800001 1) seenTime spendSummary Nothing
         lift $ otherAddressesOf pool (fakeTxHash 2) `dbShouldBe` ["1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU"]
 
     -- The payment received was paid from 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU
     it "are those a payment received was paid from" $
       inDatabaseE $ do
         pool <- testPool
-        lift $ void $ repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime paymentSummary
+        lift $ void $ repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime paymentSummary Nothing
         lift $ otherAddressesOf pool (fakeTxHash 1) `dbShouldBe` ["1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU"]
 
     -- The payer also paid 1PxH6Yutj49mRAabGvcTxnLkFZCuXDXvRJ: the change
@@ -603,22 +603,22 @@ otherAddressSpec =
       inDatabaseE $ do
         pool <- testPool
         let alsoPaysOthers = paymentSummary {summaryOtherOutputs = Map.fromList [(otherAddr 1, 70000)]}
-        lift $ void $ repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime alsoPaysOthers
+        lift $ void $ repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime alsoPaysOthers Nothing
         lift $ otherAddressesOf pool (fakeTxHash 1) `dbShouldBe` ["1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU"]
 
     -- The summary is written again, paying another address
     it "are those of the summary written last" $
       inDatabaseE $ do
         pool <- testPool
-        lift $ void $ repsertSummary pool (fakeTxHash 2) (Store.BlockRef 800001 1) seenTime spendSummary
-        lift $ void $ repsertSummary pool (fakeTxHash 2) (Store.BlockRef 800001 1) seenTime spendSummary {summaryOtherOutputs = Map.fromList [(otherAddr 1, 40000)]}
+        lift $ void $ repsertSummary pool (fakeTxHash 2) (Store.BlockRef 800001 1) seenTime spendSummary Nothing
+        lift $ void $ repsertSummary pool (fakeTxHash 2) (Store.BlockRef 800001 1) seenTime spendSummary {summaryOtherOutputs = Map.fromList [(otherAddr 1, 40000)]} Nothing
         lift $ otherAddressesOf pool (fakeTxHash 2) `dbShouldBe` ["1PxH6Yutj49mRAabGvcTxnLkFZCuXDXvRJ"]
 
     it "go with the portfolio that is deleted, while the address book stays" $
       inDatabaseE $ do
         portfolio <- testPortfolio
         let pool = portfolioPool portfolio btc
-        lift $ void $ repsertSummary pool (fakeTxHash 2) (Store.BlockRef 800001 1) seenTime spendSummary
+        lift $ void $ repsertSummary pool (fakeTxHash 2) (Store.BlockRef 800001 1) seenTime spendSummary Nothing
         addContact btc (otherAddr 0) "Landlord"
         lift $ deletePortfolio portfolio.portfolioId
         lift $ tableRows "d_b_tx_other_address" `dbShouldBe` []
@@ -932,7 +932,7 @@ txListingSpec way lookedUp =
     it "keep an unconfirmed transaction that matches, first in the listing" $
       inDatabaseE $ do
         (pool, accId, _) <- twoPayments
-        lift $ void $ repsertSummary pool (fakeTxHash 3) (Store.MemRef 1700000300) seenTime secondPaymentSummary
+        lift $ void $ repsertSummary pool (fakeTxHash 3) (Store.MemRef 1700000300) seenTime secondPaymentSummary Nothing
         lift $ P.update accId [DBAccountBalanceUnconfirmed P.=. 30000]
         lift $ tagTx pool (fakeTxHash 3) [rentTag]
         lift $ tagTx pool (fakeTxHash 1) [rentTag]
@@ -956,7 +956,7 @@ txListingSpec way lookedUp =
         lift $ tagAddress first [kycTag]
         lift $ P.deleteWhere ([] :: [P.Filter DBTxAddress])
         keptIn lookedUp UsualOrder pool (TxTagFilter [] [kycTag] False) Nothing `dbShouldBeE` []
-        lift $ void $ repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime paymentSummary
+        lift $ void $ repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime paymentSummary Nothing
         keptIn lookedUp UsualOrder pool (TxTagFilter [] [kycTag] False) Nothing `dbShouldBeE` [(fakeTxHash 1, Just 50000)]
 
     -- The first payment was paid from 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU,
@@ -973,7 +973,7 @@ txListingSpec way lookedUp =
     it "are those that pay a contact that has a tag of addresses asked for" $
       inDatabaseE $ do
         pool <- paidFromTwo
-        lift $ void $ repsertSummary pool (fakeTxHash 3) (Store.BlockRef 800002 1) seenTime spendSummary
+        lift $ void $ repsertSummary pool (fakeTxHash 3) (Store.BlockRef 800002 1) seenTime spendSummary Nothing
         (accId, _) <- testNewAcc
         lift $ P.update accId [DBAccountBalanceConfirmed P.=. 39000]
         addContact btc (otherAddr 0) "Landlord"
@@ -1019,7 +1019,7 @@ txListingSpec way lookedUp =
         pool <- testPool
         _ <- receivingAddresses 1
         let alsoPaysAlice = paymentSummary {summaryOtherOutputs = Map.fromList [(otherAddr 1, 70000)]}
-        lift $ void $ repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime alsoPaysAlice
+        lift $ void $ repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime alsoPaysAlice Nothing
         addContact btc (otherAddr 1) "Alice"
         lift $ tagContact btc "1PxH6Yutj49mRAabGvcTxnLkFZCuXDXvRJ" [kycTag]
         keptIn lookedUp UsualOrder pool (TxTagFilter [] [kycTag] False) Nothing `dbShouldBeE` []
@@ -1044,7 +1044,7 @@ txListingSpec way lookedUp =
         lift $ tagContact btc "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU" [rentTag]
         lift $ P.deleteWhere ([] :: [P.Filter DBTxOtherAddress])
         keptIn lookedUp UsualOrder pool (TxTagFilter [] [rentTag] False) Nothing `dbShouldBeE` []
-        lift $ void $ repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime paymentSummary
+        lift $ void $ repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime paymentSummary Nothing
         keptIn lookedUp UsualOrder pool (TxTagFilter [] [rentTag] False) Nothing `dbShouldBeE` [(fakeTxHash 1, Just 50000)]
 
     it "tell each transaction which tags the listing keeps, for its short views to show them beside a contact" $
@@ -1085,7 +1085,7 @@ txListingSpec way lookedUp =
     it "are not left to sort when they pay a contact that has a tag" $
       inDatabaseE $ do
         pool <- paidFromTwo
-        lift $ void $ repsertSummary pool (fakeTxHash 3) (Store.BlockRef 800002 1) seenTime spendSummary
+        lift $ void $ repsertSummary pool (fakeTxHash 3) (Store.BlockRef 800002 1) seenTime spendSummary Nothing
         (accId, _) <- testNewAcc
         lift $ P.update accId [DBAccountBalanceConfirmed P.=. 39000]
         addContact btc (otherAddr 0) "Landlord"
@@ -1114,7 +1114,7 @@ txListingSpec way lookedUp =
     it "are those of a tag asked for and those left to sort, together" $
       inDatabaseE $ do
         (pool, accId, _) <- twoPayments
-        lift $ void $ repsertSummary pool (fakeTxHash 3) (Store.BlockRef 800002 1) seenTime spendSummary
+        lift $ void $ repsertSummary pool (fakeTxHash 3) (Store.BlockRef 800002 1) seenTime spendSummary Nothing
         lift $ P.update accId [DBAccountBalanceConfirmed P.=. 39000]
         lift $ tagTx pool (fakeTxHash 1) [rentTag]
         lift $ tagTx pool (fakeTxHash 2) [coldTag]

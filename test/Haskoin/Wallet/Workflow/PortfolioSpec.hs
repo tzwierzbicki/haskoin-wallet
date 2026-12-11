@@ -3685,6 +3685,23 @@ otherBuildSpec =
                 <> " does not have the tables of this hw (its table d_b_synced_block has other columns), so another build of hw made it."
             )
         run `shouldNotSatisfy` printed "xception"
+
+    -- An earlier build kept no raw transaction with the summary of a
+    -- payment. SQLite says "no such column" of a column that a statement
+    -- reads, and "has no column named" of one that a new row gives.
+    it "is refused by a command that writes a row with a column it lacks, with no trace of an exception" $
+      withChain paidChain $ \home _ -> do
+        newTestPortfolio home
+        inDatabaseFile (databaseOf home) (rawExecute "alter table d_b_tx_info drop column raw_tx" [])
+        run <- hw home ["sync"] []
+        runExit run `shouldBe` ExitFailure 1
+        run
+          `shouldSatisfy` printedSentence
+            ( "The database "
+                <> Text.pack (databaseOf home)
+                <> " does not have the tables of this hw (table d_b_tx_info has no column named raw_tx), so another build of hw made it."
+            )
+        run `shouldNotSatisfy` printed "xception"
   where
     withoutOpenedTags home = do
       newTestPortfolio home

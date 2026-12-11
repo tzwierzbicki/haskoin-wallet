@@ -65,7 +65,8 @@ This page is part of the [manual of `hw`](README.md).
   others, and that the counts agree. But it cannot detect a payment that the
   server hides. So a payment that `hw` handed to the server is never called
   "not sent": when the server does not list it, it stays pending as sent, and
-  [`deletetx`](transactions.md#hw-deletetx) warns that it may still be confirmed. Do not pay
+  [`deletetx`](transactions.md#hw-deletetx) warns that it may still be confirmed. A payment
+  that the server stops listing later is pending again the same way. Do not pay
   again from other coins before you know. `hw` keeps the transaction that each coin comes from, and
   checks the coin against it, so a server cannot change what a coin is worth.
   `txs` and `show` give the fee that the server reports. But

@@ -211,7 +211,7 @@ twelveStored wallet portfolio =
 -- best block of Bitcoin at the height given
 paymentStored :: Pool -> BlockHeight -> DB IO ()
 paymentStored pool best = do
-  _ <- repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime paymentSummary
+  _ <- repsertSummary pool (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime paymentSummary Nothing
   updateBest btc (fakeBlockHash 2) best 1700000000
 
 -- | The outpoint of the coin of the payment
@@ -1897,7 +1897,7 @@ importTxSpec =
     it "does not label a transaction a portfolio has on another network than the one its record names" $
       inDatabaseE $ do
         portfolio <- testPortfolio
-        _ <- lift $ repsertSummary (portfolioPool portfolio bch) (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime paymentSummary
+        _ <- lift $ repsertSummary (portfolioPool portfolio bch) (fakeTxHash 1) (Store.BlockRef 800000 1) seenTime paymentSummary Nothing
         report <- importFile wholeFile ("{\"type\":\"tx\",\"ref\":\"" <> paymentTxid <> "\",\"label\":\"Salary\",\"network\":\"btc\"}\n")
         liftIO $ report `shouldBe` nothingDone {reportTxsMissing = 1}
         lift (txLabel (portfolioPool portfolio bch) (fakeTxHash 1)) `dbShouldBeE` ""

@@ -11,7 +11,11 @@ The schema of the SQLite database and the queries on it.
 - A column that is missing raises no failure of SQLite when persistent reads
   it (`P.get`, `selectList`): SQLite takes the quoted name for a text. A
   number column then fails to read, which `otherColumns` of `Database.hs`
-  answers as a database of another build. A text column reads as its own name.
+  answers as a database of another build. A text column reads as its own name,
+  and so does a column of bytes (`raw_tx`).
+- A row written with a column the table lacks fails with "table T has no
+  column named C", not "no such column": `databaseFailure` takes both for a
+  database of another build. Test a new column in `otherBuildSpec`.
 
 ## Queries
 

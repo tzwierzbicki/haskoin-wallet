@@ -39,7 +39,7 @@ import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (find, genericLength, nub, partition, sort)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (catMaybes, isJust, isNothing)
 import Data.Set (Set)
 import qualified Data.Set as Set
 import Data.String.Conversions (cs)
@@ -471,8 +471,10 @@ data SyncRes = SyncRes
     syncResSpendable :: !Word64,
     syncResBlockHash :: !BlockHash,
     syncResBlockHeight :: !BlockHeight,
-    -- | How many summaries the sync stored, wrote again or marked dead. A
-    -- transaction marked dead counts too, since txs then shows it dead.
+    -- | How many summaries the sync stored, wrote again, marked dead or
+    -- took out of the history. A transaction marked dead counts too, since
+    -- txs then shows it dead, and so does a payment made pending again
+    -- ('resumeDropped'), which txs no longer lists.
     syncResTxUpdates :: !Natural,
     -- | How many coins it stored, wrote again or deleted
     syncResCoinUpdates :: !Natural,
@@ -638,6 +640,13 @@ accountPlaceName naming place acc =
 -- dead stays where txs listed it when the pool last saw it alive
 -- ('lastSeenAlive').
 --
+-- A transaction that the store stopped listing is dead, with one
+-- exception: a payment of the pool that no block held, when no other
+-- transaction spent its coins. The node of the store may have dropped it
+-- alone, and it may still be confirmed. The sync makes it pending again,
+-- marked as sent, so that it holds its coins, and sends it again with the
+-- other pending transactions ('resumeDropped', 'syncPending').
+--
 -- The sync first sets the chain of the store against the two blocks the
 -- pool keeps of its last sync ('seenChain'). A store whose chain does not
 -- hold the settled block of the pool is refused, unless the sync is told
@@ -708,18 +717,29 @@ sync cfg plainStore pool mode watch = do
   txs <- fromStore $ storeTransactions store toFetch
   refusedAnswer store $ askedFor toFetch txs
   refusedAnswer store $ mapM_ weighed txs
-  let stored = filter (not . (.deleted)) txs
-  updated <- lift $ forM stored $ \tx ->
-    repsertSummary pool tx.txid tx.block (storeTime tx.timestamp) (storeSummary net addrPaths tx)
-  -- A transaction that died in the mempool stands at the block the pool
-  -- had reached when it was last seen alive, at the sync before this one
-  let dead = deadTransactions everything live toFetch txs listed
+  -- Each transaction with its summary and the raw transaction to keep
+  let stored =
+        [ (tx, summary, rawToKeep tx.block summary (Store.transactionData tx))
+        | tx <- txs,
+          not tx.deleted,
+          let summary = storeSummary net addrPaths tx
+        ]
+  refusedAnswer store $ sequence_ [hashedAs tx.txid raw | (tx, _, Just raw) <- stored]
+  updated <- lift $ forM stored $ \(tx, summary, rawM) ->
+    repsertSummary pool tx.txid tx.block (storeTime tx.timestamp) summary rawM
+  -- A payment of the pool that the store stopped listing is pending
+  -- again, and every other transaction that is gone is dead. One that
+  -- died in the mempool stands at the block the pool had reached when it
+  -- was last seen alive, at the sync before this one.
+  let gone = deadTransactions everything live toFetch txs listed
+  resumed <- resumeDropped store pool full gone
+  let dead = filter (`notElem` resumed) gone
   lift $ forM_ dead $ markTxInfoDead pool seen.lastSeenAlive
   -- The transactions of each block that got one take their turns again,
   -- now that every summary of this sync is stored. The dead ones are
   -- marked first: a full sync has then written or marked dead every
   -- summary, so a live one that does not read cannot stop it here.
-  forM_ (nubOrd [height | Store.BlockRef height _ <- (.block) <$> stored]) $ orderBlock pool
+  forM_ (nubOrd [height | (tx, _, _) <- stored, Store.BlockRef height _ <- [tx.block]]) $ orderBlock pool
   when full $ lift $ dropUnreadableDead pool
   -- The coins, the pending transactions and the raw transactions
   refreshed <- syncCoins store pool full lookedAt
@@ -740,7 +760,7 @@ sync cfg plainStore pool mode watch = do
         syncResSpendable = totals.coinsSpendable,
         syncResBlockHash = headerHash best.header,
         syncResBlockHeight = fromIntegral best.height,
-        syncResTxUpdates = fromIntegral $ length (filter id updated) + length dead,
+        syncResTxUpdates = fromIntegral $ length (filter id updated) + length gone,
         syncResCoinUpdates = fromIntegral refreshed.refreshedCount,
         syncResLocksMoved = refreshed.movedLocks,
         syncResTokenCoins = [dBCoinValue coin | coin <- refreshed.insertedCoins, dBCoinTokens coin],
@@ -966,6 +986,16 @@ weighed tx
   | tx.weight == 0 = Left ("The store reports a weight of 0 for the transaction " <> cs (txHashToHex tx.txid))
   | otherwise = Right ()
 
+-- | Refuse a raw transaction that does not hash to the id the store
+-- lists it under. The sync keeps the raw transaction of an unconfirmed
+-- payment of the pool as the store reports its inputs and outputs
+-- ('rawToKeep'), and may send it again under that id ('resumeDropped').
+-- The label and the tags of the payment then follow the id.
+hashedAs :: TxHash -> Tx -> Either String ()
+hashedAs tid raw
+  | txHash raw /= tid = Left ("The store reports inputs and outputs for the transaction " <> cs (txHashToHex tid) <> " that do not hash to that id")
+  | otherwise = Right ()
+
 -- | Every transaction the store lists for each address that has any: as
 -- many as it counts in the balance, which a listing cut short would not
 -- match. The addresses are not listed together in one request, because the
@@ -1001,12 +1031,14 @@ transactionsToFetch known addrBals listings = nubOrd $ changed <> unconfirmed <>
     storedCount bal = maybe 0 addrBalanceTxs $ Map.lookup bal.address addrBals
     firstSeen = [r.txid | (bal, refs) <- listings, storedCount bal == 0, r <- refs]
 
--- | The live transactions that are dead: those fetched that the store
--- reports deleted or does not return, replaced, dropped from the mempool or
--- left out by a reorganisation; and, when the sync looked at every address,
--- those no address lists any more, since a reorganisation may remove a
--- confirmed transaction without a trace in the addresses it touched. Their
--- summaries are marked dead and kept, for the history, and are no longer
+-- | The live transactions that are gone from the store: those fetched that
+-- the store reports deleted or does not return, replaced, dropped from the
+-- mempool or left out by a reorganisation; and, when the sync looked at
+-- every address, those no address lists any more, since a reorganisation
+-- may remove a confirmed transaction without a trace in the addresses it
+-- touched. A payment of the pool among them that the network may still
+-- take is made pending again ('resumeDropped'). The summaries of the
+-- others are marked dead and kept, for the history, and are no longer
 -- live: a transaction the store lists again later is fetched and comes back
 -- to life.
 deadTransactions :: Bool -> Set TxHash -> [TxHash] -> [Store.Transaction] -> [Store.TxRef] -> [TxHash]
@@ -1016,6 +1048,71 @@ deadTransactions everything live fetched txs listed = nubOrd $ gone <> vanished
     gone = [tid | tid <- fetched, tid `Set.notMember` alive, tid `Set.member` live]
     stillListed = Set.fromList $ (.txid) <$> listed
     vanished = [tid | everything, tid <- Set.toList live, tid `Set.notMember` stillListed]
+
+-- | Make pending again, marked as sent, the payments of the pool among
+-- the transactions the sync found gone from the store, and return their
+-- ids. The sync marks the others dead.
+--
+-- The store mirrors the mempool of one node. A node drops an unconfirmed
+-- transaction when its mempool is full, when the transaction is too old,
+-- or when the node stops without saving its mempool. Other nodes may
+-- still hold the transaction, and a miner may confirm it. Before, the
+-- sync marked such a payment dead and freed its coins, and a user who
+-- paid again from them could pay twice. Now the payment holds its coins
+-- as any payment that was sent does, and 'syncPending' sends it again, in
+-- this same sync.
+--
+-- A payment is made pending again when all of this holds. Any other
+-- transaction is dead, as before.
+--
+-- * Its summary keeps its raw transaction ('droppedPayment'): it was
+--   unconfirmed, and it spends a coin of the pool. A confirmed
+--   transaction that a reorganisation left out is not sent again from
+--   here: the store lists it again when the network still has it. A
+--   payment received is the payer's to send again.
+--
+-- * The wallet holds no pending transaction with its nosigHash. A payment
+--   that two portfolios pay is pending in the first one synced, and dead
+--   in the other until the store lists it again.
+--
+-- * No other transaction spends its coins, neither one the store lists
+--   nor one the wallet sent and still holds, and the wallet knows every
+--   transaction it spends from ('droppedParents'). One that another
+--   transaction replaced stays dead, and txs names what replaced it.
+--
+-- * It reads as a transaction of the pool, with valid signatures
+--   ('pendingAgain').
+--
+-- The store is asked once, about the transactions all these payments
+-- spend from, and not at all when there is no such payment. A payment
+-- comes before one that spends its change ('spendersLast'), so that the
+-- second finds the first among the pending transactions.
+--
+-- A summary that does not read stops an incremental sync, as any row
+-- does. A full sync takes it for a summary without a raw transaction, by
+-- the rule of 'seenChain': it must get through whatever the database
+-- holds.
+resumeDropped :: (MonadUnliftIO m) => Store -> Pool -> Bool -> [TxHash] -> ExceptT String (DB m) [TxHash]
+resumeDropped store pool full gone = do
+  dropped <- catMaybes <$> mapM (kept . droppedPayment pool) gone
+  if null dropped
+    then return []
+    else do
+      listed <- fromStore $ storeTransactions store $ nubOrd (concatMap spentBy dropped)
+      map idOf <$> filterM (resume listed) (spendersLast idOf spentBy dropped)
+  where
+    idOf payment = txHash payment.droppedTx
+    spentBy payment = parentIds payment.droppedTx
+    kept row
+      | full = either (const Nothing) id <$> lift (runExceptT row)
+      | otherwise = row
+    -- Each payment sees the rows of those made pending before it
+    resume listed payment = do
+      heldM <- lookupPendingTx (nosigHash payment.droppedTx)
+      sent <- map txOf . filter (.pendingTxOnline) <$> pendingOn pool.poolNetwork
+      case (heldM, droppedParents listed sent payment.droppedTx) of
+        (Nothing, Just parents) -> pendingAgain pool payment parents
+        _ -> return False
 
 {- The coins and their raw transactions -}
 
@@ -1101,8 +1198,12 @@ data Resending = Resending
 -- coins, and those that cannot are counted for the user. One the user sent
 -- that the store does not list is sent again, unless it is in conflict,
 -- which the network would refuse: nodes forget unconfirmed transactions,
--- and the store may never have accepted it. A signed one the user has not
--- sent is left alone.
+-- and the store may never have accepted it. That goes for a payment the
+-- sync just made pending again ('resumeDropped'), which is sent again in
+-- the same sync. The transactions are sent in the order they spend from
+-- each other ('spendersLast'): no node takes a payment before the one
+-- whose change it spends. A signed one the user has not sent is left
+-- alone.
 --
 -- The store may answer that it did not publish a transaction sent again
 -- ('NotPublished'): the fee no longer passes, for instance. That is the
@@ -1132,7 +1233,9 @@ syncPending store plainStore pool seen = do
   (elsewhere, conflicted) <- recordStanding store waiting
   let done = [(p, txHash (txOf p)) | p <- listed] <> elsewhere
       settled = Set.fromList (pendingTxKey <$> (fst <$> elsewhere) <> conflicted)
-      resend = [txOf p | p <- waiting, p.pendingTxOnline, pendingTxKey p `Set.notMember` settled]
+      -- A payment goes before one that spends its change, which no node
+      -- takes without it
+      resend = spendersLast txHash parentIds [txOf p | p <- waiting, p.pendingTxOnline, pendingTxKey p `Set.notMember` settled]
   lift $ forM_ done $ uncurry retirePendingTx
   handed <- forM resend sendAgain
   back <- fromStore $ listedSoon plainStore (rights handed)
@@ -1178,7 +1281,7 @@ syncPending store plainStore pool seen = do
 recordStanding :: (MonadUnliftIO m) => Store -> [PendingTx] -> ExceptT String (DB m) ([(PendingTx, TxHash)], [PendingTx])
 recordStanding _ [] = return ([], [])
 recordStanding store held = do
-  parents <- fromStore $ storeTransactions store $ nubOrd [input.outpoint.hash | p <- held, input <- (txOf p).inputs]
+  parents <- fromStore $ storeTransactions store $ nubOrd (concatMap (parentIds . txOf) held)
   let rivalsOf p = rivalSpenders parents (txOf p)
       rivals = nubOrd (concatMap rivalsOf held)
   rivalTxs <- if null rivals then return [] else fromStore (storeTransactions store rivals)
@@ -1193,7 +1296,7 @@ recordStanding store held = do
       replacing p = Set.fromList p.pendingTxData.txSignDataReplaces `Set.intersection` unconfirmedRivals
       answered = Set.fromList ((.txid) <$> parents)
   conflicted <- flip filterM others $ \p -> do
-    let unanswered = [hash | input <- (txOf p).inputs, let hash = input.outpoint.hash, hash `Set.notMember` answered]
+    let unanswered = filter (`Set.notMember` answered) (parentIds (txOf p))
     gone <- lift $ deadAmong p.pendingTxPool unanswered
     let inConflict = not (null (conflictedInputs parents (replacing p) (txOf p))) || not (Set.null gone)
     lift $ setPendingTxConflicted p inConflict

@@ -37,12 +37,13 @@ import Haskoin.Wallet.Database.Coin
 import Haskoin.Wallet.Database.PendingTx
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.RawTx
-import Haskoin.Wallet.Database.Tag (setTagLocksCoins, tagAddress)
+import Haskoin.Wallet.Database.Tag (setTagLocksCoins, tagAddress, tagTx, txTags)
 import Haskoin.Wallet.Database.TxInfo
 import Haskoin.Wallet.Database.TxLabel (txLabel)
 import Haskoin.Wallet.Keys (AccountKind (..), keyAddress, legacyPath)
 import Haskoin.Wallet.ShortId (shortIdOf)
 import Haskoin.Wallet.Store
+import Haskoin.Wallet.Tags (ShownTag (..))
 import Haskoin.Wallet.TestUtils
 import Haskoin.Wallet.Testnet3 (btcTestnet3)
 import Haskoin.Wallet.Tx.Building (ChangeTo (..), CoinControl (..), PreparedPayment (..), buildTxSignData)
@@ -65,6 +66,7 @@ spec = do
   sendingFileSpec
   deletingSpec
   conflictsSpec
+  droppedSpec
   fingerprintSpec
   poolOfTxSpec
 
@@ -682,7 +684,7 @@ importingSpec =
         (accId, _) <- testNewAcc
         _ <- genExtAddress cfg accId ""
         pool <- poolOf accId
-        _ <- lift $ repsertSummary pool (txHash funding) (Store.BlockRef 800000 1) fixtureTime paymentSummary
+        _ <- lift $ repsertSummary pool (txHash funding) (Store.BlockRef 800000 1) fixtureTime paymentSummary Nothing
         lift $ markTxInfoDead pool 800000 (txHash funding)
         let spend = spendingTx [(txHash funding, 0)] [(otherAddr 3, 19000)]
         lift $
@@ -972,7 +974,7 @@ labellingSpec =
         (otherId, _) <- testNewAcc2
         forM_ [accId, otherId] $ \holder -> do
           pool <- poolOf holder
-          lift $ repsertSummary pool (fakeTxHash 5) (Store.BlockRef 800000 1) fixtureTime paymentSummary
+          lift $ repsertSummary pool (fakeTxHash 5) (Store.BlockRef 800000 1) fixtureTime paymentSummary Nothing
         labelled <- labelTransaction (fakeTxHash 5) "To savings"
         liftIO $ labelsOf labelled `shouldMatchList` [(mainPlace, "To savings"), (otherPlace, "To savings")]
         labelOf accId (fakeTxHash 5) `dbShouldBeE` "To savings"
@@ -983,7 +985,7 @@ labellingSpec =
         (accId, _) <- testNewAcc
         (otherId, _) <- testNewAcc2
         pool <- poolOf accId
-        _ <- lift $ repsertSummary pool (fakeTxHash 5) (Store.BlockRef 800000 1) fixtureTime paymentSummary
+        _ <- lift $ repsertSummary pool (fakeTxHash 5) (Store.BlockRef 800000 1) fixtureTime paymentSummary Nothing
         (labelsOf <$> labelTransaction (fakeTxHash 5) "Salary") `dbShouldBeE` [(mainPlace, "Salary")]
         labelOf otherId (fakeTxHash 5) `dbShouldBeE` ""
 
@@ -1427,6 +1429,140 @@ conflictsSpec =
     it "are the coins past the outputs of their transaction" $
       conflictedInputs [parent] Set.empty (spendingTx [(txHash funding, 1)] [(otherAddr 0, 19000)])
         `shouldBe` [OutPoint (txHash funding) 1]
+
+{- A payment that the store stopped listing -}
+
+-- A node drops a payment that no block holds yet when its mempool is
+-- full, when the payment is too old, or when it stops without saving its
+-- mempool. The store then stops listing the payment. Other nodes may still
+-- hold it, so the wallet keeps it as a payment that was sent, and its
+-- coins with it.
+droppedSpec :: Spec
+droppedSpec =
+  describe "A payment of the pool that the store stopped listing" $ do
+    let cfg = def :: Config
+        -- 'funding' as the store reports it, in block 800000: somebody
+        -- else paid 20000 to the first receiving address
+        listed = storeTx (txHash funding) (Store.BlockRef 800000 1) [inputFrom (fakeTxHash 1, 0) (otherAddr 0) 21000] [outputTo (externalAddr 0) 20000] 1000
+        spend = spendingTx [(txHash funding, 0)] [(otherAddr 0, 19000)]
+        -- The payment of 'signedPending', sent, as the sync that saw it
+        -- on the network left it: no block holds it, the history has its
+        -- summary with the transaction itself, and it is no longer
+        -- pending. The store first saw it at 'seenTime'.
+        seenByASync accId = do
+          (pendingHash, signed) <- signedPending cfg accId
+          lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
+          pool <- poolOf accId
+          info <- checkedForPool pool signed
+          let tx = signed.txSignDataTx
+          _ <- lift $ repsertSummary pool (txHash tx) (Store.MemRef 1700000000) seenTime (txInfoSummary info) (Just tx)
+          held <- requirePendingTx pendingHash
+          lift $ retirePendingTx held (txHash tx)
+          return tx
+        -- Make the payment pending again, as the sync that no longer
+        -- finds it does, with the transaction its coin comes from
+        again accId tx = do
+          pool <- poolOf accId
+          dropped <- liftMaybe "The history keeps no transaction of the payment" =<< droppedPayment pool (txHash tx)
+          pendingAgain pool dropped [funding]
+
+    it "spends from the transactions the store reports, when nothing else spends its coins" $
+      droppedParents [listed] [] spend `shouldBe` Just [funding]
+
+    -- Transaction 8 replaced it: no node takes it again
+    it "has no transaction to spend from when another transaction spends one of its coins" $
+      droppedParents [withSpender 0 (fakeTxHash 8, 0) listed] [] spend `shouldBe` Nothing
+
+    -- Nothing says what its coin is worth, nor whether the coin exists
+    it "has no transaction to spend from when a coin comes from a transaction neither listed nor held" $
+      droppedParents [] [] spend `shouldBe` Nothing
+
+    -- It spends the change of another payment the wallet sent, which the
+    -- store stopped listing too
+    it "spends from a payment the wallet holds as sent, when the store does not list that one" $
+      droppedParents [] [funding] spend `shouldBe` Just [funding]
+
+    -- The wallet sent another payment of the same coin in its place, as
+    -- bumpfee does, and the store lists neither yet
+    it "has no transaction to spend from when a payment the wallet holds as sent spends one of its coins" $
+      droppedParents [listed] [spendingTx [(txHash funding, 0)] [(otherAddr 0, 18000)]] spend `shouldBe` Nothing
+
+    it "is pending again as a signed transaction that was sent" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        tx <- seenByASync accId
+        again accId tx `dbShouldBeE` True
+        ((pendingFlags <$>) <$> pendingOf accId Nothing Nothing) `dbShouldBeE` [Just (nosigHash tx, True, True, False)]
+
+    it "holds its coin once it is pending again" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        tx <- seenByASync accId
+        lockedCoins accId `dbShouldBeE` [(externalAddr 0, False)]
+        _ <- again accId tx
+        lockedCoins accId `dbShouldBeE` [(externalAddr 0, True)]
+
+    -- pendingtxs lists it where the user knows it, not at the time of
+    -- the sync that made it pending again
+    it "keeps the time the store first saw it" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        tx <- seenByASync accId
+        _ <- again accId tx
+        (map createdOf <$> pendingOf accId Nothing Nothing) `dbShouldBeE` [Just seenTime]
+
+    it "takes its label back from the history" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        tx <- seenByASync accId
+        _ <- labelTransaction (txHash tx) "Rent"
+        _ <- again accId tx
+        (map txInfoLabel <$> pendingOf accId Nothing Nothing) `dbShouldBeE` ["Rent"]
+        labelOf accId (txHash tx) `dbShouldBeE` ""
+
+    -- The tags of a pending transaction are kept under its nosigHash
+    it "takes its tags back from the history" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        tx <- seenByASync accId
+        pool <- poolOf accId
+        lift $ tagTx pool (txHash tx) [rentTag]
+        _ <- again accId tx
+        (map shownTag <$> lift (txTags pool (nosigHash tx))) `dbShouldBeE` [rentTag]
+        lift (txTags pool (txHash tx)) `dbShouldBeE` []
+
+    -- txs lists no payment that is pending: it would read as dropped
+    -- while the wallet still sends it
+    it "is no longer in the history" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        tx <- seenByASync accId
+        pool <- poolOf accId
+        _ <- again accId tx
+        (length <$> txsAfter pool Nothing Nothing) `dbShouldBeE` 0
+
+    -- The user made kyc lock its coins after the payment was sent. No
+    -- lock stops a payment that the network had.
+    it "is sent by broadcast when a tag has locked the coin it spends since" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        tx <- seenByASync accId
+        kycLocksFunding accId
+        _ <- again accId tx
+        (_, sent, _) <- sendPending (const (toStore emptyStore)) withoutAsking (txHash tx)
+        liftIO $ pendingFlags sent `shouldBe` Just (nosigHash tx, True, True, False)
+
+    -- The store reported a transaction with a signature that does not
+    -- verify: pendingtxs would fail on such a row
+    it "stays in the history when its signatures are not valid" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        tx <- seenByASync accId
+        pool <- poolOf accId
+        dropped <- liftMaybe "The history keeps no transaction of the payment" =<< droppedPayment pool (txHash tx)
+        pendingAgain pool dropped {droppedTx = withBrokenSignature tx} [funding] `dbShouldBeE` False
+        ((pendingFlags <$>) <$> pendingOf accId Nothing Nothing) `dbShouldBeE` []
+        (length <$> txsAfter pool Nothing Nothing) `dbShouldBeE` 1
 
 {- The fingerprint a signed transaction names -}
 

@@ -1593,17 +1593,28 @@ notPublishedSpec = do
         (length . inMempool <$> readIORef chain) `shouldReturn` 1
 
     -- The network forgets the payment, as a node does with one that stays
-    -- unconfirmed too long, and the next sync marks it dropped in the
-    -- history. Its file is then the one way to send it again.
-    it "sends the file of a payment that the network dropped since" $
+    -- unconfirmed too long. The next sync makes it pending again and
+    -- sends it again, and the network forgets it once more. broadcast
+    -- then sends it, as it sends any pending transaction that was sent.
+    it "sends a payment that is pending again since the network dropped it, named by its txid" $
+      withChain paidChain $ \home chain -> do
+        txid <- forgottenPayment home chain
+        _ <- answer home ["sync"] []
+        modifyIORef chain withoutMempool
+        run <- hw home ["broadcast", txid, "--yes"] []
+        (runExit run, runErr run) `shouldBe` (ExitSuccess, "")
+        (map txidArg . inMempool <$> readIORef chain) `shouldReturn` [txid]
+
+    it "sends the file of a payment that is pending again since the network dropped it" $
       withChain paidChain $ \home chain -> do
         let file = home </> "signed.psbt"
         nosig <- paymentSigned home
         _ <- answer home ["exporttx", nosig, file] []
         _ <- answer home ["broadcast", nosig, "--yes"] []
         _ <- answer home ["sync"] []
-        modifyIORef chain (\held -> held {chainTxs = [entry | entry@(_, Just _) <- chainTxs held]})
+        modifyIORef chain withoutMempool
         _ <- answer home ["sync"] []
+        modifyIORef chain withoutMempool
         run <- hw home ["broadcast", "--input", file, "--yes"] []
         (runExit run, runErr run) `shouldBe` (ExitSuccess, "")
         (length . inMempool <$> readIORef chain) `shouldReturn` 1

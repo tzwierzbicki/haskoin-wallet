@@ -57,9 +57,16 @@ pending transaction holds in `claude-notes/payments.md`.
   `raisedFeePayment` in `TestUtils.hs`. `takingTx` in `HwTestUtils.hs` puts
   the second in the mempool of a `Chain` in the place of the first, and
   `raiseFeeFromNode` in `RegtestUtils.hs` does it on btcreg.
-- A payment that the network drops, in a `Workflow` test: put it in the
-  `Chain` unconfirmed, sync, then `writeIORef chain` without it and `sync`
+- A payment received that the network drops, in a `Workflow` test: put it in
+  the `Chain` unconfirmed, sync, then `writeIORef chain` without it and `sync`
   again: the history marks it dead. The `lockcoin` test of such a coin in
   `Workflow/PaymentSpec.hs` does so.
+- A payment of the wallet that the network drops is pending again
+  (`payments.md`): `forgottenPayment` of `Workflow/TestUtils.hs`. `withChain`
+  takes it back in the sync that sends it again, so a test of it pending
+  uses `withChainNotPublishingAgain`. On a live chain: `forgetMempool`.
+- A store of `SyncSpec` that lists a payment of the pool in the mempool under
+  `fakeTxHash n` is refused (`hashedAs` in `Sync.hs`): list it under its hash,
+  as `mempoolSpending` does, or serve a `Chain` with `chainStore`.
 - The ids of `Workflow/TestUtils.hs`, to write as literals: `payment` is
   `a16ab47f`, and `paymentSpent`, which spends it in `spentChain`, `a94ab55b`.

@@ -72,6 +72,12 @@ its coins, `sync` marks it conflicted. It does the same when one of its coins
 is gone, as after a reorganization that removed the payment the coin came
 from. `sync` leaves alone a signed transaction that you never sent.
 
+A payment of yours that the server stops listing before a block holds it is
+pending again, marked as sent, unless another transaction spent its coins.
+`sync` sends it again as it does any sent transaction. The payment holds its
+coins until it is confirmed, replaced or deleted. A payment made on another
+computer with the same mnemonic is pending again the same way.
+
 After a conflict, the next steps that `sync` prints are `pendingtxs` and
 deletetx. `pendingtxs` lists the pending transactions of every portfolio, so
 it shows the conflicted one wherever it is. `txs` lists the transactions of
