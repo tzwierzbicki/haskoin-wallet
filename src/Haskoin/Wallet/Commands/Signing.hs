@@ -70,13 +70,15 @@ data SignedFile
 -- the wallet it involves, if any, which hw finds by itself
 -- ('transactionPool'). A pending transaction given by its nosigHash is as
 -- a file that names no network and labels no address. A transaction
--- signed already, or sent, is not signed again, nor is one that spends a
--- coin the user locked
+-- signed already is not signed again, nor is a pending one that a
+-- signature no longer serves (@refuseBeyondSigning@), whether its hash or
+-- its file names it, nor one that spends a coin the user locked
 -- ("Haskoin.Wallet.Database.PendingTx".'refuseLockedCoins'), nor a file
 -- that the signer of the spec refuses as a whole ('signerChecks'). The
 -- command then refuses what its secret does not sign (@refuseForMnemonic@,
--- 'refuseForPrivateKeys') and settles the file to write
--- ('signedFileOf'), all before the user types a secret.
+-- 'refuseForPrivateKeys') and what its signer refuses without a key
+-- ('Haskoin.Wallet.Tx.Signing.checkBeforeSigning'), and settles the file
+-- to write ('signedFileOf'), all before the user types a secret.
 transactionToSign ::
   Config ->
   -- | The --network of the command, for a file that names none
@@ -91,8 +93,7 @@ transactionToSign cfg givenM signing = do
       throwError "Can not specify both a NOSIGHASH and an --input file"
     (Just named, _) -> do
       held <- pendingTxNamed cfg named
-      when held.pendingTxOnline $
-        throwError "The transaction was sent already: there is nothing left to sign"
+      refuseBeyondSigning held
       return (heldTxRead held)
     (_, Just file) -> readTxFileIn (commandNetwork cfg givenM) file
   when (isSigned (txSignDataTx tsd)) $
@@ -102,12 +103,27 @@ transactionToSign cfg givenM signing = do
   -- that does not pay the transaction sign none of its inputs
   activeM <- lift activePortfolioId
   (poolM, completed) <- transactionPool cfg activeM named tsd
+  -- The file of a pending transaction, once the search for its pool has
+  -- refused one of a hidden network
+  when (isJust signing.input) $
+    mapM_ refuseBeyondSigning =<< lookupPendingTx (nosigHash (txSignDataTx tsd))
   -- A transaction of no pool spends no coin of the wallet
   forM_ poolM $ \pool -> refuseLockedCoins pool.poolNetwork (txSignDataTx tsd)
   -- A PSBT is checked on the network it is signed on: that of its pool,
   -- or else the one named, or the default
   forM_ sourceM $ liftEither . signerChecks (maybe (commandNetwork cfg named) (.poolNetwork) poolM)
   return (poolM, TxFileRead txFile {txFileData = completed} sourceM)
+
+-- | Refuse to sign a pending transaction that a signature no longer
+-- serves: one that was sent, and one in conflict, which broadcast refuses
+-- once it is signed ('conflictRefusal'). The mnemonic would be typed for
+-- nothing.
+refuseBeyondSigning :: PendingTx -> ExceptT String (DB IO) ()
+refuseBeyondSigning held = do
+  when held.pendingTxOnline $
+    throwError "The transaction was sent already: there is nothing left to sign"
+  when held.pendingTxConflicted $
+    throwError (conflictRefusal (pendingShortId held))
 
 -- | The file a command writes its signed transaction to: the --output
 -- file, which must be free, or the --input file, which is replaced only
@@ -274,7 +290,8 @@ cmdSignTx cfg choice signing =
 -- sees what the mnemonic is typed for: the prompt is the confirmation,
 -- and an interrupt stops it. The command says how it shows it. Every
 -- refusal comes before that, and so before the user types a secret
--- ('transactionToSign', @refuseForMnemonic@).
+-- ('transactionToSign', @refuseForMnemonic@,
+-- 'Haskoin.Wallet.Tx.Signing.checkBeforeSigning').
 signWalletTx ::
   Config ->
   Signing ->
@@ -287,8 +304,9 @@ signWalletTx cfg signing showFirst = do
   -- lacks, or a sweep
   pool <- liftMaybe (notInWallet <> ". The private keys of its coins sign a sweep: hw signsweep " <> signingNamed signing) poolM
   refuseForMnemonic signing pool (txFileData txFile)
-  signedFile <- signedFileOf signing
   let net = pool.poolNetwork
+  liftEither $ Signing.checkBeforeSigning net (txFileData txFile)
+  signedFile <- signedFileOf signing
   portfolio <- getPortfolio pool.poolPortfolio
   showFirst pool txFile
   keysOfPool <- lift $ poolKeys pool

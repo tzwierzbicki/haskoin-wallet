@@ -16,6 +16,7 @@ import qualified Data.ByteString.Base64 as Base64
 import Data.Char (isHexDigit)
 import Data.IORef (modifyIORef, readIORef)
 import qualified Data.Map.Strict as Map
+import Data.Maybe (fromMaybe)
 import qualified Data.Serialize as S
 import qualified Data.Text as Text
 import Data.Word (Word32)
@@ -790,6 +791,36 @@ unsignedPayment =
 signedPayment :: TxSignData
 signedPayment = signedByWallet unsignedPayment
 
+-- | The coin of 'payment' and a coin of another signer, 'oldCoin', spent
+-- together to another wallet: 77000, so 50000 + 30000 - 77000 = 3000 of
+-- fee. No input is signed. The second input is the other signer's.
+sharedPayment :: TxSignData
+sharedPayment =
+  TxSignData (spendingTx [(txHash payment, 0), (txHash oldCoin, 0)] [(otherAddr 0, 77000)]) [payment, oldCoin] [legacyPath (Deriv :/ idx 0 :/ idx 0)] [] Nothing Nothing [] noLabel
+
+-- | 'sharedPayment' once the other signer signed its input, with the key
+-- of 'wikiAddr' and the sighash given
+sharedPaymentSignedWith :: SigHash -> TxSignData
+sharedPaymentSignedWith sighash = sharedPayment {txSignDataTx = forceRight (signInput btc sharedPayment.txSignDataTx 1 theirs key)}
+  where
+    theirs = SigInput (fromMaybe (error "wikiAddr") (addressToOutput wikiAddr)) 30000 Nothing (OutPoint (txHash oldCoin) 0) sighash Nothing
+    key = fromMaybe (error "wikiKeyWif") (fromWif btc wikiKeyWif)
+
+-- | 200000 satoshis at the first address of the BIP86 account of the test
+-- wallet, a Taproot coin: hw holds no such account, so the coin is
+-- another signer's
+taprootCoin :: Tx
+taprootCoin = fundingTx 3 [(taprootExternalAddr 0, 200000)]
+
+-- | The coin of 'payment' and 'taprootCoin' spent together to another
+-- wallet: 247000, so 50000 + 200000 - 247000 = 3000 of fee. The other
+-- signer has signed the second input, with the sighash given.
+paymentWithTaprootSignedWith :: SigHash -> TxSignData
+paymentWithTaprootSignedWith sighash =
+  TxSignData (signedByTaprootKey (payment.outputs <> taprootCoin.outputs) 1 sighash tx) [payment, taprootCoin] [legacyPath (Deriv :/ idx 0 :/ idx 0)] [] Nothing Nothing [] noLabel
+  where
+    tx = spendingTx [(txHash payment, 0), (txHash taprootCoin, 0)] [(otherAddr 0, 247000)]
+
 -- | 'unsignedPayment' as a file that was changed on its way holds it: in
 -- version 2, with the lock time and the sequence of its input given
 paymentWaiting :: Word32 -> Word32 -> TxSignData
@@ -1226,6 +1257,134 @@ inputFileSpec = do
         run <- hw home ["signtx", "--input", home </> "stray.psbt", "--output", home </> "signed.psbt"] seedOnce
         run `shouldSatisfy` printed "Input 0: a signature of the input does not use the sighash type 1"
         run `shouldNotSatisfy` askedMnemonic
+
+    -- The coin of 50000 is paid whole to the other wallet
+    it "refuses a file whose outputs take the whole of its coins" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        writeTxFile (home </> "no-fee.psbt") unsignedPayment {txSignDataTx = spendingTx [(txHash payment, 0)] [(otherAddr 0, 50000)]}
+        run <- hw home ["signtx", "--input", home </> "no-fee.psbt", "--output", home </> "signed.psbt"] seedOnce
+        run `shouldSatisfy` printed "The transaction pays no fee"
+        run `shouldNotSatisfy` askedMnemonic
+
+    -- The input of the wallet has a final script of no bytes, or a final
+    -- witness of no item. hw reads it as unsigned, and the file would keep
+    -- that field in place of the signature of hw.
+    it "refuses a file whose input is marked final and carries no signature" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        psbt <- psbtOnBitcoin unsignedPayment
+        forM_ [insertFinalScriptSig BS.empty, insertFinalScriptWitness []] $ \markedFinal -> do
+          BS.writeFile (home </> "final.psbt") (encodePsbt (Psbt psbt.version psbt.unsignedTx psbt.globals (markedFinal <$> psbt.inputs) psbt.outputs))
+          run <- hw home ["signtx", "--input", home </> "final.psbt", "--output", home </> "signed.psbt"] seedOnce
+          run `shouldSatisfy` printed "Input 0 is final in the file and carries no signature"
+          run `shouldNotSatisfy` askedMnemonic
+
+    it "refuses a file whose input of another signer carries a script that does not sign its coin" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        let tx = sharedPayment.txSignDataTx
+            theirs = [TxIn input.outpoint (if i == 1 then "a signature of the other signer" else input.script) input.sequence | (i, input) <- zip [0 :: Int ..] tx.inputs]
+        writeTxFile (home </> "shared.psbt") sharedPayment {txSignDataTx = Tx tx.version theirs tx.outputs tx.witness tx.locktime}
+        run <- hw home ["signtx", "--input", home </> "shared.psbt", "--output", home </> "signed.psbt"] seedOnce
+        run `shouldSatisfy` printed "Invalid signature for input 1 (1LoVGDgRs9hTfTNJNuXKSpywcbdvwRXpmK)"
+        run `shouldNotSatisfy` askedMnemonic
+
+    -- With NONE and ANYONECANPAY, the signature of the other signer signs
+    -- its own input and no output: anyone could take it into another
+    -- transaction once this one is out
+    it "refuses a file whose input of another signer is signed with another sighash than ALL" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        writeTxFile (home </> "shared.psbt") (sharedPaymentSignedWith (setAnyoneCanPay sigHashNone))
+        run <- hw home ["signtx", "--input", home </> "shared.psbt", "--output", home </> "signed.psbt"] seedOnce
+        run `shouldSatisfy` printed "The signature of input 1 (1LoVGDgRs9hTfTNJNuXKSpywcbdvwRXpmK) has the sighash NONE|ANYONECANPAY, not ALL"
+        run `shouldNotSatisfy` askedMnemonic
+
+    it "refuses a file whose Taproot input of another signer is signed with another sighash than ALL" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        writeTxFile (home </> "shared.psbt") (paymentWithTaprootSignedWith (setAnyoneCanPay sigHashNone))
+        run <- hw home ["signtx", "--input", home </> "shared.psbt", "--output", home </> "signed.psbt"] seedOnce
+        run `shouldSatisfy` printed "The signature of input 1 (bc1p8zl0j9e73592k9n6ftz4keyq24dq8djqd3rkcrepu2fw6zeryyjs8zz3ev) has the sighash NONE|ANYONECANPAY, not ALL"
+        run `shouldNotSatisfy` askedMnemonic
+
+    -- The default sighash of Taproot signs the whole transaction
+    it "signs a file whose Taproot input of another signer is signed with the default sighash" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        writeTxFile (home </> "shared.psbt") (paymentWithTaprootSignedWith sigHashDefault)
+        run <- hw home ["signtx", "--input", home </> "shared.psbt", "--output", home </> "signed.psbt"] seedOnce
+        runExit run `shouldBe` ExitSuccess
+        (isSigned . txSignDataTx . txFileData <$> readTxFile (home </> "signed.psbt")) `shouldReturn` True
+
+    -- Another transaction spends the coin of the payment, and the sync
+    -- sees it. broadcast would refuse the payment once it is signed.
+    it "refuses a pending transaction in conflict, with the command that deletes it" $
+      withChain paidChain $ \home chain -> do
+        synced home
+        nosig <- nosigOf =<< txOf =<< answer home ["preparetx", fixedTo (otherAddr 0) "0.0002", "--fee-rate", "10"] []
+        let other = spendingTx [(txHash payment, 0)] [(otherAddr 1, 40000)]
+            short = Text.pack (take 8 nosig)
+        modifyIORef chain $ \c -> c {chainTxs = c.chainTxs <> [(other, Nothing)]}
+        _ <- hw home ["sync"] []
+        run <- hw home ["signtx", nosig] seedOnce
+        run `shouldSatisfy` printedSentence ("The transaction " <> short <> " is in conflict: a coin it spends was spent by another transaction, or is gone. It can no longer be sent: delete it with deletetx " <> short)
+        run `shouldNotSatisfy` askedMnemonic
+
+    it "refuses the file of a pending transaction in conflict the same way" $
+      withChain paidChain $ \home chain -> do
+        synced home
+        nosig <- nosigOf =<< txOf =<< answer home ["preparetx", fixedTo (otherAddr 0) "0.0002", "--fee-rate", "10"] []
+        _ <- answer home ["exporttx", nosig, home </> "payment.psbt"] []
+        let other = spendingTx [(txHash payment, 0)] [(otherAddr 1, 40000)]
+            short = Text.pack (take 8 nosig)
+        modifyIORef chain $ \c -> c {chainTxs = c.chainTxs <> [(other, Nothing)]}
+        _ <- hw home ["sync"] []
+        run <- hw home ["signtx", "--input", home </> "payment.psbt", "--output", home </> "signed.psbt"] seedOnce
+        run `shouldSatisfy` printedSentence ("The transaction " <> short <> " is in conflict: a coin it spends was spent by another transaction, or is gone. It can no longer be sent: delete it with deletetx " <> short)
+        run `shouldNotSatisfy` askedMnemonic
+
+    -- The file was written before the payment was signed and sent. The
+    -- store was away for the sync that follows the sending, so the
+    -- payment is still pending.
+    it "refuses the unsigned file of a transaction sent already" $
+      withChainAwayAfterSending paidChain $ \home _ -> do
+        synced home
+        nosig <- nosigOf =<< txOf =<< answer home ["preparetx", fixedTo (otherAddr 0) "0.0002", "--fee-rate", "10"] []
+        _ <- answer home ["exporttx", nosig, home </> "payment.psbt"] []
+        _ <- answer home ["signtx", nosig] seedOnce
+        _ <- answer home ["broadcast", nosig, "--yes"] []
+        run <- hw home ["signtx", "--input", home </> "payment.psbt", "--output", home </> "signed.psbt"] seedOnce
+        run `shouldSatisfy` printed "The transaction was sent already: there is nothing left to sign"
+        run `shouldNotSatisfy` askedMnemonic
+
+    -- 60000 from the coin of 50000
+    it "says that a file pays more than its coins hold, as show does" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        writeTxFile (home </> "over.psbt") unsignedPayment {txSignDataTx = spendingTx [(txHash payment, 0)] [(otherAddr 0, 60000)]}
+        run <- hw home ["signtx", "--input", home </> "over.psbt", "--output", home </> "signed.psbt"] seedOnce
+        shown <- hw home ["show", home </> "over.psbt"] []
+        run `shouldSatisfy` printed "Fee is negative"
+        shown `shouldSatisfy` printed "Fee is negative"
+        run `shouldNotSatisfy` askedMnemonic
+
+    it "importtx says so too" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        writeTxFile (home </> "over.psbt") unsignedPayment {txSignDataTx = spendingTx [(txHash payment, 0)] [(otherAddr 0, 60000)]}
+        (errorOf <$> hwJson home ["importtx", home </> "over.psbt"] []) `shouldReturn` Right "Fee is negative"
+
+  -- The keys would be typed for nothing. The coin of the key, 30000, is
+  -- paid whole to another wallet.
+  describe "signsweep, before it asks for the private keys," $
+    it "refuses a file whose outputs take the whole of its coins" $
+      withHome $ \home -> do
+        writeTxFile (home </> "sweep.psbt") (TxSignData (spendingTx [(txHash oldCoin, 0)] [(otherAddr 0, 30000)]) [oldCoin] [] [] Nothing Nothing [] noLabel)
+        run <- hw home ["signsweep", "--input", home </> "sweep.psbt", "--output", home </> "signed.psbt", "--key-file", "-"] [wikiKeyWif]
+        run `shouldSatisfy` printed "The transaction pays no fee"
+        runErr run `shouldNotSatisfy` Text.isInfixOf "Private keys"
 
 {- Sending -}
 

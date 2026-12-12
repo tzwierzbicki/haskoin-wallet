@@ -53,7 +53,7 @@ import Haskoin.Wallet.Tx.FeeRates (chosenRate)
 import Haskoin.Wallet.Tx.LockTime (isStale, lockTimeFor)
 import Haskoin.Wallet.Tx.Recipient (Share, checkAddressReads, checkPaidOnce, checkSharing, readRecipients, recipientAddress)
 import Haskoin.Wallet.Tx.SignData
-import Haskoin.Wallet.Tx.Signing (labelledTxFile, parseOutsideTxSignData)
+import Haskoin.Wallet.Tx.Signing (checkBeforeSigning, labelledTxFile, parseOutsideTxSignData)
 import Haskoin.Wallet.Tx.Sweep (SweepCoins (coins, withTokens), UnsweptCoin, UnsweptReason (..), addressesWithoutCoin, buildSweepSignData, fetchSweepCoins, signTxWithKeys, sizedSweepCoins, sweepDustReport, sweepableAddress, sweepingOnly, sweptAddresses, unsweptCoins)
 -- The addresses of a private key, where message signing has those of a
 -- public key under the same name
@@ -362,6 +362,8 @@ cmdSignSweep cfg choice signing keysM givenM =
     net <- case poolM of
       Just pool -> return pool.poolNetwork
       Nothing -> commandNetwork cfg <$> fileNetwork givenM netM
+    -- What the signer refuses without a key, before the keys are read
+    liftEither $ checkBeforeSigning net tsd
     -- A key file that does not read stops the command here, before the
     -- sweep is shown: its error would come below a screen of transaction
     fromFile <- case keysM of

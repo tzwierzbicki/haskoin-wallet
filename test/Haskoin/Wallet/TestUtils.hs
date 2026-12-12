@@ -1369,6 +1369,21 @@ taprootExternalAddr, taprootInternalAddr :: Int -> Address
 taprootExternalAddr i = testAddress (taprootExternalAddrsText !! i)
 taprootInternalAddr i = testAddress (taprootInternalAddrsText !! i)
 
+-- | The key of 'taprootExternalAddr' 0, m\/86'\/0'\/0'\/0\/0 of the test
+-- wallet: the internal key of that Taproot output. hw holds no account of
+-- this kind, so its owner is another signer.
+taprootInternalKey :: SecKey
+taprootInternalKey = (prvAt ("m/86'/0'/0'/0/0" :: DerivPath) testMasterKey).key
+
+-- | The transaction with its input signed as the owner of
+-- 'taprootExternalAddr' 0 signs the coin there: by the key path, with
+-- the sighash given, the signature alone in the witness of the input.
+-- The outputs spent are those of every input, in order.
+signedByTaprootKey :: [TxOut] -> Int -> SigHash -> Tx -> Tx
+signedByTaprootKey spent i sighash tx = forceRight $ do
+  outputKey <- maybe (Left "signedByTaprootKey: no output key") Right (taprootOutputSecKey taprootInternalKey Nothing)
+  signTaprootInput tx spent i sighash outputKey
+
 testAccountKey :: XPrvKey
 testAccountKey = fromMaybe (error "testAccountKey") $ xPrvImport btc testAccountXPrv
 

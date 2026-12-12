@@ -367,7 +367,10 @@ beside the keys of its line, and a line that starts with `#` is a comment.
 only when it has something to sign. It refuses a payment of the wallet, whose
 coins the mnemonic signs, and names the command that signs it: `hw signtx`
 with the same hash or the same file. A key file that cannot be read stops
-`signsweep` before it shows the sweep.
+`signsweep` before it shows the sweep. So does all that
+[`signtx` refuses before the mnemonic](payments.md#hw-signtx): a sweep that
+pays no fee, an input that another signer signed wrongly, and a pending sweep
+that was sent already or is in conflict.
 
 Without `--output`, `signsweep` offers to replace the `--input` file, as
 `signtx` does. `--yes` answers this question in advance, so a script gives

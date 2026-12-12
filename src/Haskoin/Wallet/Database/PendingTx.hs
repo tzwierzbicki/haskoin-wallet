@@ -74,7 +74,7 @@ import Haskoin.Wallet.ShortId (ShortId, shortCoinText, shortHashText, startsWith
 import Haskoin.Wallet.Store
 import Haskoin.Wallet.Tags (ShownTag (..), Tag, readTag, tagText, tagsText)
 import Haskoin.Wallet.Tx.SignData
-import Haskoin.Wallet.Tx.Signing (SpentCoin (..), checkOutputReach, parseOutsideTxSignData, parseTxSignData, spentCoins, verifySignedTx)
+import Haskoin.Wallet.Tx.Signing (SpentCoin (..), checkOutputReach, checkSpending, parseOutsideTxSignData, parseTxSignData, spentCoins, verifySignedTx)
 import Haskoin.Wallet.Util
 import Numeric.Natural (Natural)
 
@@ -1587,6 +1587,11 @@ conflictRefusal short =
 -- ('onHiddenNetworks'). Read as outside the wallet, it would be signed or
 -- sent as a transaction of somebody else.
 --
+-- A transaction that no pool can read, whatever its keys, is refused
+-- first with its reason ('checkSpending'): it spends a coin twice, or
+-- pays more than its coins hold. Tried pool after pool, it would read as
+-- a transaction that involves none.
+--
 -- A transaction that involves no pool, a sweep between addresses outside
 -- the wallet, is of none, and the user may not name a portfolio for it.
 -- One that involves no pool on the network named, and one on another
@@ -1616,6 +1621,7 @@ transactionPool cfg activeM netM tsd = do
         throwError "The transaction is pending on another network"
       reachedPool pool =<< withWalletPaths pool tsd
     Nothing -> do
+      liftEither $ checkSpending tsd
       pools <- candidatePools
       parsed <- forM pools $ \pool -> (pool,) <$> involvement pool tsd
       let involved = [(pool, completed, summary) | (pool, Just (completed, summary)) <- parsed]

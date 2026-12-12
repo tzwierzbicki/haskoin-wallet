@@ -4,6 +4,7 @@
 module Haskoin.Wallet.Tx.SigningSpec where
 
 import Control.Monad (void, when)
+import Crypto.Hash (Digest, SHA256, digestFromByteString)
 import Data.Aeson ((.:), (.=))
 import qualified Data.Aeson as Json
 import Data.Aeson.Types (parseMaybe)
@@ -11,7 +12,7 @@ import qualified Data.ByteString as BS
 import Data.Default (def)
 import Data.List (nub)
 import qualified Data.Map.Strict as Map
-import Data.Maybe (isJust, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Word (Word64)
 import Haskoin
@@ -41,6 +42,7 @@ spec = do
   signingSpec
   signInputsSpec
   verificationSpec
+  beforeSigningSpec
   propertiesSpec
   fileSpec
   -- The signing data reads back as it was written
@@ -189,6 +191,59 @@ signedWithAnyoneCanPay = do
       key = (prvAt (Deriv :/ idx 0 :/ idx 0 :: SoftPath) testAccountKey).key
   tx <- signTx btc unsigned.txSignDataTx [coin] [key]
   return unsigned {txSignDataTx = tx}
+
+-- | A Taproot coin of another signer: 200000 satoshis at the first
+-- address of the BIP86 account of the test wallet, an account that hw
+-- does not hold
+taprootFunding :: Tx
+taprootFunding = fundingTx 3 [(taprootExternalAddr 0, 200000)]
+
+-- | That coin spent alone to another wallet (190000, 10000 of fee),
+-- signed by its owner by the key path with the sighash given
+taprootSpentWith :: SigHash -> TxSignData
+taprootSpentWith sighash =
+  TxSignData (signedByTaprootKey taprootFunding.outputs 0 sighash tx) [taprootFunding] [] [] Nothing Nothing [] noLabel
+  where
+    tx = spendingTx [(txHash taprootFunding, 0)] [(otherAddr 0, 190000)]
+
+-- | The internal key of the Taproot coins of the tests, and the script
+-- that spends with it alone: the key, then OP_CHECKSIG
+taprootInternalPub :: PubKey
+taprootInternalPub = derivePubKey taprootInternalKey
+
+keyLeaf :: Script
+keyLeaf = Script [opPushData (exportXOnlyPubKey taprootInternalPub), OP_CHECKSIG]
+
+-- | The hash that stands for the other script of the tree of
+-- 'scriptTreeAddr', which the tests never spend: 31 bytes 0x11, then
+-- 0x82, the byte of the sighash NONE|ANYONECANPAY
+hiddenLeaf :: Digest SHA256
+hiddenLeaf = fromMaybe (error "hiddenLeaf") (digestFromByteString (BS.replicate 31 0x11 <> BS.singleton 0x82))
+
+-- | A Taproot coin of the same key with a tree of two scripts, 'keyLeaf'
+-- beside 'hiddenLeaf', and 200000 satoshis at its address. The address
+-- was computed apart from hw and haskoin-core, in Python from BIP 341
+-- and BIP 350, by a script that first gave 'taprootExternalAddr' 0 for
+-- the same key without a tree.
+scriptTreeAddr :: Address
+scriptTreeAddr = testAddress "bc1p096nhqwljyyqja87hzkz6smk6fk37wafynh5stsve5yfuhhufcyqa5wfhg"
+
+scriptTreeFunding :: Tx
+scriptTreeFunding = fundingTx 4 [(scriptTreeAddr, 200000)]
+
+-- | That coin spent alone to another wallet (190000, 10000 of fee) by
+-- 'keyLeaf', signed with the sighash given. The witness is the
+-- signature, the script, and the control block: a byte, the internal
+-- key and 'hiddenLeaf', 65 bytes that end with 0x82.
+scriptPathSpentWith :: SigHash -> Either String TxSignData
+scriptPathSpentWith sighash = do
+  outputKey <- taprootOutputKey (TaprootOutput taprootInternalPub (Just (MASTBranch (MASTLeaf tapscriptLeafVersion keyLeaf) (MASTCommitment hiddenLeaf))))
+  digest <- taprootSigHash tx scriptTreeFunding.outputs 0 sighash Nothing (Just (leafHash tapscriptLeafVersion keyLeaf, 0xffffffff))
+  signature <- encodeTaprootSig <$> taprootSignature (signSchnorr taprootInternalKey (hashToMsg digest)) sighash
+  stack <- encodeTaprootWitness (ScriptPathSpend (ScriptPathData Nothing [signature] keyLeaf (keyParity outputKey == 1) tapscriptLeafVersion taprootInternalPub [hiddenLeaf] Nothing))
+  return (TxSignData (Tx tx.version tx.inputs tx.outputs [stack] tx.locktime) [scriptTreeFunding] [] [] Nothing Nothing [] noLabel)
+  where
+    tx = spendingTx [(txHash scriptTreeFunding, 0)] [(otherAddr 0, 190000)]
 
 analysisSpec :: Spec
 analysisSpec =
@@ -669,6 +724,32 @@ verificationSpec =
     it "refuses a signature with a sighash other than ALL, naming both" $ do
       signed <- expectRight $ signedWithAnyoneCanPay
       verifySignedTx btc signed `shouldBe` Left "The signature of input 0 (1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj) has the sighash ALL|ANYONECANPAY, not ALL"
+    -- A Taproot signature of 65 bytes ends with its sighash: 0x82 here
+    it "refuses a Taproot signature with a sighash other than ALL, naming both" $ do
+      let signed = taprootSpentWith (setAnyoneCanPay sigHashNone)
+      (BS.length <$> concat signed.txSignDataTx.witness) `shouldBe` [65]
+      verifySignedTx btc signed
+        `shouldBe` Left "The signature of input 0 (bc1p8zl0j9e73592k9n6ftz4keyq24dq8djqd3rkcrepu2fw6zeryyjs8zz3ev) has the sighash NONE|ANYONECANPAY, not ALL"
+    -- The default sighash of Taproot signs what ALL signs, and has no byte
+    it "accepts a Taproot signature of 64 bytes, which signs the whole transaction" $ do
+      let signed = taprootSpentWith sigHashDefault
+      (BS.length <$> concat signed.txSignDataTx.witness) `shouldBe` [64]
+      verifySignedTx btc signed `shouldBe` Right ()
+    it "accepts a Taproot signature of 65 bytes that ends with the sighash ALL" $ do
+      let signed = taprootSpentWith sigHashAll
+      (BS.length <$> concat signed.txSignDataTx.witness) `shouldBe` [65]
+      verifySignedTx btc signed `shouldBe` Right ()
+    it "refuses a Taproot signature for a script of the coin with a sighash other than ALL" $ do
+      signed <- expectRight $ scriptPathSpentWith (setAnyoneCanPay sigHashNone)
+      verifySignedTx btc signed
+        `shouldBe` Left "The signature of input 0 (bc1p096nhqwljyyqja87hzkz6smk6fk37wafynh5stsve5yfuhhufcyqa5wfhg) has the sighash NONE|ANYONECANPAY, not ALL"
+    -- The signature has 64 bytes. The control block has the length of a
+    -- signature with a sighash, and ends with the byte of NONE|ANYONECANPAY.
+    it "does not take the control block of a Taproot script for a signature" $ do
+      signed <- expectRight $ scriptPathSpentWith sigHashDefault
+      [(BS.length item, BS.last item == 0x82) | item <- drop 2 (concat signed.txSignDataTx.witness)] `shouldBe` [(65, True)]
+      (BS.length <$> take 2 (concat signed.txSignDataTx.witness)) `shouldBe` [64, 34]
+      verifySignedTx btc signed `shouldBe` Right ()
     -- The signature of a P2PKH coin does not commit to its amount, so a
     -- transaction that pays 2 BTC from the coin of 1 BTC can be signed.
     -- No node accepts it: the transaction is verified as a whole as well.
@@ -690,6 +771,52 @@ verificationSpec =
           unsigned :: TxIn -> TxIn
           unsigned input = TxIn input.outpoint BS.empty input.sequence
        in signed {txSignDataTx = Tx tx.version (unsigned <$> tx.inputs) tx.outputs tx.witness tx.locktime}
+
+{- Before signing -}
+
+-- | The wallet's coin of 1 BTC and the Taproot coin of another signer,
+-- spent together to another wallet: 100190000, so 100000000 + 200000 -
+-- 100190000 = 10000 of fee. The other signer has signed its input, the
+-- second, with the sighash given. The wallet has not signed its own.
+sharedWithTaproot :: SigHash -> TxSignData
+sharedWithTaproot sighash =
+  TxSignData (signedByTaprootKey (simpleFunding.outputs <> taprootFunding.outputs) 1 sighash tx) [simpleFunding, taprootFunding] [legacyPath (Deriv :/ idx 0 :/ idx 0)] [] Nothing Nothing [] noLabel
+  where
+    tx = spendingTx [(txHash simpleFunding, 0), (txHash taprootFunding, 0)] [(otherAddr 0, 100190000)]
+
+-- These need no key: signtx and signsweep refuse such a transaction
+-- before the user types a secret
+beforeSigningSpec :: Spec
+beforeSigningSpec =
+  describe "The checks of a transaction before a secret is asked for" $ do
+    it "accept an unsigned payment of the wallet" $
+      checkBeforeSigning btc simpleTransaction `shouldBe` Right ()
+
+    -- The coin of 1 BTC is paid whole to another wallet
+    it "refuse a transaction that pays no fee" $ do
+      let whole = spendingTx [(txHash simpleFunding, 0)] [(otherAddr 0, 100000000)]
+      checkBeforeSigning btc simpleTransaction {txSignDataTx = whole, txSignDataOutputPaths = []}
+        `shouldBe` Left "The transaction pays no fee"
+
+    it "accept the input that another signer signed for the whole transaction, beside the unsigned input of the wallet" $ do
+      checkBeforeSigning btc (sharedWithTaproot sigHashDefault) `shouldBe` Right ()
+      checkBeforeSigning btc (sharedWithTaproot sigHashAll) `shouldBe` Right ()
+
+    it "refuse the input that another signer signed with another sighash than ALL, naming the input" $
+      checkBeforeSigning btc (sharedWithTaproot (setAnyoneCanPay sigHashNone))
+        `shouldBe` Left "The signature of input 1 (bc1p8zl0j9e73592k9n6ftz4keyq24dq8djqd3rkcrepu2fw6zeryyjs8zz3ev) has the sighash NONE|ANYONECANPAY, not ALL"
+
+    -- The other signer signed for another amount to the other wallet
+    it "refuse the input of another signer whose signature is of another transaction, naming the input" $ do
+      let signed = sharedWithTaproot sigHashDefault
+          tx = signed.txSignDataTx
+          repaid = [TxOut 100180000 paid.script | paid <- tx.outputs]
+      checkBeforeSigning btc signed {txSignDataTx = Tx tx.version tx.inputs repaid tx.witness tx.locktime}
+        `shouldBe` Left "Invalid signature for input 1 (bc1p8zl0j9e73592k9n6ftz4keyq24dq8djqd3rkcrepu2fw6zeryyjs8zz3ev)"
+
+    it "leave the wallet to sign such a transaction, which then verifies as a whole" $ do
+      (signed, _) <- expectRight $ signWalletTx btc (sharedWithTaproot sigHashDefault) [(Bip44, testAccountKey)]
+      verifySignedTx btc signed `shouldBe` Right ()
 
 {- Properties -}
 

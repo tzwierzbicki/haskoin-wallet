@@ -417,11 +417,25 @@ signedPsbt accounts source file = do
 -- that hw does not sign with is refused earlier, when the file is read,
 -- in the words of hw ('psbtTxFile').
 --
+-- An input that the file marks as final and that carries no signature,
+-- its final script and its final witness empty, is refused here too. hw
+-- reads it as unsigned and would sign it, and the file would keep its
+-- empty final fields in place of that signature ('signedPsbt').
+--
 -- signtx and signsweep run this before the user types a secret. A file
 -- that is only shown or sent needs no signer, and is not checked.
 signerChecks :: Network -> Psbt -> Either String ()
-signerChecks net psbt = void (signPsbt net holdsNoKey psbt)
+signerChecks net psbt = do
+  forM_ (zip [0 :: Int ..] psbt.inputs) $ \(i, m) ->
+    when (finalUnsigned m) $
+      Left ("Input " <> show i <> " is final in the file and carries no signature")
+  void (signPsbt net holdsNoKey psbt)
   where
+    finalUnsigned m = case (finalScriptSig m, finalScriptWitness m) of
+      (Nothing, Right Nothing) -> False
+      (script, Right stack) -> maybe True BS.null script && maybe True null stack
+      -- A witness that does not decode is refused when the file is read
+      (_, Left _) -> False
     holdsNoKey =
       Signer
         { keyOfRecord = \_ _ -> Nothing,

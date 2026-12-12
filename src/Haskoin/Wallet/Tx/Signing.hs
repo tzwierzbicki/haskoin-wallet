@@ -36,6 +36,11 @@
 -- 6. reports the signed transaction with the t'TxInfo' of the signed bytes,
 --    its size in virtual bytes.
 --
+-- What this signer refuses without a key, a transaction that pays no fee
+-- and a signature of another signer that does not verify or has another
+-- sighash, 'checkBeforeSigning' refuses too: signtx and signsweep run it
+-- before they ask for a secret.
+--
 -- A transaction file carries the labels of the portfolio's addresses in
 -- the transaction, by their paths, and those of the transactions its
 -- coins come from.
@@ -49,6 +54,9 @@ module Haskoin.Wallet.Tx.Signing
     parseTxFile,
     labelsFromFile,
     labelledTxFile,
+    checkSpending,
+    checkBeforeSigning,
+    refuseNoFee,
     signWalletTx,
     signInputs,
     outsideInputs,
@@ -63,8 +71,9 @@ module Haskoin.Wallet.Tx.Signing
   )
 where
 
-import Control.Monad (foldM, forM_, guard, unless, when)
+import Control.Monad (foldM, forM_, guard, unless, void, when, zipWithM)
 import Data.Bits ((.&.))
+import qualified Data.ByteString as BS
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (zip4)
 import Data.Map.Strict (Map)
@@ -181,7 +190,7 @@ signWalletTx net tsd accountKeys = do
   summary <- summarize net accountPubs tsd coins
   checkOutputReach tsd
   -- The builder refuses a fee rate of zero; the signer checks the fee itself
-  when (summary.summaryFee == 0) $ Left "The transaction pays no fee"
+  refuseNoFee summary.summaryFee
   signedTx <- signInputs net accountKeys summary.summaryMyInputs tsd.txSignDataTx coins
   verifyInputs net signedTx coins
   let signedData = tsd {txSignDataTx = signedTx}
@@ -200,6 +209,20 @@ data SpentCoin = SpentCoin
     address :: !Address
   }
 
+-- | The output that every input spends, in the order of the inputs, as
+-- the transactions the signing data carries have it. No network is needed
+-- to find it.
+spentOutputs :: TxSignData -> Either String [TxOut]
+spentOutputs tsd = mapM spentOutput tsd.txSignDataTx.inputs
+  where
+    outputs =
+      Map.fromList [(txHash tx, tx.outputs) | tx <- tsd.txSignDataInputs]
+    spentOutput :: TxIn -> Either String TxOut
+    spentOutput input =
+      maybe (Left "Referenced input transactions are missing") Right $
+        nth input.outpoint.index =<< Map.lookup input.outpoint.hash outputs
+    nth i xs = listToMaybe $ drop (fromIntegral i) xs
+
 -- | The coin spent by every input, in the order of the inputs. hw names a
 -- coin by its address, the one haskoin-core gives its script on the
 -- network. A coin without one is refused as non-standard: one paid to a
@@ -211,22 +234,48 @@ data SpentCoin = SpentCoin
 -- transaction reads its coins here, so this is the last barrier between
 -- hw and such a coin, whatever chose the coins of the transaction.
 spentCoins :: Network -> TxSignData -> Either String [SpentCoin]
-spentCoins net tsd = mapM spentCoin tsd.txSignDataTx.inputs
+spentCoins net tsd = zipWithM spentCoin tsd.txSignDataTx.inputs =<< spentOutputs tsd
   where
-    outputs =
-      Map.fromList [(txHash tx, tx.outputs) | tx <- tsd.txSignDataInputs]
-    spentCoin :: TxIn -> Either String SpentCoin
-    spentCoin input = do
-      let op = input.outpoint
-      txOut <-
-        maybe (Left "Referenced input transactions are missing") Right $
-          nth op.index =<< Map.lookup op.hash outputs
+    spentCoin :: TxIn -> TxOut -> Either String SpentCoin
+    spentCoin input txOut = do
       when (holdsTokens net txOut.script) $ Left tokensRefusal
       script <- either (const nonStandard) Right $ decodeSerial txOut.script
       address <- maybe nonStandard Right $ outputAddress net script
-      return SpentCoin {outpoint = op, value = txOut.value, script, address}
+      return SpentCoin {outpoint = input.outpoint, value = txOut.value, script, address}
     nonStandard = Left "There are non-standard inputs in the transaction"
-    nth i xs = listToMaybe $ drop (fromIntegral i) xs
+
+-- | Whether the coin is a Taproot output: a witness program of version 1
+-- and 32 bytes, on a network that has SegWit
+isTaprootCoin :: Network -> SpentCoin -> Bool
+isTaprootCoin net coin = case coin.script of
+  PayWitness 1 program -> net.segWit && BS.length program == 32
+  _ -> False
+
+-- | What a transaction pays the miners, given the value of the coin of
+-- each input: what its coins hold above what its outputs pay. A
+-- transaction without inputs or outputs is refused, and so is one that
+-- spends a coin twice or pays more than its coins hold.
+spendingFee :: Tx -> [Word64] -> Either String Natural
+spendingFee tx values = do
+  when (null tx.inputs) $ Left "The transaction has no inputs"
+  when (null tx.outputs) $ Left "The transaction has no outputs"
+  when (length (nubOrd outpoints) /= length outpoints) $
+    Left "The transaction spends the same coin twice"
+  maybe (Left "Fee is negative") Right $
+    sum (fromIntegral <$> values) `safeSubtract` sum (fromIntegral . (.value) <$> tx.outputs)
+  where
+    outpoints = (.outpoint) <$> tx.inputs
+
+-- | Refuse signing data that no portfolio and no network can read
+-- (@spendingFee@), with the reason. A reader that looks for the portfolio
+-- of a file tries each one and keeps no reason, so it runs this first:
+-- such a file would otherwise read as a transaction of nobody.
+checkSpending :: TxSignData -> Either String ()
+checkSpending tsd = void . spendingFee tsd.txSignDataTx . map (.value) =<< spentOutputs tsd
+
+-- | Refuse a transaction that pays no fee: no node relays it
+refuseNoFee :: Natural -> Either String ()
+refuseNoFee fee = when (fee == 0) $ Left "The transaction pays no fee"
 
 -- | The signing parameters of a coin: its output script and value, signed
 -- with SIGHASH_ALL (with the FORKID flag on Bitcoin Cash networks). The
@@ -264,16 +313,10 @@ sigHashName sh = base <> concat ["|ANYONECANPAY" | anyoneCanPay sh] <> concat ["
 -- before. Without an account, no input or output is the portfolio's.
 summarize :: Network -> [(AccountKind, XPubKey)] -> TxSignData -> [SpentCoin] -> Either String TxSummary
 summarize net accounts tsd coins = do
-  when (null coins) $ Left "The transaction has no inputs"
-  when (null tx.outputs) $ Left "The transaction has no outputs"
-  when (length (nubOrd outpoints) /= length coins) $
-    Left "The transaction spends the same coin twice"
+  fee <- spendingFee tx ((.value) <$> coins)
   forM_ (tsd.txSignDataInputPaths <> tsd.txSignDataOutputPaths) $ \path ->
     unless (isChainPath (pathInAccount path)) $ Left (offChainPath path)
   outputs <- mapM outputAddress' tx.outputs
-  fee <-
-    maybe (Left "Fee is negative") Right $
-      sum (fromIntegral . (.value) <$> coins) `safeSubtract` sum (snd <$> outputs)
   inputPaths <-
     pathAddresses
       "Input derivations don't match the transaction inputs"
@@ -347,7 +390,6 @@ summarize net accounts tsd coins = do
       }
   where
     tx = tsd.txSignDataTx
-    outpoints = (.outpoint) <$> coins
     outputAddress' :: TxOut -> Either String (Address, Natural)
     outputAddress' txOut = do
       script <- either (const nonStandard) Right $ decodeSerial txOut.script
@@ -522,11 +564,31 @@ signInputs net accountKeys myInputs tx coins =
           | otherwise -> return partial
     inputKey accountKey path = (\derived -> wrapSecKey True derived.key) <$> derivePath path accountKey
 
+-- | What the signers refuse of a transaction that they need no key to
+-- see, so that signtx and signsweep refuse it before the user types a
+-- secret, which would be typed for nothing:
+--
+-- * a transaction that pays no fee ('refuseNoFee');
+-- * an input that carries a signature already, as another signer left
+--   it, when that signature does not verify against its coin or has
+--   another sighash than the wallet signs with (@inputChecks@). A
+--   signature commits to no script and no witness of another input, so it
+--   verifies the same before the wallet signs its own inputs and after.
+--
+-- The signers check both again as they sign ('signWalletTx',
+-- 'Haskoin.Wallet.Tx.Sweep.signTxWithKeys'):
+-- they are also called on a transaction that hw just built.
+checkBeforeSigning :: Network -> TxSignData -> Either String ()
+checkBeforeSigning net tsd = do
+  coins <- spentCoins net tsd
+  refuseNoFee =<< spendingFee tx ((.value) <$> coins)
+  sequence_ [checked | (checked, True) <- zip (inputChecks net tx coins) (signedInputs tx)]
+  where
+    tx = tsd.txSignDataTx
+
 -- | Check every input of the signed transaction against the output script
 -- of its coin, and that every signature in it has the sighash the wallet
--- signs with. Another signer can give a valid signature with another
--- sighash, which commits to less than the whole transaction: with NONE,
--- anyone could change where the coins go once the transaction is out.
+-- signs with (@inputChecks@).
 --
 -- The transaction is then verified as a whole, with haskoin-core's
 -- verifyStdTx, which also refuses a coin spent twice and outputs that pay
@@ -534,29 +596,59 @@ signInputs net accountKeys myInputs tx coins =
 -- name the input that fails.
 verifyInputs :: Network -> Tx -> [SpentCoin] -> Either String ()
 verifyInputs net tx coins = do
-  forM_ (zip4 [0 ..] coins stacks tx.inputs) $ \(i, coin, stack, input) -> do
-    unless (verifyStdInput net tx spent i) $
-      Left $
-        "Invalid signature for " <> describeInput net i coin
-    forM_ (inputSigHashes net input stack) $ \sh ->
-      unless (sh == walletSigHash net) $
-        Left $
-          "The signature of " <> describeInput net i coin <> " has the sighash " <> sigHashName sh <> ", not " <> sigHashName (walletSigHash net)
-  unless (verifyStdTx net tx spent) $
+  sequence_ (inputChecks net tx coins)
+  unless (verifyStdTx net tx (verifierCoins coins)) $
     Left "The transaction does not verify: it spends a coin twice, or pays more than its coins hold"
+
+-- | The coins as haskoin-core's verifier takes them: it finds the coin of
+-- an input by its outpoint, and none holds tokens ('coinSigInput')
+verifierCoins :: [SpentCoin] -> [(ScriptOutput, Word64, Maybe TokenData, OutPoint)]
+verifierCoins coins = [(coin.script, coin.value, Nothing, coin.outpoint) | coin <- coins]
+
+-- | The check of each input, in the order of the inputs: that it verifies
+-- against the output script of its coin, and that every signature in it
+-- has the sighash the wallet signs with. Another signer can give a valid
+-- signature with another sighash, which commits to less than the whole
+-- transaction: with NONE, anyone could change where the coins go once the
+-- transaction is out, and with ANYONECANPAY anyone could take the
+-- signature into a transaction of their own.
+inputChecks :: Network -> Tx -> [SpentCoin] -> [Either String ()]
+inputChecks net tx coins = checked <$> zip4 [0 ..] coins stacks tx.inputs
   where
     stacks = tx.witness <> repeat []
-    -- The coins as the verifier takes them: it finds the coin of an input
-    -- by its outpoint, and none holds tokens ('coinSigInput')
-    spent = [(coin.script, coin.value, Nothing, coin.outpoint) | coin <- coins]
+    spent = verifierCoins coins
+    checked (i, coin, stack, input) = do
+      unless (verifyStdInput net tx spent i) $
+        Left $
+          "Invalid signature for " <> describeInput net i coin
+      forM_ (inputSigHashes net coin input stack) $ \sh ->
+        unless (sh == walletSigHash net) $
+          Left $
+            "The signature of " <> describeInput net i coin <> " has the sighash " <> sigHashName sh <> ", not " <> sigHashName (walletSigHash net)
 
 -- | The sighash of every signature of an input: those of its script when
 -- it is a standard one, and those of the items of its witness that are
 -- signatures. A script or an item that is no signature has none; the
 -- verification against the coin is what says whether the input is signed.
-inputSigHashes :: Network -> TxIn -> WitnessStack -> [SigHash]
-inputSigHashes net input stack = ofScript <> ofWitness
+--
+-- The witness of a Taproot coin holds Schnorr signatures, which are read
+-- by its parts (BIP 341): the one item of a key path spend, or the items
+-- that the script of a script path spend runs on. The script and the
+-- control block are never read as signatures: a control block of a tree
+-- one level deep is 65 bytes, as long as a signature that ends with its
+-- sighash, and its last byte is a byte of a hash. A signature of 64
+-- bytes has the default sighash, which signs what ALL signs, and is given
+-- as ALL.
+inputSigHashes :: Network -> SpentCoin -> TxIn -> WitnessStack -> [SigHash]
+inputSigHashes net coin input stack
+  | isTaprootCoin net coin = [if sh == sigHashDefault then sigHashAll else sh | sh <- ofTaproot]
+  | otherwise = ofScript <> ofWitness
   where
+    ofTaproot = [sh | item <- taprootSigned, Right (TaprootSignature _ sh) <- [decodeTaprootSig item]]
+    taprootSigned = case viewTaprootWitness stack of
+      Just (KeyPathSpend signature _) -> [signature]
+      Just (ScriptPathSpend spend) -> spend.stack
+      Nothing -> []
     ofScript = maybe [] signaturesOf (eitherToMaybe (unmarshal net input.script))
     ofWitness = [sh | item <- stack, Just (TxSignature _ sh) <- [eitherToMaybe (decodeTxSig net item)]]
     signaturesOf :: ScriptInput -> [SigHash]

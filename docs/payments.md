@@ -1050,6 +1050,25 @@ transaction that spends a coin from outside the wallet beside coins of the
 wallet, while that coin is not signed: the other signer signs first, and
 `signtx` last.
 
+`signtx` checks all it can before it asks for the mnemonic, so that you never
+type it for nothing. It refuses these too, before the mnemonic:
+
+- A transaction that pays no fee: `The transaction pays no fee`.
+- A file in which the input of another signer has a signature that does not
+  sign its coin in this transaction, or that has another sighash than ALL.
+  The refusal names the input, its address and the sighash. A signature with
+  another sighash signs only a part of the transaction. With NONE, anyone
+  could change where the coins go once the transaction is out. With
+  ANYONECANPAY, anyone could take the signature into another transaction.
+  A Taproot signature is checked in the same way. Its default sighash signs
+  the whole transaction, as ALL does, so `signtx` takes it.
+- A pending transaction that was sent already, or that is in
+  [conflict](transactions.md#hw-pendingtxs), named by its hash or by its
+  file. No signature is of use to it. For a transaction in conflict, the
+  refusal names the `deletetx` that deletes it, as `broadcast` does.
+
+`signsweep` refuses the same before it asks for the keys.
+
 `signtx` refuses a transaction that spends a locked coin, before it asks for
 the mnemonic: a coin you locked with [`lockcoin`](coins.md#hw-lockcoin), or a coin
 that a [tag locks](tags.md#hw-tag), unless the payment named the tag with

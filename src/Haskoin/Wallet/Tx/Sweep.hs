@@ -93,7 +93,7 @@ import Haskoin.Wallet.Tx.Dust (DustPlace (..), DustReport, SizedCoin (..), dustR
 import Haskoin.Wallet.Tx.LockTime (inputSequence, txVersion)
 import Haskoin.Wallet.Tx.Recipient (Share (..), shareAmounts)
 import Haskoin.Wallet.Tx.SignData
-import Haskoin.Wallet.Tx.Signing (SpentCoin (..), checkOutputReach, coinSigInput, parseTxSignData, spentCoins, verifySignedTx)
+import Haskoin.Wallet.Tx.Signing (SpentCoin (..), checkOutputReach, coinSigInput, parseTxSignData, refuseNoFee, spentCoins, verifySignedTx)
 import Haskoin.Wallet.Tx.Size (checkFeeRate, checkStandardSize, inputKind, outputDustLimit, recipientOutputKind, scriptOutputKind, txSize)
 import Haskoin.Wallet.Util
 import Numeric.Natural (Natural)
@@ -425,7 +425,7 @@ signTxWithKeys net tsd accounts secKeys = do
   info <- parse tsd
   unless (null accounts) $ checkOutputReach tsd
   -- The sweep builder refuses a fee rate of zero; the signer checks the fee itself
-  when (info.txInfoSummary.summaryFee == 0) $ Left "The transaction pays no fee"
+  refuseNoFee info.txInfoSummary.summaryFee
   -- The coin of every input, in the order of the inputs
   coins <- map (coinSigInput net) <$> spentCoins net tsd
   signedTx <- foldM (signCoin net (indexKeys secKeys)) tsd.txSignDataTx (zip [0 ..] coins)

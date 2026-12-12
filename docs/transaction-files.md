@@ -91,7 +91,11 @@ it read.
   portfolio of the wallet. It signs with the sighash ALL only, and only when
   every input that is not the portfolio's is signed already. It refuses a
   file in which an input has a signature of another sighash than the input
-  asks for, since the format lets no wallet finalize such an input. The
+  asks for, since the format lets no wallet finalize such an input. It
+  refuses a file in which the final input of another signer does not verify,
+  or is signed with another sighash than ALL, a Taproot input too. It
+  refuses a file that marks an input as final and gives it no signature. All
+  [these refusals](payments.md#hw-signtx) come before the mnemonic. The
   signed file keeps every field of the file it read, except the fields of the
   signed inputs that only the signers needed. `hw` adds the path of the
   address that each signed input spends from.

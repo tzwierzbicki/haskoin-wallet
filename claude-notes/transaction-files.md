@@ -41,10 +41,22 @@ Reading, signing and sending a transaction file (`show FILE`, `signtx
   sign. `refuseForMnemonic` and `refuseForPrivateKeys` then refuse the wrong
   signer, and only then `signedFileOf` asks about the `--input` file. A new
   refusal goes before that question and before the secret.
+- A refusal that needs no key: `checkBeforeSigning` in `Tx/Signing.hs` (no
+  fee, a signed input that fails `inputChecks`). `signWalletTx` and
+  `cmdSignSweep` call it after the wrong-signer refusals, not
+  `transactionToSign`: with no pool the network may be a guess.
+- A pending transaction sent or in conflict, by its hash or its file:
+  `refuseBeyondSigning` in `transactionToSign`.
+- A reason no pool can read (coin spent twice, negative fee): `checkSpending`
+  in `transactionPool`. `involvement` keeps no reason of a pool that fails.
+- The sighash of a signature another signer left: `inputSigHashes`. A Taproot
+  witness is read by `viewTaprootWitness`, never item by item: a control
+  block can be 65 bytes, as a signature.
 - A signature that a file already has: haskoin-core's `finalizePsbt` refuses
   no input, and an input it leaves reads as unsigned (`psbtTxFile`). A file to
   refuse for its signatures, before the secret: `signerChecks` in
   `Tx/PsbtFile.hs`, haskoin-core's `signPsbt` with no key, in `transactionToSign`.
+  It also refuses an input with empty final fields, which reads as unsigned.
 - signsweep signs a transaction only with a key for every input. One that
   spends a coin of the wallet and a coin from outside is signed outside `hw`
   first, then by signtx (`outsideUnsigned` in `Tx/Signing.hs`).
@@ -71,6 +83,10 @@ Reading, signing and sending a transaction file (`show FILE`, `signtx
 - `Workflow/SigningSpec.hs`: `unsignedPayment` and `signedPayment`, a payment
   of the test wallet from the coin at `/0/0`, and `coreFile` for the files
   Bitcoin Core wrote.
+- An input another signer signed: `sharedPaymentSignedWith` (P2PKH) and
+  `paymentWithTaprootSignedWith` in `Workflow/SigningSpec.hs`, the second on
+  `signedByTaprootKey` of `TestUtils.hs`. A script path spend:
+  `scriptPathSpentWith` in `Tx/SigningSpec.hs`.
 - A partial signature in a file that `hw` reads: `decodePsbt` wants the
   encoding of BIP 66 and a sighash byte that nodes accept. Bytes such as
   "a signature" serve only a test that hands the `Psbt` to the function.
