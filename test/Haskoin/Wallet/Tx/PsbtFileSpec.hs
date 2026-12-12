@@ -331,6 +331,11 @@ writingSpec =
       let file = paymentFile {txFileData = payment {txSignDataInputPaths = [legacyPath "/0/1"]}}
       txFilePsbt [knownSeed] file `shouldBe` Left "The path bip44/0/1 is of no input of the transaction"
 
+    -- /1/1 is the second change address, which the payment does not pay
+    it "refuses a path of no output of the transaction" $ do
+      let file = paymentFile {txFileData = payment {txSignDataOutputPaths = [legacyPath "/1/1"]}}
+      txFilePsbt [knownSeed] file `shouldBe` Left "The path bip44/1/1 is of no output of the transaction"
+
     -- The account has no address at /2/7: hw names no key of the account
     -- there, whatever the signing data says
     it "refuses a path of no address of the account" $ do
@@ -1008,6 +1013,12 @@ readingSpec =
       psbtTxFile Nothing [[knownSeed]] (withGlobal feeRateField (hexBytes "0a")) `shouldBe` Left "The fee rate of the file is not a 64-bit integer"
       psbtTxFile Nothing [[knownSeed]] (withGlobal replacesField (hexBytes "0300")) `shouldBe` Left "The transactions replaced are not a list of transaction ids"
       psbtTxFile Nothing [[knownSeed]] (withGlobal labelField (hexBytes "ff")) `shouldBe` Left "The label of the transaction is not UTF-8 text"
+
+    -- The rate 10 in 8 bytes, then one byte more
+    it "refuses a fee rate of nine bytes, which starts with a 64-bit integer" $ do
+      psbt <- written knownSeed paymentFile
+      psbtTxFile Nothing [[knownSeed]] (withGlobals (insertProprietary hwIdentifier feeRateField (hexBytes "0a0000000000000000") psbt.globals) psbt)
+        `shouldBe` Left "The fee rate of the file is not a 64-bit integer"
   where
     -- A map without its derivation records
     withoutDerivations = Map.filterWithKey (\key _ -> key.keyType /= 0x06)
