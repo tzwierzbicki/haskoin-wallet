@@ -17,7 +17,7 @@ extra-deps:
   # the JSON that this store writes: this pin and the haskoin-store commit
   # of RegtestPrograms.hs move together.
   - git: https://github.com/jprupp/haskoin-core.git
-    commit: c97111c93842291693329df207bd6aa3079f846f
+    commit: a5176e154524e8936cac33d4d2b3731e33ff42f6
   # secp256k1-haskell 3.1.2, which haskoin-core 4.0.0 needs, is not on
   # Hackage yet either
   - git: https://github.com/jprupp/secp256k1-haskell.git

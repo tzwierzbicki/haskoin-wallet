@@ -39,7 +39,7 @@ import Testbed.Container (Builds (..), FlakeProgram (..), Image (..), flakeProgr
 -- the tip of its fleet from none, so on a new Valkey it answers from no
 -- block, and every regtest waits for it in vain.
 storeCommit :: String
-storeCommit = "616c752728a15810651a8d78a0b02254a694e0e2"
+storeCommit = "154efffbd041fb2d0d37d78a2bce4513f06d667b"
 
 -- | The flake of haskoin-store at 'storeCommit', as Nix fetches it
 storeFlake :: String
