@@ -35,12 +35,11 @@ import Testbed.Container (Builds (..), FlakeProgram (..), Image (..), flakeProgr
 -- | The commit of haskoin-store whose flake gives the programs. It must
 -- pin the haskoin-core of @stack.yaml@.
 --
--- Its next commit, 15cbd158, gives a store that never moves the tip of its
--- fleet from none: on a new Valkey it answers from no block, and every
--- regtest waits for it in vain. A later commit may take this one's place
--- once a store of it answers its best block on a new chain.
+-- Not every commit will do: from 15cbd158 to eb8ce92f, a store never moves
+-- the tip of its fleet from none, so on a new Valkey it answers from no
+-- block, and every regtest waits for it in vain.
 storeCommit :: String
-storeCommit = "1c45ec94bd6ce8a14993805a16f3a72e0e4caa83"
+storeCommit = "616c752728a15810651a8d78a0b02254a694e0e2"
 
 -- | The flake of haskoin-store at 'storeCommit', as Nix fetches it
 storeFlake :: String

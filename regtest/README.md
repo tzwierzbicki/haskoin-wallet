@@ -121,9 +121,9 @@ must pin the haskoin-core that `stack.yaml` pins: move them together. The
 next run fetches the programs of the new commit.
 
 Not every commit of haskoin-store gives a store that the tests can use:
-its comment names the commit after it, whose store never answers its best
-block on a new chain. When every regtest fails, each after a minute, with
-"its best block is unknown", the store is the first thing to check.
+its comment names commits whose store never answers its best block on a
+new chain. When every regtest fails, each after a minute, with "its best
+block is unknown", the store is the first thing to check.
 
 ## How the tests drive the chains
 

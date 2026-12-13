@@ -17,15 +17,15 @@ extra-deps:
   # the JSON that this store writes: this pin and the haskoin-store commit
   # of RegtestPrograms.hs move together.
   - git: https://github.com/jprupp/haskoin-core.git
-    commit: b9296b99a38f172ae0468e064cceeb2432408143
+    commit: c97111c93842291693329df207bd6aa3079f846f
   # secp256k1-haskell 3.1.2, which haskoin-core 4.0.0 needs, is not on
   # Hackage yet either
   - git: https://github.com/jprupp/secp256k1-haskell.git
-    commit: 4a8910257e40e1b371964a7c82ce0c4e7bfe8da4
+    commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
   # warpy 0.1.0, on which the client of haskoin-core 4.0.0 is built, is not
   # on Hackage yet
   - git: https://github.com/jprupp/warpy.git
-    commit: a48276c34a756c407033685fddf6e9e5395f4b8f
+    commit: ecf9999aa5687b0750b343c04104128814e901d2
   # For the tests only: testbed, once podman-test, runs the programs of the
   # regtest chains, from the Nix flake of haskoin-store, in containers. It
   # is not on Hackage yet: its first release must replace this commit

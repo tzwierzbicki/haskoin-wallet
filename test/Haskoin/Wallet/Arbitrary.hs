@@ -9,6 +9,8 @@ import qualified Data.Map.Strict as Map
 import Data.Maybe
 import Data.String.Conversions (cs)
 import Data.Text (Text)
+import Data.Time (UTCTime)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Word
 import Database.Persist.Sql (toSqlKey)
 import Haskoin
@@ -429,6 +431,11 @@ arbitraryHeldTx net = (,) <$> arbitraryPlace net <*> arbitraryTxInfo net
 -- that hw does not know, such as @bchchip@, which no answer of hw holds.
 arbitraryNetwork :: Gen Network
 arbitraryNetwork = elements portfolioNetworks
+
+-- | A time at a whole second, from 1970 to 2106: what a timestamp of 32
+-- bits holds, as in a block header
+arbitraryUTCTime :: Gen UTCTime
+arbitraryUTCTime = posixSecondsToUTCTime . fromIntegral <$> (arbitrary :: Gen Word32)
 
 -- | A network left out, with the failure of its store
 arbitraryFailedNetwork :: Gen (Network, Text)
