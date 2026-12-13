@@ -587,6 +587,12 @@ spec = do
       parsedLine ["sync", "--network", "BTC"] `shouldBe` Right (CommandSync (Just btc) Incremental)
       parsedLine ["sync", "-n", "BchTest4"] `shouldBe` Right (CommandSync (Just bchTest4) Incremental)
 
+    -- haskoin-core reads bchchip, the chipnet of Bitcoin Cash, on which a
+    -- portfolio has no account
+    it "is refused for a network of haskoin-core that a portfolio does not have, with the networks hw has" $
+      parsedLine ["sync", "--network", "bchchip"]
+        `shouldBe` Left "option --network: Invalid network name. Select one of the following: btc, bch, btctest, btctest4, btcreg, bchtest3, bchtest4, bchreg"
+
   describe "The options of sync" $ do
     it "sync what changed on every network, with no option" $
       parsedLine ["sync"] `shouldBe` Right (CommandSync Nothing Incremental)

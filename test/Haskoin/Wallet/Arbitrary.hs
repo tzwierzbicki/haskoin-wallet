@@ -13,7 +13,7 @@ import Data.Word
 import Database.Persist.Sql (toSqlKey)
 import Haskoin
 import qualified Haskoin.Store.Data as Store
-import Haskoin.Util.Arbitrary
+import Haskoin.Util.Arbitrary hiding (arbitraryNetwork)
 import Haskoin.Wallet.Cli.Response
 import Haskoin.Wallet.Contacts (Contact (..), Holder (..))
 import Haskoin.Wallet.Database
@@ -26,7 +26,7 @@ import Haskoin.Wallet.Database.PendingTx (Retag (..))
 import Haskoin.Wallet.Database.Portfolio (AccountRef (..), ActiveAfter (..), Place (..), PortfolioRef (..))
 import Haskoin.Wallet.Database.Tag (TagUse (..))
 import Haskoin.Wallet.Database.TxInfo
-import Haskoin.Wallet.Keys (AccountKind (..), PoolPath (..), accountDeriv, networkKinds)
+import Haskoin.Wallet.Keys (AccountKind (..), PoolPath (..), accountDeriv, networkKinds, portfolioNetworks)
 import Haskoin.Wallet.Sync
 import Haskoin.Wallet.Tags (ShownTag (..), Tag, readTag, tagColors)
 import Haskoin.Wallet.Tx.FeeRates (FeeRates (..))
@@ -424,6 +424,11 @@ arbitraryNewSecret =
 -- | A transaction with the place of the portfolio that holds it
 arbitraryHeldTx :: Network -> Gen (Place, TxInfo)
 arbitraryHeldTx net = (,) <$> arbitraryPlace net <*> arbitraryTxInfo net
+
+-- | A network of hw. The generator of haskoin-core also draws networks
+-- that hw does not know, such as @bchchip@, which no answer of hw holds.
+arbitraryNetwork :: Gen Network
+arbitraryNetwork = elements portfolioNetworks
 
 -- | A network left out, with the failure of its store
 arbitraryFailedNetwork :: Gen (Network, Text)

@@ -30,7 +30,7 @@ import qualified Data.Text as Text
 import Haskoin
 import Haskoin.Store.Api.Addresses (getAddrTxs, getAddrsBalance, getAddrsUnspent)
 import Haskoin.Store.Api.Blocks (getBlockBest, getBlockHeights, getBlockLatest)
-import Haskoin.Store.Api.Client (StoreClient, StoreConfig (..), StoreFailure, newStoreClient, storeCall)
+import Haskoin.Store.Api.Client (StoreClient, StoreConfig (..), StoreFailure, newStoreClient, storeCall, storeStrict)
 import Haskoin.Store.Api.Common (unknownLimits)
 import Haskoin.Store.Api.Errors (ApiError (..))
 import Haskoin.Store.Api.Health (getHealth)
@@ -44,6 +44,7 @@ import UnliftIO.Async (pooledMapConcurrentlyN)
 import Warpy.Client (TransportSettings (..), defaultTransportSettings)
 import Warpy.Endpoint (Endpoint)
 import qualified Warpy.Error as Warpy
+import Warpy.Stream (Stream, Whole)
 
 {- The questions -}
 
@@ -290,13 +291,13 @@ storeRefusal host health
   | mempoolLoading health = Just ("The store at " <> cs host <> " is still loading its unconfirmed transactions. Try again in a few minutes")
   | otherwise = Nothing
 
--- | Whether a store says that its mempool does not hold its node's: the
--- check @mempool@ is not @synced@, or the shared mempool of its fleet
--- fills again from a node after it lost what it had (the check @fleet@ is
--- @rebuilding@). A store is not synced from its start until it has taken
--- in the mempool of its node, after a reorganisation of the chain until it
--- has taken back the transactions of the blocks that the chain left, and
--- whenever it reads the mempool of its node again.
+-- | Whether a store says that its mempool may lack transactions of its
+-- node: it has not taken in the mempool of its node once since it started
+-- (the check @mempool@ is not @primed@), a reorganisation of the chain took
+-- transactions out of it and it has not taken them back (@restoring@), it
+-- may have missed some and is about to read the mempool of its node again
+-- (@dirty@), or the shared mempool of its fleet fills again from a node
+-- after it lost what it had (the check @fleet@ is @rebuilding@).
 --
 -- The store returns part of the unconfirmed transactions of its node until
 -- then. A sync would take a transaction of the wallet that the store does
@@ -306,19 +307,18 @@ storeRefusal host health
 -- its chain refuses it until then, as it refuses a store that is not
 -- well: the alternative is a balance that is wrong until the next sync.
 --
--- The wait is short most of the time, and can last until the next block:
--- a store whose mempool refused a transaction of its node says that it is
--- not synced until then, with nothing missing that hw could see. A later
--- Haskoin Store says apart when a reorganisation left its mempool short
--- (@restoring@), which the store of this version of hw does not: hw then
--- refuses on that and takes a store that is only not synced.
+-- A store that is only not @synced@ is taken. It has taken in every
+-- transaction that it read of its node but one or more that it refused or
+-- still takes in, and a single refused transaction keeps it so until the
+-- next block: hw would refuse it for minutes with nothing missing that hw
+-- could see.
 --
 -- A report without these checks is taken.
 mempoolLoading :: Store.Health -> Bool
 mempoolLoading health = any loading health.checks
   where
     loading check = case check.detail of
-      Store.MempoolDetail mempool -> not mempool.synced
+      Store.MempoolDetail mempool -> not mempool.primed || mempool.restoring || mempool.dirty
       Store.FleetDetail fleet -> fleet.rebuilding
       _ -> False
 
@@ -813,19 +813,19 @@ webStore connections net host =
             forM_ (storeRefusal host health) (throwError . Unhealthy),
       storeBestBlock = call (getBlockBest net) (GetBlockBest (NoTx True)),
       storeBlocksAtHeights = \heights ->
-        call (getBlockHeights net) (GetBlockHeights (HeightsParam (fromIntegral <$> heights)) (NoTx True)),
-      storeLatestBlocks = call (getBlockLatest net) (GetBlockLatest (NoTx True)),
-      storeBlockTransactions = call (getTxsBlock net) . GetTxsBlock,
+        callList (getBlockHeights net) (GetBlockHeights (HeightsParam (fromIntegral <$> heights)) (NoTx True)),
+      storeLatestBlocks = callList (getBlockLatest net) (GetBlockLatest (NoTx True)),
+      storeBlockTransactions = callList (getTxsBlock net) . GetTxsBlock,
       storeBalances =
-        batched $ call (getAddrsBalance net) . GetAddrsBalance,
+        batched $ callList (getAddrsBalance net) . GetAddrsBalance,
       storeAddressTxs = \addr count ->
-        call (getAddrTxs net unknownLimits) (GetAddrTxs addr def {limit = Just (LimitParam count)}),
+        callList (getAddrTxs net unknownLimits) (GetAddrTxs addr def {limit = Just (LimitParam count)}),
       storeTransactions =
-        batched $ call (getTxs net) . GetTxs,
+        batched $ callList (getTxs net) . GetTxs,
       storeUnspents =
-        batched $ \addrs -> call (getAddrsUnspent net unknownLimits) (GetAddrsUnspent addrs everything),
+        batched $ \addrs -> callList (getAddrsUnspent net unknownLimits) (GetAddrsUnspent addrs everything),
       storeRawTransactions =
-        batched $ \tids -> raw <$> call (getTxsRaw net) (GetTxsRaw tids),
+        batched $ callList (getTxsRaw net) . GetTxsRaw,
       storePublish = \tx -> do
         answer <- liftIO $ ask (postTx net) (PostTx tx)
         published <- case answer of
@@ -842,17 +842,25 @@ webStore connections net host =
     -- The question to the store at the address, through the client of
     -- the run, made by the first question. An address that is no web
     -- address is Left, the same for every question, and nothing is sent.
-    ask :: Endpoint i o -> i -> IO (Either (Either Text StoreFailure) o)
-    ask endpoint question =
+    askWith :: (StoreClient -> IO (Either StoreFailure o)) -> IO (Either (Either Text StoreFailure) o)
+    askWith question =
       storeClient connections net host >>= \case
         Left why -> return (Left (Left why))
-        Right client -> first Right <$> storeCall client endpoint question
-    call :: Endpoint i o -> i -> ExceptT String IO o
-    call endpoint question = withExceptT (callFailureMessage host . askFailure host) (ExceptT (ask endpoint question))
+        Right client -> first Right <$> question client
+    -- A question whose answer is one value
+    ask :: (Whole o) => Endpoint i o -> i -> IO (Either (Either Text StoreFailure) o)
+    ask endpoint question = askWith (\client -> storeCall client endpoint question)
+    call :: (Whole o) => Endpoint i o -> i -> ExceptT String IO o
+    call endpoint = failing . ask endpoint
+    -- A question whose answer is a list, which the store streams: read
+    -- whole, within the limit of one answer ('answerLimit')
+    callList :: Endpoint i (Stream a) -> i -> ExceptT String IO [a]
+    callList endpoint question = failing (askWith (\client -> storeStrict client endpoint question))
+    failing :: IO (Either (Either Text StoreFailure) o) -> ExceptT String IO o
+    failing = withExceptT (callFailureMessage host . askFailure host) . ExceptT
     -- The items asked about, a hundred at a time, each request its own
     -- answer, the answers in the order asked
     batched ask' items = concat <$> mapM ask' (chunksOf (fromIntegral requestBatch) items)
-    raw (Store.RawResultList txs) = txs
     -- A limit of zero asks the store for as many as it gives in one
     -- answer, two hundred thousand for a haskoin-store 3. Without a limit,
     -- the store answers with its default page and says nothing about the

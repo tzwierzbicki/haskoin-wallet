@@ -74,6 +74,7 @@ import Haskoin.Wallet.Database.Portfolio (AccountRef (..), ActiveAfter, Place (.
 import Haskoin.Wallet.Database.Tag (TagUse)
 import Haskoin.Wallet.Database.TxInfo (ListedTx, TxInfo)
 import Haskoin.Wallet.Keys (AccountKind, foreignKindName, foreignKindNamed)
+import qualified Haskoin.Wallet.Keys as Keys
 import Haskoin.Wallet.Sync (ForeignFunds (..), SyncAfter (..), SyncRes (..), foreignPath)
 import Haskoin.Wallet.Tags (ShownTag, Tag)
 import Haskoin.Wallet.Tx.FeeRates (FeeRates)
@@ -900,7 +901,7 @@ parseContactGroup = withObject "contacts of a network" $ \entry ->
 
 -- | The network of a name in JSON
 networkNamed :: String -> Parser Network
-networkNamed = maybe (fail "Unknown network") return . netByName
+networkNamed = maybe (fail "Unknown network") return . Keys.networkNamed
 
 -- | A transaction with where it is in JSON, in a list of transactions of
 -- several portfolios

@@ -10,15 +10,14 @@ extra-deps:
   # API of Haskoin Store 3 (Haskoin.Store.*, in haskoin-store-data before),
   # is not on Hackage yet: a commit of its master stands in for it, and its
   # Hackage release must replace it. hw depends on no Haskell package of
-  # haskoin-store: the regtests run the store from its published image
+  # haskoin-store: the regtests run the program that its Nix flake builds
+  # (test/Haskoin/Wallet/RegtestPrograms.hs)
   #
-  # Not the newest commit of its master: from 42831da2, the reader of the
-  # check of the mempool needs the field restoring, which neither the store
-  # images of regtest/images nor Haskoin Store 3.0.0 send, and hw refuses a
-  # store whose check of the mempool it cannot read. Move this pin and
-  # those images together (see Haskoin.Wallet.Store.mempoolLoading).
+  # The commit that the haskoin-store of the regtests pins, so that hw reads
+  # the JSON that this store writes: this pin and the haskoin-store commit
+  # of RegtestPrograms.hs move together.
   - git: https://github.com/jprupp/haskoin-core.git
-    commit: 0f311b99acc35e9e3b797ca4d249346f05bc61bc
+    commit: b9296b99a38f172ae0468e064cceeb2432408143
   # secp256k1-haskell 3.1.2, which haskoin-core 4.0.0 needs, is not on
   # Hackage yet either
   - git: https://github.com/jprupp/secp256k1-haskell.git
@@ -26,9 +25,9 @@ extra-deps:
   # warpy 0.1.0, on which the client of haskoin-core 4.0.0 is built, is not
   # on Hackage yet
   - git: https://github.com/jprupp/warpy.git
-    commit: 0f650e0a008cc2d5a72ebe97a409ede71f9e6594
-  # For the tests only: it runs the containers of the regtest chains. Its
-  # master, which allows containers 0.8, is not on Hackage yet: its release
-  # after 0.1.0 must replace this commit
-  - git: https://github.com/jprupp/podman-test.git
-    commit: fb2e08a993a87b3949bdbdbe780bb10b69246984
+    commit: a48276c34a756c407033685fddf6e9e5395f4b8f
+  # For the tests only: testbed, once podman-test, runs the programs of the
+  # regtest chains, from the Nix flake of haskoin-store, in containers. It
+  # is not on Hackage yet: its first release must replace this commit
+  - git: https://github.com/jprupp/testbed.git
+    commit: 2321f238ed11d565167f5d54f65b644fae88f215

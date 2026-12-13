@@ -88,7 +88,7 @@ import Haskoin.Wallet.Database.Contact (contactsAmong, networkContacts)
 import Haskoin.Wallet.Database.Portfolio (Portfolio (..), PortfolioRef, getAllPortfolios, parsePortfolioRef, portfolioRef, portfolioRefPairs)
 import Haskoin.Wallet.Database.Tag (TxTagFilter (..), addressTagsAmong, deleteTxAddresses, fewKeptTxids, isTxFiltered, noTagFilter, poolTxTags, txKept, txTags, txsKeptAmong, writeTxAddresses, writeTxOtherAddresses)
 import Haskoin.Wallet.Database.TxLabel (poolTxLabels, txLabel)
-import Haskoin.Wallet.Keys (AccountKind, PoolPath (..))
+import Haskoin.Wallet.Keys (AccountKind, PoolPath (..), networkNamed)
 import Haskoin.Wallet.ShortId (ShortId, shortIdRange)
 import Haskoin.Wallet.Tags (ShownTag (..), Tag, plainTag)
 import Haskoin.Wallet.Tx.Size (PaidRate, paidRate, storeTxSize)
@@ -1163,7 +1163,7 @@ txInfoKey pool tid = DBTxInfoKey pool.poolPortfolio (poolNetworkName pool) (hash
 txInfoPool :: DBTxInfo -> Either String Pool
 txInfoPool row =
   maybeToEither "A stored summary names a network hw does not know" $
-    Pool (dBTxInfoPortfolio row) <$> netByName (cs (dBTxInfoNetwork row))
+    Pool (dBTxInfoPortfolio row) <$> networkNamed (cs (dBTxInfoNetwork row))
 
 -- | The ids of the live summaries of a pool, whatever else their rows
 -- hold. A full sync goes by these alone: it rewrites the rows, so one that

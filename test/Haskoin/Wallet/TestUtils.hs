@@ -1763,7 +1763,7 @@ databaseWell =
 -- | The shared mempool holds the node's, has held it once, and nothing is
 -- on its way
 mempoolWell :: Store.MempoolHealth
-mempoolWell = Store.MempoolHealth True True False 0 0 0 10000 60 1800
+mempoolWell = Store.MempoolHealth True True False False 0 0 0 10000 60 1800
 
 -- | The keeper of its fleet, with a mempool that is not filling again, and
 -- a node that agrees with the fleet
@@ -1784,10 +1784,11 @@ blocksWith headers age = Store.BlocksHealth (Just headers) 800000 3 age 14400
 databaseWith :: Store.DatabaseWrites -> Store.DatabaseHealth
 databaseWith writes = Store.DatabaseHealth (Just writes) (Just 0) (Just 0) (Just 0) (Just 0) (Just 0) (Just 11840220544) (Just 11208732114) (Just 0)
 
--- | The mempool of a store: synced, primed, dirty, the transactions known,
--- held and waiting, and the seconds since the latest news
-mempoolWith :: Bool -> Bool -> Bool -> Word32 -> Word32 -> Word32 -> Int64 -> Store.MempoolHealth
-mempoolWith synced primed dirty known held waiting age = Store.MempoolHealth synced primed dirty known held waiting 10000 age 1800
+-- | The mempool of a store: synced, primed, restoring, dirty, the
+-- transactions known, held and waiting, and the seconds since the latest
+-- news
+mempoolWith :: Bool -> Bool -> Bool -> Bool -> Word32 -> Word32 -> Word32 -> Int64 -> Store.MempoolHealth
+mempoolWith synced primed restoring dirty known held waiting age = Store.MempoolHealth synced primed restoring dirty known held waiting 10000 age 1800
 
 -- | The fleet of a store that keeps it: its mempool filling again, and its
 -- node in conflict with the fleet's

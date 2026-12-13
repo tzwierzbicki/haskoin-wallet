@@ -2,21 +2,26 @@
 
 The tests of `Haskoin.Wallet.Regtest` run the `hw` of the build against real
 nodes and real haskoin-store servers, on regtest chains of Bitcoin and
-Bitcoin Cash. Nothing in them touches a real network. This folder holds
-one file, [`images`](images): the images the tests run, pinned by digest.
+Bitcoin Cash. Nothing in them touches a real network.
 
-| Container | Image | What it is |
+| Container | Program | What it is |
 |---|---|---|
-| `node-btc` | `bitcoin-core` 32.1 | the node of `btcreg` |
-| `node-bch` | `bitcoin-cash-node` 29.2.0 | the node of `bchreg` |
-| `store-btc`, `store-bch` | `store-btcreg`, `store-bchreg` | haskoin-store 3, one for each chain, reading its node over RPC |
-| `valkey` | `valkey` 9.2.0 | the Redis of both stores |
+| `node-btc` | `bitcoind` of Bitcoin Core 32.1 | the node of `btcreg` |
+| `node-bch` | `bitcoind` of Bitcoin Cash Node 29.2.0 | the node of `bchreg` |
+| `store-btc`, `store-bch` | `haskoin-store` 3 | one for each chain, reading its node over RPC |
+| `valkey` | `valkey-server` 9.2.0 | the Redis of both stores |
 
-All five images are published ones, and no image is built here. The nodes
-and Valkey are the test images of haskoin-store, as its
-`containers/test-images` lists them. The stores are the regtest pod images
-of haskoin-store 3 (`ghcr.io/jprupp/haskoin-pod-btcreg` and
-`haskoin-pod-bchreg`), which hold its `haskoin-store` program.
+Every program comes from the Nix flake of haskoin-store, at the commit
+that `test/Haskoin/Wallet/RegtestPrograms.hs` pins. The nodes and Valkey are
+the `test-programs` of the flake: the very programs that the tests of
+haskoin-store run. The store is its package `haskoin-store`, the build that
+it releases.
+
+Why one commit of haskoin-store pins them all: hw reads the JSON of the
+store with the haskoin-core that its `stack.yaml` pins, and the store must
+write it with the same haskoin-core. The flake builds any commit of
+haskoin-store, released or not, so the two pins move together, and the
+nodes follow the store.
 
 ## Why real chains
 
@@ -47,14 +52,14 @@ haskell-dev test Regtest
 `haskell-dev` is the development loop of
 [jprupp/tools](https://github.com/jprupp/tools), on your `PATH`. Without it,
 `stack test` runs these tests too, with all the other tests. The first run
-on a computer pulls the five images, some hundreds of megabytes. Later runs
-find them.
+on a computer fetches the programs (below), some hundreds of megabytes.
+Later runs find them.
 
 Each spec runs one Podman pod, which starts with Valkey alone; the first
 test starts the nodes and the stores, and every test starts from two empty
 chains. The pod is run by
-[podman-test](https://github.com/jprupp/podman-test), as the integration
-tests of haskoin-store run theirs. It pulls the images by digest, starts the
+[testbed](https://github.com/jprupp/testbed), as the integration
+tests of haskoin-store run theirs. It fetches the programs, starts the
 containers, gives the ports of the nodes and of the stores ports of the
 computer, and removes the pod when the tests of the spec end. Each store has
 an address of its own, which the tests give `hw` with `host-btcreg` and
@@ -63,43 +68,62 @@ an address of its own, which the tests give `hw` with `host-btcreg` and
 The tests are skipped, each marked pending with the reason, when:
 
 - podman is missing, or cannot run a container here;
-- `HW_NO_REGTEST` or `PODMAN_TEST_SKIP` is set.
+- testbed chose Docker: the harness starts the nodes and the stores itself,
+  in a pod, which only Podman has;
+- `HW_NO_REGTEST` or `TESTBED_NO_CONTAINERS` is set.
 
-When podman runs containers and the pod does not start, or Valkey does not
-answer within two minutes, each test of the spec fails with the reason: a
-run that left them pending would pass without them.
+When podman runs containers and the pod does not start, Valkey does not
+answer within two minutes, or a program cannot be fetched or built, each
+test of the spec fails with the reason: a run that left them pending would
+pass without them.
 
 | Variable | What it sets |
 |---|---|
 | `HW_NO_REGTEST` | When it is set to any value but `0`, the regtest tests are skipped |
-| `PODMAN_TEST_SKIP` | When it is set to any value, every test that uses podman-test is skipped, in this package and in the others |
-| `PODMAN_TEST_PODMAN` | The podman that the tests run, instead of the first one on the `PATH` |
+| `TESTBED_NO_CONTAINERS` | When it is set to any value, every test that uses containers of testbed is skipped, in this package and in the others |
+| `TESTBED_ENGINE` | `podman` or `docker`: the engine of testbed. Without it, testbed takes Podman if it runs. The regtests need `podman` |
 
 A test run that is interrupted may leave its pod behind. The pods carry the
-label `podman-test.run`, and the next run removes the pods whose test
+label `testbed.run`, and the next run removes the pods whose test
 process is gone. To list them, and to remove them by hand:
 
 ```console
-podman pod ps --filter label=podman-test.run
-podman pod rm --force $(podman pod ps --quiet --filter label=podman-test.run)
+podman pod ps --filter label=testbed.run
+podman pod rm --force $(podman pod ps --quiet --filter label=testbed.run)
 ```
 
 The second command also removes the pods of a test run that is still going,
-in this package or in another one that uses podman-test.
+in this package or in another one that uses testbed.
 
-## Change an image
+## Where the programs come from
 
-Each line of `images` gives a name, a tag, the reference the tests pull (by
-digest alone, so that every machine runs the same image) and the content ID
-of the image: the SHA-256 of its configuration as `skopeo inspect --config`
-gives it, with its keys sorted. The tests read the file when they are
-compiled. To move to another image, put its digest and content ID in its
-line:
+testbed runs Nix in a rootless Podman container, from the image of
+Nix pinned by digest, with a Podman volume (`testbed-nix-…`) for its
+store. Nothing of Nix is needed on the computer. Nix fetches each program
+into the volume, once for the computer, and each container then runs it
+from the volume, mounted read-only, on a small BusyBox image. The volume
+keeps every download and every build between runs; `podman volume rm`
+gives the space back, and the next run fills it again.
 
-```console
-skopeo inspect --no-creds --format '{{.Digest}}' docker://ghcr.io/jprupp/haskoin-pod-btcreg:TAG
-skopeo inspect --no-creds --config docker://ghcr.io/jprupp/haskoin-pod-btcreg@DIGEST | jq -S -c . | sha256sum
-```
+The nodes and Valkey come from the binary caches that the flake names:
+`cache.nixos.org` and the cache of haskoin-store. Nix may not compile them,
+so a program that no cache holds fails at once, instead of compiling a node
+for an hour. The cache of haskoin-store may lack the store of the commit,
+and some of its libraries: Nix then compiles them on the first run, in up
+to half an hour. A compilation that fails fails the tests of that spec,
+with the end of the log of Nix; the next run compiles again what is
+missing.
+
+## Change the commit of haskoin-store
+
+The commit is `storeCommit` of `test/Haskoin/Wallet/RegtestPrograms.hs`. It
+must pin the haskoin-core that `stack.yaml` pins: move them together. The
+next run fetches the programs of the new commit.
+
+Not every commit of haskoin-store gives a store that the tests can use:
+its comment names the commit after it, whose store never answers its best
+block on a new chain. When every regtest fails, each after a minute, with
+"its best block is unknown", the store is the first thing to check.
 
 ## How the tests drive the chains
 
@@ -111,13 +135,13 @@ own commands. No script runs in a container. The helpers are in
 |---|---|
 | start from empty chains | for each chain that may have changed since it started (`startAgain`): remove its node and its store, delete its keys `hs3:NET:*` in Valkey with `valkey-cli`, delete their folders, and run them again |
 | stop or start a store | `podman stop` and `podman start` of its container |
-| start a node or a store with other options | run a new container of the same image in its place |
+| start a node or a store with other options | run a new container of the same program in its place |
 | make a node forget its mempool | stop it, delete its `mempool.dat`, start it again |
 | set the clock | `-mocktime` at start, then `setmocktime` before each block |
 | mine | `generatetoaddress` over the RPC of the node |
 | wait for the store | `waitSynced` (below) |
 
-The containers share one folder of the computer, mounted at `/podman-test`:
+The containers share one folder of the computer, mounted at `/testbed`:
 the data of the nodes and the stores, and the sockets of Valkey and of
 ZeroMQ. The nodes and the stores run as root of their containers, which is
 the user of the tests on the computer, so that a store reads the block files

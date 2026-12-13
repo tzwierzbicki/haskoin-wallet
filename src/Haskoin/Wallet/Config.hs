@@ -182,20 +182,20 @@ import Control.Monad.Except (ExceptT, liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bifunctor (first)
 import Data.Default
-import Data.List (intercalate, nub, sortOn)
+import Data.List (intercalate, sortOn)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
 import qualified Data.Text as Text
-import Haskoin (Network (..), bch, bchTest4, btc, btcTest4, netByName)
+import Haskoin (Network (..), bch, bchTest4, btc, btcTest4)
 import Haskoin.Wallet.Amounts (AmountUnit (..), UnitChoice (..), readUnit, unitName)
 import Haskoin.Wallet.Config.JournalAccounts (TagAccounts, noTagAccounts, readAccountName)
 import Haskoin.Wallet.Config.TomlEdit (TomlFile (..), atLine, readToml, setTomlKey, tomlLine, tomlValue)
 import Haskoin.Wallet.Config.View (View (..), readView, viewName, viewNames)
 import Haskoin.Wallet.FileIO
-import Haskoin.Wallet.Keys (AccountKind (..), kindName, kindNamed, kindNames, portfolioNetworks)
+import Haskoin.Wallet.Keys (AccountKind (..), kindName, kindNamed, kindNames, networkNamed, portfolioNetworks)
 import Haskoin.Wallet.Tags (Tag, readTag, tagMaxLength, tagText)
 import Numeric.Natural (Natural)
 import qualified System.Directory as D
@@ -770,7 +770,7 @@ nameRead what names readName value = case value of
 
 -- | The default network, by its name
 networkRead :: ValueReader Network
-networkRead = nameRead "a network" networkNames (netByName . cs)
+networkRead = nameRead "a network" networkNames (networkNamed . cs)
 
 -- | The networks the key shown-networks lists by their names, in the
 -- order of the networks of a portfolio. A name hw does not know is
@@ -785,7 +785,7 @@ shownNetworksRead value = case value of
   where
     known = cs (quotedNames networkNames)
     network element = case element of
-      Text' _ name | Just net <- netByName (cs name) -> Right net
+      Text' _ name | Just net <- networkNamed (cs name) -> Right net
       Text' _ name -> Left ("lists " <> show name <> ", which is no network. The networks are: " <> known)
       _ -> Left ("must list networks by their names, in quotes: " <> known)
 
@@ -994,14 +994,10 @@ onShownNetworks cfg networkOf = filter (isShown cfg . networkOf)
 
 -- | The networks given, each once, in the order of the networks of a
 -- portfolio: how the configuration keeps the networks it shows, and how
--- setconfig writes them, whatever the order they were typed in. A
--- network that is none of a portfolio's comes after them, rather than be
--- dropped without a word, should a name ever read as one.
+-- setconfig writes them, whatever the order they were typed in. Every
+-- network hw reads by its name is one of a portfolio ('networkNamed').
 inPortfolioOrder :: [Network] -> [Network]
-inPortfolioOrder networks = ofPortfolio <> others
-  where
-    ofPortfolio = [net | net <- portfolioNetworks, net `elem` networks]
-    others = nub [net | net <- networks, net `notElem` portfolioNetworks]
+inPortfolioOrder networks = [net | net <- portfolioNetworks, net `elem` networks]
 
 -- | The command that shows a hidden network, as a refusal gives it to the
 -- user to run

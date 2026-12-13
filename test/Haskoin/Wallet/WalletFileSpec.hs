@@ -571,6 +571,12 @@ importKeySpec =
         leftAside (keyLine testAccountXPub mainOrigin "nowhere" "44")
           `dbShouldBeE` [AccountLeftAside mainKeyStart "Unknown network nowhere"]
 
+    -- haskoin-core reads bchchip, the chipnet of Bitcoin Cash
+    it "is left aside for a network of haskoin-core that a portfolio does not have" $
+      inDatabaseE $
+        leftAside (keyLine testAccountXPub mainOrigin "bchchip" "44")
+          `dbShouldBeE` [AccountLeftAside mainKeyStart "Unknown network bchchip"]
+
     -- The master key of the vectors of the BIP, at depth 0
     it "is left aside for a key that is not three hardened steps below the master key" $
       inDatabaseE $

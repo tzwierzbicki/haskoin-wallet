@@ -337,6 +337,11 @@ defaultsSpec =
       decodeConfig "default-network = \"doge\""
         `shouldBe` Left "at line 1: the key \"default-network\" must be a network: \"btc\", \"bch\", \"btctest\", \"btctest4\", \"btcreg\", \"bchtest3\", \"bchtest4\", \"bchreg\""
 
+    -- haskoin-core reads bchchip, the chipnet of Bitcoin Cash
+    it "cannot be a network of haskoin-core that a portfolio does not have" $
+      decodeConfig "default-network = \"bchchip\""
+        `shouldBe` Left "at line 1: the key \"default-network\" must be a network: \"btc\", \"bch\", \"btctest\", \"btctest4\", \"btcreg\", \"bchtest3\", \"bchtest4\", \"bchreg\""
+
     -- hw looks for the funds of a bip49 account when it recovers a seed,
     -- and holds no such account
     it "cannot be in an account of a type hw does not hold, naming the types it holds" $
@@ -376,6 +381,10 @@ shownNetworksSpec =
     it "cannot include a network hw does not know, which is named with the networks it knows" $
       decodeConfig "shown-networks = [\"btc\", \"doge\"]"
         `shouldBe` Left "at line 1: the key \"shown-networks\" lists \"doge\", which is no network. The networks are: \"btc\", \"bch\", \"btctest\", \"btctest4\", \"btcreg\", \"bchtest3\", \"bchtest4\", \"bchreg\""
+
+    it "cannot include a network of haskoin-core that a portfolio does not have" $
+      decodeConfig "shown-networks = [\"btc\", \"bchchip\"]"
+        `shouldBe` Left "at line 1: the key \"shown-networks\" lists \"bchchip\", which is no network. The networks are: \"btc\", \"bch\", \"btctest\", \"btctest4\", \"btcreg\", \"bchtest3\", \"bchtest4\", \"bchreg\""
 
     it "must be a list, even of one network, and the refusal shows how a list is written" $
       decodeConfig "shown-networks = \"btc\""

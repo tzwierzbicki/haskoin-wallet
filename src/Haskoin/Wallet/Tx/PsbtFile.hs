@@ -95,7 +95,7 @@ import qualified Data.Text as Text
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
 import Data.Word (Word64)
 import Haskoin
-import Haskoin.Wallet.Keys (AccountKind, PoolPath (..), isChainPath, keyScript, kindName, poolPathText)
+import Haskoin.Wallet.Keys (AccountKind, PoolPath (..), isChainPath, keyScript, kindName, networkNamed, poolPathText)
 import Haskoin.Wallet.Tx.SignData
 import Haskoin.Wallet.Tx.Signing (offChainPath, sigHashName, walletSigHash)
 import Haskoin.Wallet.Util (visibleText)
@@ -702,7 +702,7 @@ firstOfEach = Map.fromListWith (\_ earlier -> earlier)
 networkOf :: ByteString -> Either String Network
 networkOf bytes = do
   name <- textOf "The network" bytes
-  maybe (Left ("Unknown network " <> cs (visibleText name))) Right (netByName (cs name))
+  maybe (Left ("Unknown network " <> cs (visibleText name))) Right (networkNamed (cs name))
 
 feeRateOf :: ByteString -> Either String Natural
 feeRateOf bytes

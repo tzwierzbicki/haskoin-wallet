@@ -69,7 +69,7 @@ import Haskoin.Wallet.Database.RawTx
 import Haskoin.Wallet.Database.Tag (addressTagsAmong, clearAddressTags, copyTxTags, deleteTxTags, lockingTags, moveTxTags, setAddressTags, sharedAddressTags, tagTx, untagTx)
 import Haskoin.Wallet.Database.TxInfo
 import Haskoin.Wallet.Database.TxLabel (setTxLabel, txLabel)
-import Haskoin.Wallet.Keys (AccountKind, PoolPath (..), poolPathText)
+import Haskoin.Wallet.Keys (AccountKind, PoolPath (..), networkNamed, poolPathText)
 import Haskoin.Wallet.ShortId (ShortId, shortCoinText, shortHashText, startsWith)
 import Haskoin.Wallet.Store
 import Haskoin.Wallet.Tags (ShownTag (..), Tag, readTag, tagText, tagsText)
@@ -128,7 +128,7 @@ data PendingTx = PendingTx
 fromRow :: Entity DBPendingTx -> Either String PendingTx
 fromRow (Entity key row) = do
   tsd <- Json.eitherDecode $ BS.fromStrict $ dBPendingTxBlob row
-  net <- maybeToEither "A pending transaction names a network hw does not know" $ netByName (cs (dBPendingTxNetwork row))
+  net <- maybeToEither "A pending transaction names a network hw does not know" $ networkNamed (cs (dBPendingTxNetwork row))
   opened <- mapM readTag (Text.words (dBPendingTxOpenedTags row))
   return
     PendingTx

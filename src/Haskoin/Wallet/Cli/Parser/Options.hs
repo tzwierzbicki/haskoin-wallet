@@ -73,7 +73,7 @@ import Haskoin.Wallet.Cli.Parser.Args
 import Haskoin.Wallet.Cli.Parser.Completion (completeFile)
 import Haskoin.Wallet.Config.View (View (..))
 import Haskoin.Wallet.Database.Tag (TagFilter (..), TxTagFilter (..))
-import Haskoin.Wallet.Keys (AccountKind (..), indexFits, kindNamed, kindNames, portfolioNetworks)
+import Haskoin.Wallet.Keys (AccountKind (..), indexFits, kindNamed, kindNames, networkNamed, portfolioNetworks)
 import Haskoin.Wallet.ShortId (CoinRef (..), HashRef (..), readHashRef)
 import Haskoin.Wallet.Tags (Tag, readTag)
 import Haskoin.Wallet.Tx.CoinSelection (FeePayer (..))
@@ -129,7 +129,7 @@ networkOptionSaying said =
 -- | The network of a name typed, or the names a network has. Capitals
 -- count as small letters, as in a unit: --network BTC is btc.
 readNetwork :: String -> Either String Network
-readNetwork typed = maybe (Left ("Invalid network name. Select one of the following: " <> everyNetwork)) Right (netByName (map toLower typed))
+readNetwork typed = maybe (Left ("Invalid network name. Select one of the following: " <> everyNetwork)) Right (networkNamed (map toLower typed))
 
 -- | The names of every network of a portfolio, as the help of
 -- --show-network lists them. It is the one place of the help that names

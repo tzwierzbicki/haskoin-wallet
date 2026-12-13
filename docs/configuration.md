@@ -534,7 +534,7 @@ hours`. To allow more, the operator of the server raises its
 not make it unhealthy: a server that has every block answers rightly.
 
 `hw` still waits for one state of a healthy server. A server that has just
-started, has lost its unconfirmed transactions, or has followed a
+started, may have missed transactions of its node, or has followed a
 reorganisation of the chain, reads them again from its node. Until it has
 them all, it may show fewer than its node has, and a payment of the wallet
 that is not confirmed yet would look gone. `sync` and `recover` skip its
@@ -546,8 +546,10 @@ The store at http://localhost:3000/ is still loading its unconfirmed
 transactions. Try again in a few minutes
 ```
 
-This lasts some seconds most of the time. It can last until the next block,
-when the server could not take in one of the transactions of its node.
+This lasts some seconds most of the time. `hw` does not wait for a server
+that could not take in one of the transactions of its node: such a server
+says that its unconfirmed transactions are not synced until the next block,
+but it has every other one.
 
 `hw` reads this state from the health report of the server. A server of
 another version may report it in a way that this `hw` cannot read. `hw`

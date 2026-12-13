@@ -25,11 +25,16 @@ tests of all this. The memory `host-per-network` has the decisions.
   `Failure` in words; warpy passes the HTTP library's names, as
   "NoResponseDataReceived" (`unansweredReason`). `answerLimit` (64 MiB) is the
   `maxAnswer` of the client: warpy's own bound is 512 MiB.
+- A list endpoint answers a `Stream` (warpy's `Warpy.Stream`): `webStore` reads
+  it whole with `callList` (`storeStrict`), a single value with `call`.
 - A failing check is told from its data (`failingReasons`), in the store's
   text only for a kind hw does not know. A check haskoin-core cannot read is
   an `OtherDetail` with the name of its kind: no reader fails.
-- haskoin-core from `42831da2` needs `restoring` in the mempool check. Move its
-  pin with `regtest/images`, then refuse on `restoring`, not on `synced`.
+- `mempoolLoading` refuses a mempool check that is not `primed`, `restoring`
+  or `dirty`, and takes one that is only not `synced` (one refused
+  transaction keeps it so until the next block).
+- The haskoin-core pin is the one of the haskoin-store commit of the
+  regtests (`storeCommit`, `RegtestPrograms.hs`): move both together.
 - A server that cannot be reached is not asked again for its other networks.
   "The same server" is the scheme, the name and the port (`serverOf`).
 

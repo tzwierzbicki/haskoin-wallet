@@ -19,6 +19,7 @@ import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as BS
 import Data.Char (isAlphaNum, isAscii, isHexDigit)
+import Data.List (find)
 import Data.Maybe (isJust, mapMaybe)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
@@ -142,6 +143,14 @@ instance FromJSON AccountKind where
 -- never used costs a few rows.
 portfolioNetworks :: [Network]
 portfolioNetworks = [btc, bch, btcTestnet3, btcTest4, btcRegTest, bchTest3, bchTest4, bchRegTest]
+
+-- | The network of a portfolio of that name, as a file, a setting or a
+-- command names it. haskoin-core knows more networks than a portfolio
+-- has: its 'netByName' reads @bchchip@, the chipnet of Bitcoin Cash. hw
+-- reads only its own, so that the name of another network is refused as
+-- unknown, never taken for a network on which hw holds no account.
+networkNamed :: String -> Maybe Network
+networkNamed name = find ((== name) . (.name)) portfolioNetworks
 
 -- | The networks of a portfolio that read a text as an address, each with
 -- the address it reads. The text of an address does not always name one
@@ -631,7 +640,7 @@ unreadKey net word
   | otherwise = Nothing
   where
     len = Text.length word
-    readingAsWif = [other | other <- allNets, isJust (fromWif other word)]
+    readingAsWif = [other | other <- portfolioNetworks, isJust (fromWif other word)]
     -- A WIF with up to two characters lost or added
     wifLike = len >= 49 && len <= 54 && Text.all isBase58 word && Text.any (== Text.head word) "59KLc"
     isBase58 c = isAscii c && isAlphaNum c && c `notElem` ("0OIl" :: String)

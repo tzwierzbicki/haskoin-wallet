@@ -234,7 +234,7 @@ import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.Tag (ChainAddress (..), TagSettings (..), accountAddressTags, chainAddressOf, ensureTag, heldTag, noTagFilter, poolTxTags, setTagColor, setTagLocksCoins, tagChainAddress, tagSettings, tagTx, txTags)
 import Haskoin.Wallet.Database.TxInfo (TxInfo (..), TxSummary (..), allPools, liveSummary, txInfoKey)
 import Haskoin.Wallet.Database.TxLabel (poolTxLabels, setTxLabel, txLabel)
-import Haskoin.Wallet.Keys (AccountKind (..), accountDeriv, checkKindOnNetwork, kindName, kindOfPurpose, kindPurpose, portfolioAccounts, portfolioNetworks, sameKey, xPubIndex)
+import Haskoin.Wallet.Keys (AccountKind (..), accountDeriv, checkKindOnNetwork, kindName, kindOfPurpose, kindPurpose, networkNamed, portfolioAccounts, portfolioNetworks, sameKey, xPubIndex)
 import Haskoin.Wallet.Keys.Descriptor
 import Haskoin.Wallet.PayeeAddress (payeeAddress)
 import Haskoin.Wallet.Tags (ShownTag (..), Tag, TagColor, colorName, readTag, readTagColor, tagText)
@@ -1020,7 +1020,7 @@ readWalletKey r = do
   when (isPrivateKey keyText) $
     Left "The key is a private key. hw takes the public key of an account, and no file of a wallet should hold a private one"
   netName <- maybe (Left noNetworkKey) Right (recordNetwork r)
-  net <- maybe (Left ("Unknown network " <> visibleText netName)) Right (netByName (cs netName))
+  net <- maybe (Left ("Unknown network " <> visibleText netName)) Right (networkNamed (cs netName))
   xpub <- maybe (Left (keyNotRead net keyText)) Right (xPubImport net keyText)
   unless (xpub.depth == 3 && testBit xpub.index 31) $
     Left "The key is not that of an account, three hardened steps below the master key"
@@ -1410,7 +1410,7 @@ importContactRecord accounts report r =
             )
   where
     named = do
-      net <- netByName . cs =<< recordNetwork r
+      net <- networkNamed . cs =<< recordNetwork r
       addr <- payeeAddress net (recordRef r)
       return (net, addr)
 

@@ -5,15 +5,15 @@
 
 packages:
 - completed:
-    commit: 0f311b99acc35e9e3b797ca4d249346f05bc61bc
+    commit: b9296b99a38f172ae0468e064cceeb2432408143
     git: https://github.com/jprupp/haskoin-core.git
     name: haskoin-core
     pantry-tree:
-      sha256: de31a4b963315121506be3e957449f7f19d0d7e15c37f32c06a73f5f4311f61e
-      size: 18138
+      sha256: 23b858bee28ccc4882458691b38d00af861326f2f12b6cbecba59f7d101f94fd
+      size: 18475
     version: 4.0.0
   original:
-    commit: 0f311b99acc35e9e3b797ca4d249346f05bc61bc
+    commit: b9296b99a38f172ae0468e064cceeb2432408143
     git: https://github.com/jprupp/haskoin-core.git
 - completed:
     commit: 4a8910257e40e1b371964a7c82ce0c4e7bfe8da4
@@ -27,27 +27,27 @@ packages:
     commit: 4a8910257e40e1b371964a7c82ce0c4e7bfe8da4
     git: https://github.com/jprupp/secp256k1-haskell.git
 - completed:
-    commit: 0f650e0a008cc2d5a72ebe97a409ede71f9e6594
+    commit: a48276c34a756c407033685fddf6e9e5395f4b8f
     git: https://github.com/jprupp/warpy.git
     name: warpy
     pantry-tree:
-      sha256: cc2366d673a77826d7b084d20ec93c95cecf9f0de1900481fb5ca7fb0725e8e4
-      size: 2877
+      sha256: 53be7b75a93d3c5c75df891a4c8c78de121b627da20fecb6d26d2ae14e209227
+      size: 3215
     version: 0.1.0
   original:
-    commit: 0f650e0a008cc2d5a72ebe97a409ede71f9e6594
+    commit: a48276c34a756c407033685fddf6e9e5395f4b8f
     git: https://github.com/jprupp/warpy.git
 - completed:
-    commit: fb2e08a993a87b3949bdbdbe780bb10b69246984
-    git: https://github.com/jprupp/podman-test.git
-    name: podman-test
+    commit: 2321f238ed11d565167f5d54f65b644fae88f215
+    git: https://github.com/jprupp/testbed.git
+    name: testbed
     pantry-tree:
-      sha256: 180dbcfa3c90ba8af9adabb7238dc93cf0470d8fbef79e6ee29095c4665e2d22
-      size: 960
-    version: 0.1.0
+      sha256: 946efcc9f5287108b2ba684a4c1ae6a370f20a8070d221fcfe13c6a993ca040b
+      size: 1783
+    version: 0.2.0
   original:
-    commit: fb2e08a993a87b3949bdbdbe780bb10b69246984
-    git: https://github.com/jprupp/podman-test.git
+    commit: 2321f238ed11d565167f5d54f65b644fae88f215
+    git: https://github.com/jprupp/testbed.git
 snapshots:
 - completed:
     sha256: 5a365a790387c6fee9c1158c97f3701fdb34e523ba85730c8f0e45e1c4c30a7b

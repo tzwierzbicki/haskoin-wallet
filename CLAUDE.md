@@ -21,9 +21,11 @@ and their index) and the working notes, and keeps them without asking:
 
 - Build: `haskell-dev build`
 - All tests: `haskell-dev test`
-- Regtests: `haskell-dev test Regtest`. They need Podman. They run published
-  images, which `regtest/images` pins by digest: the nodes, Valkey and the
-  pod images of Haskoin Store 3. Nothing is built locally.
+- Regtests: `haskell-dev test Regtest`. They need Podman. Their nodes,
+  Valkey and Haskoin Store 3 are programs of the Nix flake of haskoin-store,
+  at the commit that `test/Haskoin/Wallet/RegtestPrograms.hs` pins.
+  testbed fetches them with Nix in Podman: Nix needs no install on the
+  machine.
 - One spec: `haskell-dev test Database.Coin` (a word of the module name;
   `--match "/Haskoin.Wallet.Database.Coin/group/"` narrows it)
 - Format: the whole codebase is formatted with ormolu. Run `haskell-format`
@@ -50,10 +52,10 @@ and their index) and the working notes, and keeps them without asking:
   - Keep the stackage resolver aligned with the one in haskoin-core.
   - We only support Haskoin Store 3, through the API client of haskoin-core,
     at the commit pinned in stack.yaml. `hw` has no Haskell dependency on
-    haskoin-store or haskoin-store-data. The regtests run the store from its
-    images in `regtest/images`: that pin and the pin of haskoin-core move
-    together. We don't write any code to keep backwards-compatibility with
-    older versions.
+    haskoin-store or haskoin-store-data. The regtests run the store built
+    from the haskoin-store commit of `RegtestPrograms.hs`: that commit must
+    pin the haskoin-core of stack.yaml, and the two move together. We don't
+    write any code to keep backwards-compatibility with older versions.
   - Before asking the user to make a decision, consider, in order:
     * Any relevant official specifications
     * How other wallets or bitcoin-core implement the feature (if it makes sense)
@@ -132,6 +134,8 @@ Read a file before any work on what its line names.
 - A new record with a field named like a common variable (`coin`, `value`):
   give its module `NoFieldSelectors`, or each module that imports it warns of
   shadowing. The fields still read with a dot.
+- A network by its name: `networkNamed` (`Keys.hs`), never `netByName` of
+  haskoin-core, which also reads `bchchip`, a network with no portfolio.
 - Testnet3: `btcTest` of haskoin-core warns as deprecated. Use `btcTestnet3` of
   `Haskoin.Wallet.Testnet3`, in tests too. Bitcoin Cash's is `bchTest3`, not deprecated.
 - A local function that reads a field with a dot (`row.field`) needs a type

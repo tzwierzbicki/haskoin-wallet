@@ -399,7 +399,7 @@ healthSpec = do
     -- The same store, just started: it has not yet read the mempool of
     -- its node, its one source
     it "of the web store refuses a store whose JSON says that it is still loading its mempool, with when to try again" $
-      withServerAnswering (healthAnswer (storeReport "btctest4" nodeWell blocksWell databaseWell (mempoolWith False False False 0 0 0 60) fleetWell)) $ \_ url -> do
+      withServerAnswering (healthAnswer (storeReport "btctest4" nodeWell blocksWell databaseWell (mempoolWith False False False False 0 0 0 60) fleetWell)) $ \_ url -> do
         storeOn <- uncheckedWebStores (storesAt (cs url))
         runExceptT (storeHealth (storeOn btcTest4))
           `shouldReturn` Left (Unhealthy ("The store at " <> url <> " is still loading its unconfirmed transactions. Try again in a few minutes"))
@@ -522,22 +522,22 @@ healthSpec = do
     -- missed transactions, and has 3 on their way, 1 of them held. It
     -- still answers every request.
     it "counts as well a store whose mempool may have missed transactions" $
-      storeIsWell (report nodeWell blocksWell databaseWell (mempoolWith False True True 3 1 0 60) fleetWell) `shouldBe` True
+      storeIsWell (report nodeWell blocksWell databaseWell (mempoolWith False True False True 3 1 0 60) fleetWell) `shouldBe` True
 
     -- The one reason is the node: the mempool is no reason
     it "gives no reason about the mempool of a store that is not well" $
-      said (report (nodeWith False True) blocksWell databaseWell (mempoolWith True True True 3 1 0 60) fleetWell)
+      said (report (nodeWith False True) blocksWell databaseWell (mempoolWith True True False True 3 1 0 60) fleetWell)
         `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its node does not answer"
 
     -- 2400 seconds are 40 minutes, and the store allows 1800, 30 minutes,
     -- without a transaction or a block. A store that has every block
     -- answers every request rightly.
     it "counts as well a store whose mempool has seen nothing for longer than it allows" $
-      storeIsWell (report nodeWell blocksWell databaseWell (mempoolWith True True False 0 0 0 2400) fleetWell) `shouldBe` True
+      storeIsWell (report nodeWell blocksWell databaseWell (mempoolWith True True False False 0 0 0 2400) fleetWell) `shouldBe` True
 
     -- 12000 transactions wait, and the store allows 10000
     it "counts as well a store with more transactions waiting to be imported than it allows" $
-      storeIsWell (report nodeWell blocksWell databaseWell (mempoolWith True True False 0 0 12000 60) fleetWell) `shouldBe` True
+      storeIsWell (report nodeWell blocksWell databaseWell (mempoolWith True True False False 0 0 12000 60) fleetWell) `shouldBe` True
 
     -- The node of the store follows a chain that the keeper does not hold
     it "says that the node of the store follows another chain than the fleet" $
@@ -557,7 +557,7 @@ healthSpec = do
     describe "and a store that is still loading the mempool of its nodes" $ do
       let refusal = storeRefusal "https://api.haskoin.com/"
           loading = "The store at https://api.haskoin.com/ is still loading its unconfirmed transactions. Try again in a few minutes"
-          notRead = (mempoolWith False False False 0 0 0 60)
+          notRead = (mempoolWith False False False False 0 0 0 60)
 
       it "refuses a healthy store whose mempool is still loading, and says to try again in a few minutes" $
         refusal (report nodeWell blocksWell databaseWell notRead fleetWell)
@@ -567,11 +567,23 @@ healthSpec = do
         refusal (report nodeWell blocksWell databaseWell mempoolWell fleetWell)
           `shouldBe` Nothing
 
-      -- It had the mempool once and is not synced now, as after a
-      -- reorganisation of the chain: it may lack transactions of its node
-      it "refuses a healthy store whose mempool was full once and is not synced now" $
-        refusal (report nodeWell blocksWell databaseWell (mempoolWith False True True 0 0 0 60) fleetWell)
+      -- It had the mempool once, and may have missed transactions of its
+      -- node since: it reads the mempool of its node again
+      it "refuses a healthy store whose mempool was full once and may have missed transactions since" $
+        refusal (report nodeWell blocksWell databaseWell (mempoolWith False True False True 0 0 0 60) fleetWell)
           `shouldBe` Just loading
+
+      -- A reorganisation of the chain took transactions out of its
+      -- mempool, and it has not taken back all that its node kept
+      it "refuses a healthy store whose mempool a reorganisation of the chain left short" $
+        refusal (report nodeWell blocksWell databaseWell (mempoolWith False True True False 0 0 0 60) fleetWell)
+          `shouldBe` Just loading
+
+      -- It took in all it read of its node but a transaction that it
+      -- refused, which keeps it not synced until the next block
+      it "takes a healthy store whose mempool was full once and is only not synced" $
+        refusal (report nodeWell blocksWell databaseWell (mempoolWith False True False False 0 1 0 60) fleetWell)
+          `shouldBe` Nothing
 
       -- The check of a mempool of another version of the store, whose data
       -- hw cannot read

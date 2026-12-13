@@ -70,7 +70,7 @@ import Numeric.Natural (Natural)
 accountNetwork :: DBAccount -> Network
 accountNetwork =
   fromMaybe (error "Invalid Network in database")
-    . netByName
+    . networkNamed
     . cs
     . dBAccountNetwork
 
@@ -766,7 +766,7 @@ instance FromJSON NetworkView where
 
 -- | The network of a name in JSON
 networkNamedIn :: String -> Parser Network
-networkNamedIn name = maybe (fail ("Unknown network " <> name)) return (netByName name)
+networkNamedIn name = maybe (fail ("Unknown network " <> name)) return (networkNamed name)
 
 instance ToJSON PortfolioView where
   toJSON view =

@@ -45,7 +45,7 @@ import Data.Time (getCurrentTime)
 import qualified Database.Persist as P
 import Haskoin
 import Haskoin.Wallet.Database
-import Haskoin.Wallet.Keys (AccountKind, accountDeriv, indexFits, kindName)
+import Haskoin.Wallet.Keys (AccountKind, accountDeriv, indexFits, kindName, networkNamed)
 import Haskoin.Wallet.Util (liftMaybe)
 import Numeric.Natural (Natural)
 
@@ -171,7 +171,7 @@ placePairs place = portfolioRefPairs (placePortfolio place) <> ["network" .= (pl
 parsePlace :: Object -> Parser Place
 parsePlace o = do
   name <- o .: "network"
-  net <- maybe (fail ("Unknown network " <> name)) return (netByName name)
+  net <- maybe (fail ("Unknown network " <> name)) return (networkNamed name)
   (`Place` net) <$> parsePortfolioRef o
 
 -- | The keys of an account in the JSON of an answer: those of its place,

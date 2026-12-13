@@ -1007,6 +1007,12 @@ readingSpec =
       psbtTxFile Nothing [[knownSeed]] (withGlobals (insertProprietary hwIdentifier networkField "doge" psbt.globals) psbt)
         `shouldBe` Left "Unknown network doge"
 
+    -- haskoin-core reads bchchip, the chipnet of Bitcoin Cash
+    it "refuses a network of haskoin-core that a portfolio does not have" $ do
+      psbt <- written knownSeed paymentFile
+      psbtTxFile Nothing [[knownSeed]] (withGlobals (insertProprietary hwIdentifier networkField "bchchip" psbt.globals) psbt)
+        `shouldBe` Left "Unknown network bchchip"
+
     it "refuses a fee rate that is not a 64-bit integer, transactions replaced that are not ids, and a label that is not text" $ do
       psbt <- written knownSeed paymentFile
       let withGlobal subtype value = withGlobals (insertProprietary hwIdentifier subtype value psbt.globals) psbt

@@ -43,19 +43,28 @@ are in the working notes of `CLAUDE.md`.
 
 ## Regtests
 
-- The regtest containers are pods of podman-test (`Test.Podman`). What a killed
-  run left: `podman pod ps --filter label=podman-test.run`, then `podman pod rm`.
+- The regtest containers are pods of testbed (`Testbed.Container`). What a killed
+  run left: `podman pod ps --filter label=testbed.run`, then `podman pod rm`.
 - Regtests all fail with "The store of btc is not in step with its node": the
   store did not start, as with an option its version dropped (`regtest/README.md`).
 - Regtests fail with "The regtest pod did not start, on a machine where Podman
   runs containers" (`NoChains`, `onChains`): run the named group with `--match`,
-  or `Regtest --jobs 4`. Only no Podman or `HW_NO_REGTEST` leaves them pending.
+  or `Regtest --jobs 4`. Only no Podman, testbed on Docker or `HW_NO_REGTEST`
+  leaves them pending.
 - `startAgain` starts again only a chain marked changed (`touch`): by `rpc`
   not in `readOnly`, a container replaced, stopped or started, an `hw` run
   naming its network (`hwRunsFile`), or a non-empty node mempool. A new helper
   that changes a chain another way must `touch` it, or the next test inherits it.
-- The images are pinned by digest in `regtest/images`, read by `RegtestImages.hs`.
+- Every regtest container runs a program of haskoin-store's flake at
+  `storeCommit` (`RegtestPrograms.hs`), through testbed's `Flake`. A
+  container that the harness starts itself (`runContainer`) mounts the Nix
+  volume and runs the program as entry point, as testbed does: never an
+  `entrypoint` of the spec. Its base is BusyBox: a tool is called by its Nix path.
   Why a run left the regtests pending: `regtest/README.md` › Run the tests.
+- `regtestOf` fetches every program once, in one thread. A first `realise`
+  while another thread starts a container leaks testbed's Nix lock into that
+  container's `conmon` before testbed `2321f23`: every run then hung, idle
+  (see `lslocks`). Keep the fetch: the first test pays none.
 - A store that starts answers `/health` with a check of type `preparation`
   until it follows its node: wait for it to go, as `startStoreWith` does.
 - Each regtest store has its own URL, with no `/NET/` path. A test server in
@@ -66,5 +75,5 @@ are in the working notes of `CLAUDE.md`.
 - A sync just after `forgetMempool`, `restartNode` or `startService` refused
   ("not following its node yet: it is checking"): a store image before
   haskoin-store 25100169 passed `waitSynced` a moment before its check. The
-  images pinned since rehearsal-20261211c carry the fix. Such syncs still go
+  stores pinned since then carry the fix. Such syncs still go
   through `syncedOn`, so that a refusal fails in the store's words.

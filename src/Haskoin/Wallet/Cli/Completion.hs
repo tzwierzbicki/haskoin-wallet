@@ -90,7 +90,7 @@ import Data.Maybe (fromMaybe, listToMaybe)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
 import qualified Data.Text as Text
-import Haskoin (ChainFamily (..), Network (..), OutPoint (..), Tx, TxHash, allNets, netByName, txHash, txHashToHex)
+import Haskoin (ChainFamily (..), Network (..), OutPoint (..), Tx, TxHash, allNets, txHash, txHashToHex)
 import Haskoin.Wallet.Cli.Parser.Completion (completionParts)
 import Haskoin.Wallet.Config (Config (..), configAsItIs, databaseFile, isShown)
 import Haskoin.Wallet.Database (DB, DBAccount, DBAccountId, Pool (..), runDBReadOnly)
@@ -104,7 +104,7 @@ import Haskoin.Wallet.Database.Portfolio (Portfolio (..), activePortfolioId, get
 import Haskoin.Wallet.Database.RawTx (lookupRawTx)
 import Haskoin.Wallet.Database.Tag (tagsStarting)
 import Haskoin.Wallet.Database.TxInfo (mempoolSummaries, ownTransaction, txidsStarting)
-import Haskoin.Wallet.Keys (AccountKind, indexFits, kindNamed, portfolioNetworks)
+import Haskoin.Wallet.Keys (AccountKind, indexFits, kindNamed, networkNamed, portfolioNetworks)
 import Haskoin.Wallet.ShortId (ShortId, pickCoin, pickHash, shortCoinText, shortHashText, shortIdDigits, shortIdOf, walletTxsNamed)
 import Haskoin.Wallet.Tx.BumpFee (marksReplaceable)
 import Haskoin.Wallet.Tx.SignData (TxSignData (..), isSigned, shownHash)
@@ -193,7 +193,7 @@ optionsTyped :: [String] -> Typed
 optionsTyped typed =
   Typed
     { typedWallet = typedIndex "wallet" =<< valueOf "--wallet" Nothing,
-      typedNetwork = netByName . map toLower =<< valueOf "--network" (Just "-n"),
+      typedNetwork = networkNamed . map toLower =<< valueOf "--network" (Just "-n"),
       typedKind = kindNamed . cs =<< valueOf "--type" (Just "-t")
     }
   where

@@ -4,20 +4,20 @@
 
 -- | Live regtest chains for the tests of @Haskoin.Wallet.Regtest@: a
 -- Bitcoin Core and a Bitcoin Cash Node, a haskoin-store 3 for each, and the
--- Valkey of both stores, each in a container of one Podman pod. The images
--- are published ones, pulled by their digest ("Haskoin.Wallet.RegtestImages"):
--- the nodes and Valkey are the test images of haskoin-store, and the stores
--- its regtest pod images. The tests run the hw of the build against the two
--- stores, each at its own address, and drive the nodes over their JSON-RPC.
+-- Valkey of both stores, each in a container of one Podman pod. Each
+-- container runs a program of the Nix flake of haskoin-store
+-- ("Haskoin.Wallet.RegtestPrograms"). The tests run the hw of the build
+-- against the two stores, each at its own address, and drive the nodes
+-- over their JSON-RPC.
 --
--- The pod is run by the library podman-test ("Test.Podman"), as the
--- integration tests of haskoin-store run theirs: it pulls the images,
+-- The pod is run by the library testbed ("Testbed.Container"), as the
+-- integration tests of haskoin-store run theirs: it fetches the programs,
 -- starts the containers, says which ports Podman gave them, and removes the
 -- pod when the tests of the spec end. It also removes the pods of a run
 -- that was killed, at the start of the next one. What a test changes, it
 -- changes with Podman and with the programs' own commands, and no script
 -- runs in a container: a node or a store that must start with other
--- options is a new container of the same image in its place ('replace'),
+-- options is a new container of the same program in its place ('replace'),
 -- the Valkey is emptied with its own @valkey-cli@, and a node is driven
 -- over its RPC.
 --
@@ -33,8 +33,9 @@
 -- The tests are skipped, each marked pending with the reason, when Podman
 -- cannot run containers here, or when @HW_NO_REGTEST@ is set. When Podman
 -- runs containers and the pod does not start, each test fails, with the
--- reason. The first run on a computer pulls the five images
--- (some hundreds of megabytes); later runs find them.
+-- reason. The first run on a computer fetches the programs (some hundreds
+-- of megabytes), and compiles the store if no cache holds it (up to half an
+-- hour); later runs find them.
 --
 -- A regtest chain has rules that cost a timeout each to find. They are in
 -- @regtest\/README.md@, and the functions here keep them:
@@ -178,7 +179,7 @@ import Haskoin.Wallet.Database.Portfolio (Place (..))
 import Haskoin.Wallet.Database.TxInfo (ChainStatus (..), ListedTx (..), PendingStatus (..), TxInfo (..), TxStatus (..), TxSummary (..), TxType, pendingShownHash, pendingSigned)
 import Haskoin.Wallet.HwTestUtils (awayOnce, hwJson, hwRunsFile, setConfigKey, setDefaultNetwork, setShownNetworks, useStoreOf, withHome)
 import Haskoin.Wallet.Keys (MnemonicPass)
-import Haskoin.Wallet.RegtestImages (publishedImage)
+import Haskoin.Wallet.RegtestPrograms (cashNodeImage, coreImage, storeImage, valkeyImage, valkeyProgram)
 import Haskoin.Wallet.Sync (SyncRes (..))
 import Haskoin.Wallet.TestUtils (testMnemonic, testMnemonic2)
 import Haskoin.Wallet.Workflow.TestUtils (answer, coinsShown, newPortfolioOf, nosigOf, receiveWith, seedOnceOf, txOf, txidOf)
@@ -187,16 +188,17 @@ import Network.HTTP.Types (hContentType, statusCode, statusIsSuccessful)
 import qualified Network.Wai as Wai
 import Network.Wai.Handler.Warp (testWithApplication)
 import Numeric.Natural (Natural)
-import System.Directory (createFileLink, removePathForcibly)
+import System.Directory (createDirectoryIfMissing, createFileLink, removePathForcibly)
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath (takeDirectory, (</>))
 import Test.Hspec (Expectation, expectationFailure, pendingWith, shouldReturn)
-import Test.Podman (Address (..), ContainerSpec (..), Endpoint (..), Pod, PodError, PodSpec (..), Readiness (..), container, containerName, pod, podName, socketFolder, socketInside, withPod)
-import qualified Test.Podman as Podman
-import Test.Podman.Command (PodmanError, podmanStatus, podmanUsable)
-import Test.Podman.Image (ensureImage)
-import Test.Podman.Run (runLabel, runName)
+import Testbed.Container (Address (..), ContainerSpec (..), Endpoint (..), Engine (..), GroupError, GroupSpec (..), Image (..), Readiness (..), container, containerGroup, containerName, groupName, socketFolder, socketInside, whichEngine, withGroup)
+import qualified Testbed.Container as Container
+import Testbed.Container.Command (EngineError, engineStatus, engineUsable)
+import Testbed.Container.Flake (nixVolume, realise)
+import Testbed.Container.Image (ensureImage)
+import Testbed.Container.Run (runLabel, runName)
 import qualified Toml
 import UnliftIO.Async (mapConcurrently_)
 
@@ -223,7 +225,7 @@ chainName Bch = "bch"
 -- | The running pod, and how to reach it from here
 data Regtest = Regtest
   { -- | The pod, for the names of its containers
-    regtestPod :: Pod,
+    regtestPod :: Container.Group,
     -- | The folder of the pod on this computer, which its containers see
     -- as 'socketFolder': the data of the nodes and of the stores
     regtestFolder :: FilePath,
@@ -236,9 +238,11 @@ data Regtest = Regtest
     -- | The time the clock of each node is set to, to start the node again
     -- at that time
     regtestClock :: IORef [(Chain, Integer)],
-    -- | The reference of each image already ensured, by its name, so that
-    -- a container starts without asking Podman about its image again
-    regtestImages :: IORef [(String, String)],
+    -- | The image of each container already ensured, by the image of its
+    -- spec, so that a container starts without asking Podman about its
+    -- image again: its reference, and the path of its program in the
+    -- volume of Nix. 'regtestOf' ensures them all before any test.
+    regtestImages :: IORef [(String, (String, Maybe FilePath))],
     -- | The chains that may have changed since they last started again:
     -- 'startAgain' starts only these again, as one that nothing touched is
     -- as it was when it started
@@ -274,9 +278,9 @@ withRegtest tests = do
             if ran
               then throwIO failure
               else tests (Left (NotStarted ("The regtest pod did not start, on a machine where Podman runs containers: " <> show failure)))
-      withPod regtestPodSpec onPod
-        `catches` [ Handler (\failure -> notStarted (failure :: PodError)),
-                    Handler (\failure -> notStarted (failure :: PodmanError))
+      withGroup regtestPodSpec onPod
+        `catches` [ Handler (\failure -> notStarted (failure :: GroupError)),
+                    Handler (\failure -> notStarted (failure :: EngineError))
                   ]
 
 -- | Run one test on two empty chains, with the clock of both nodes at its
@@ -315,7 +319,8 @@ startAgain chains = do
     void . podmanChecked $
       ["rm", "--force", "--ignore", "--time", "0"] <> [containerName (regtestPod chains) (name chain) | chain <- again, name <- [storeName, nodeName]]
     -- Each store keeps its keys in Valkey under the name of its network
-    forM_ again $ \chain -> void $ inContainer chains "valkey" (forget chain)
+    valkeyCli <- (</> "valkey-cli") . takeDirectory <$> realise valkeyProgram
+    forM_ again $ \chain -> void $ inContainer chains "valkey" (forget valkeyCli chain)
     forM_ again $ \chain -> do
       removePathForcibly (regtestFolder chains </> nodeFolder chain)
       removePathForcibly (regtestFolder chains </> storeFolder chain)
@@ -325,20 +330,29 @@ startAgain chains = do
     writeIORef (regtestTouched chains) []
   where
     fresh chain = do
+      -- the node does not make its data directory
+      createDirectoryIfMissing True (regtestFolder chains </> nodeFolder chain)
       runContainer chains (nodeContainer chain epoch [])
       nodeStarted chains chain
       runContainer chains (storeContainer chain defaultAge defaultAge)
       waitSynced chains chain
-    forget chain = ["valkey-cli", "-s", socketInside "redis", "EVAL", "for _, k in ipairs(redis.call('KEYS', ARGV[1])) do redis.call('DEL', k) end", "0", "hs3:" <> networkOf chain <> ":*"]
+    forget valkeyCli chain = [valkeyCli, "-s", socketInside "redis", "EVAL", "for _, k in ipairs(redis.call('KEYS', ARGV[1])) do redis.call('DEL', k) end", "0", "hs3:" <> networkOf chain <> ":*"]
 
 -- | Whether the regtests can run here, or why not: a variable set to skip
--- them, or a Podman that cannot run containers
+-- them, no engine that can run containers, or Docker as the engine that
+-- testbed chose. The harness starts the nodes and the stores itself in the
+-- pod, a thing of Podman alone ('runContainer').
 regtestUsable :: IO (Either String ())
 regtestUsable = do
   skip <- lookupEnv "HW_NO_REGTEST"
   case skip of
     Just set | set `notElem` ["", "0"] -> return (Left "HW_NO_REGTEST is set")
-    _ -> podmanUsable
+    _ -> engineUsable >>= either (return . Left) (const podmanChosen)
+  where
+    podmanChosen =
+      whichEngine >>= \case
+        Podman -> return (Right ())
+        Docker -> return (Left "The regtests need Podman, and testbed chose Docker: TESTBED_ENGINE=podman chooses Podman")
 
 {- The pod -}
 
@@ -353,17 +367,17 @@ regtestUsable = do
 -- interface, so that several test runs share a computer: hw takes its
 -- store as a URL, and so do the tests the RPC of a node, so a socket would
 -- not do. Valkey listens on a socket of the pod alone. Podman publishes
--- the ports of a pod when it makes the pod, and podman-test takes them
+-- the ports of a pod when it makes the pod, and testbed takes them
 -- from the containers of the spec: the container of Valkey carries those
 -- of the nodes and of the stores.
 --
 -- The pod is ready when the socket of Valkey takes connections.
--- 'startAgain' waits for the nodes and the stores. podman-test would wait
+-- 'startAgain' waits for the nodes and the stores. testbed would wait
 -- for a published port with a helper container of one more image, and the
 -- tests pull only the images of their table.
-regtestPodSpec :: PodSpec
+regtestPodSpec :: GroupSpec
 regtestPodSpec =
-  (pod "hw-regtest" [valkeyContainer {endpoints = valkeyContainer.endpoints <> published}])
+  (containerGroup "hw-regtest" [valkeyContainer {endpoints = valkeyContainer.endpoints <> published}])
     { ready = [Accepts "redis"],
       readyWithin = 120
     }
@@ -377,7 +391,7 @@ regtestPodSpec =
 -- both.
 valkeyContainer :: ContainerSpec
 valkeyContainer =
-  (container "valkey" (publishedImage "valkey"))
+  (container "valkey" valkeyImage)
     { command = ["--port", "0", "--unixsocket", socketInside "redis", "--unixsocketperm", "777", "--save", "", "--appendonly", "no", "--maxmemory", "128mb"],
       memory = Just "256m",
       endpoints = [Native "redis"]
@@ -386,12 +400,10 @@ valkeyContainer =
 -- | The container of the node of a chain, with its clock at the time given
 -- and more options, such as @-minrelaytxfee=0.0002@.
 --
--- A shell makes the data directory in the folder of the pod, which the
--- nodes do not make themselves, and gives way to @bitcoind@, which is then
--- the first process of the container and takes the signals sent to it. It
--- runs as root of its container, which is the user of the tests on this
--- computer, as the store must read its block files, and the tests remove
--- them.
+-- Its data directory is in the folder of the pod, made before it starts
+-- ('startAgain'). It runs as root of its container, which is the user of
+-- the tests on this computer, as the store must read its block files, and
+-- the tests remove them.
 --
 -- The node has no peers. Its last block is always old, as the clock of the
 -- tests is in 2026 and the first block of regtest of 2011; @-maxtipage@ of
@@ -400,15 +412,11 @@ valkeyContainer =
 -- over ZeroMQ, on a socket of the pod, with the topics the store reads.
 nodeContainer :: Chain -> Integer -> [String] -> ContainerSpec
 nodeContainer chain time more =
-  (container (nodeName chain) (publishedImage (if chain == Btc then "bitcoin-core" else "bitcoin-cash-node")))
-    { entrypoint = Just "/bin/sh",
-      memory = Just "1g",
+  (container (nodeName chain) (if chain == Btc then coreImage else cashNodeImage))
+    { memory = Just "1g",
       options = ["--user", "0:0"],
       command =
-        [ "-c",
-          "mkdir -p " <> dataDir <> " && exec bitcoind \"$@\"",
-          "node",
-          "-regtest",
+        [ "-regtest",
           "-datadir=" <> dataDir,
           "-printtoconsole",
           "-server",
@@ -448,17 +456,16 @@ nodeContainer chain time more =
 -- | The container of the store of a chain, with limits on the age of its
 -- last block and of its last transaction, in seconds.
 --
--- The store is the program of its pod image, run as root of its container
--- as the node is. It trusts its node: it reads the chain over the RPC of
+-- The store is the program @haskoin-store@ of the flake, run as root of
+-- its container as the node is. It trusts its node: it reads the chain over the RPC of
 -- the node and from its block files, and hears of each change over
 -- ZeroMQ. It has no prices, which would ask a server on the Internet, and
 -- a small cache of blocks. Its Haskell runtime takes two cores and a small
 -- allocation area: by itself it takes every core, and 64 MiB for each.
 storeContainer :: Chain -> Int -> Int -> ContainerSpec
 storeContainer chain blockAge txAge =
-  (container (storeName chain) (publishedImage ("store-" <> networkOf chain)))
-    { entrypoint = Just "/bin/haskoin-store",
-      memory = Just "1g",
+  (container (storeName chain) storeImage)
+    { memory = Just "1g",
       options = ["--user", "0:0"],
       command =
         [ "--net",
@@ -522,9 +529,9 @@ storeEndpoint chain = "store-" <> chainName chain
 -- again leaves the connections to its published port open on this side,
 -- and the next request on one of them waited thirty seconds for an
 -- answer.
-regtestOf :: Pod -> IO Regtest
+regtestOf :: Container.Group -> IO Regtest
 regtestOf running = do
-  folder <- case Podman.address running "redis" of
+  folder <- case Container.address running "redis" of
     UnixSocket path -> return (takeDirectory path)
     TcpPort _ _ -> ioError (userError "The endpoint redis is a port, not a socket in the folder of the pod")
   core <- urlOf (rpcEndpoint Btc)
@@ -536,26 +543,33 @@ regtestOf running = do
   images <- newIORef []
   touched <- newIORef [Btc, Bch]
   writeFile (folder </> hwRunsFile) ""
-  return
-    Regtest
-      { regtestPod = running,
-        regtestFolder = folder,
-        regtestStore = \chain -> if chain == Btc then coreStore else cashStore,
-        regtestRpc = \chain -> if chain == Btc then core else cash,
-        regtestManager = manager,
-        regtestClock = clock,
-        regtestImages = images,
-        regtestTouched = touched
-      }
+  let chains =
+        Regtest
+          { regtestPod = running,
+            regtestFolder = folder,
+            regtestStore = \chain -> if chain == Btc then coreStore else cashStore,
+            regtestRpc = \chain -> if chain == Btc then core else cash,
+            regtestManager = manager,
+            regtestClock = clock,
+            regtestImages = images,
+            regtestTouched = touched
+          }
+  -- Fetch every program now, in this one thread, before any test: the
+  -- first test pays no fetch, and no fetch runs while another thread of
+  -- 'startAgain' starts a container. A testbed before 2321f23 leaked its
+  -- lock of the volume of Nix into such a container, and every later
+  -- fetch, in every process, waited for it.
+  mapM_ (imageOf chains) [coreImage, cashNodeImage, storeImage]
+  return chains
   where
-    urlOf endpoint = case Podman.address running endpoint of
+    urlOf endpoint = case Container.address running endpoint of
       TcpPort host port -> return ("http://" <> host <> ":" <> show port <> "/")
       UnixSocket path -> ioError (userError ("The endpoint " <> endpoint <> " is the socket " <> path <> ", not a port"))
 
 -- | Put a new container of the spec in the place of the container of that
 -- name in the pod, which is removed at once if it is still there: a node or
 -- a store that starts with other options, or from empty. The container
--- has what podman-test gives every container of a pod: its label, which
+-- has what testbed gives every container of a pod: its label, which
 -- removes it with the pod, and the folder of the pod.
 replace :: Regtest -> ContainerSpec -> IO ()
 replace chains spec = do
@@ -564,15 +578,16 @@ replace chains spec = do
   runContainer chains spec
 
 -- | Start a container of the spec in the pod, where no container of that
--- name is
+-- name is. A program of a flake runs from the volume of Nix, mounted
+-- read-only, as its entry point, as testbed starts it.
 runContainer :: Regtest -> ContainerSpec -> IO ()
 runContainer chains spec = do
-  ref <- imageOf chains spec
+  (ref, program) <- imageOf chains spec.image
   void . podmanChecked $
     [ "run",
       "--detach",
       "--pod",
-      podName (regtestPod chains),
+      groupName (regtestPod chains),
       "--name",
       containerName (regtestPod chains) spec.name,
       "--label",
@@ -582,22 +597,27 @@ runContainer chains spec = do
     ]
       <> maybe [] (\limit -> ["--memory", limit]) spec.memory
       <> concat [["--env", key <> "=" <> value] | (key, value) <- spec.env]
-      <> maybe [] (\program -> ["--entrypoint", program]) spec.entrypoint
+      <> maybe [] (\path -> ["--volume", nixVolume <> ":/nix:ro", "--entrypoint", path]) program
       <> spec.options
       <> [ref]
       <> spec.command
 
--- | The reference of the image of a container, ensured once for the pod
-imageOf :: Regtest -> ContainerSpec -> IO String
-imageOf chains spec = do
-  let key = show spec.image
+-- | The reference of the image of a container, and the path of its
+-- program if it is one of a flake, which Nix fetches: ensured once for the
+-- pod
+imageOf :: Regtest -> Image -> IO (String, Maybe FilePath)
+imageOf chains image = do
+  let key = show image
   known <- lookup key <$> readIORef (regtestImages chains)
   case known of
-    Just ref -> return ref
+    Just ensured -> return ensured
     Nothing -> do
-      ref <- ensureImage spec.image
-      modifyIORef' (regtestImages chains) ((key, ref) :)
-      return ref
+      ref <- ensureImage image
+      program <- case image of
+        Flake flake -> Just <$> realise flake
+        _ -> return Nothing
+      modifyIORef' (regtestImages chains) ((key, (ref, program)) :)
+      return (ref, program)
 
 -- | Note that a chain may have changed, so that 'startAgain' starts it again
 touch :: Regtest -> Chain -> IO ()
@@ -641,7 +661,7 @@ stopContainer chains name = touchContainer chains name >> void (podmanChecked ["
 -- printed. A call that has not ended after ten minutes is stuck, and
 -- throws.
 podman :: [String] -> IO (ExitCode, String, String)
-podman = podmanStatus 600
+podman = engineStatus 600
 
 -- | Run podman with the arguments, which must succeed, and give what it
 -- printed
@@ -1033,7 +1053,7 @@ nodeStarted :: Regtest -> Chain -> IO ()
 nodeStarted chains chain = do
   up <- waitFor 10000 90 (either (const False) (const True) <$> attempt (rpc chains chain "getblockchaininfo" []))
   unless up $ do
-    said <- Podman.logs (regtestPod chains) (nodeName chain)
+    said <- Container.logs (regtestPod chains) (nodeName chain)
     ioError (userError ("The node of " <> chainName chain <> " did not start: " <> unlines (lastLines 20 said)))
   wallets <- rpc chains chain "listwallets" []
   when (wallets == Json.Array mempty) $ do
