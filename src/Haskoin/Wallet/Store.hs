@@ -38,6 +38,7 @@ import Haskoin.Store.Api.Transactions (Published (..), getTxs, getTxsBlock, getT
 import qualified Haskoin.Store.Data as Store
 import Haskoin.Store.WebCommon (GetAddrTxs (..), GetAddrsBalance (..), GetAddrsUnspent (..), GetBlockBest (..), GetBlockHeights (..), GetBlockLatest (..), GetHealth (..), GetTxs (..), GetTxsBlock (..), GetTxsRaw (..), HeightsParam (..), LimitParam (..), LimitsParam (..), NoTx (..), PostTx (..))
 import Haskoin.Wallet.Config
+import Haskoin.Wallet.Indexer.Address (indexerOfAddress)
 import Network.HTTP.Types.Status (statusCode)
 import Numeric.Natural (Natural)
 import UnliftIO.Async (pooledMapConcurrentlyN)
@@ -634,6 +635,26 @@ storeClient (Connections cell) net host =
           recovery = Nothing
         }
 
+-- | The whole report of the health check of the store at an address, or
+-- why there is none: the reason alone when the address cannot be reached,
+-- as "the connection failed", else the message of the failure. It is for
+-- indexerstatus, which shows what the indexer of hw says of itself: the
+-- text of each check, and the data of the checks that only the indexer
+-- has. A command that asks the chain takes 'storeHealth', which says
+-- whether the store can be asked.
+healthIn :: Network -> Text -> IO (Either String Store.Health)
+healthIn net host = do
+  connections <- newConnections
+  answer <-
+    storeClient connections net host >>= \case
+      Left why -> return (Left (Left why))
+      Right client -> first Right <$> storeCall client getHealth GetHealth
+  return $ case answer of
+    Right health -> Right health
+    Left failure -> case askFailure host failure of
+      HostUnreached reason -> Left reason
+      CallFailed message -> Left message
+
 -- | The message of an answer of the store that hw could not read, and
 -- why
 unreadableAnswer :: Text -> String -> String
@@ -662,9 +683,15 @@ unreadableError host status = "The store at " <> cs host <> " answered with an e
       | otherwise = ""
 
 -- | The message of a store hw could not reach, at the address given, with
--- why ('unreachedReason')
+-- why ('unreachedReason'). The address of the indexer of hw is one where
+-- nothing answers while the indexer does not run: the message then says
+-- which command tells why ('Haskoin.Wallet.Indexer.Address.indexerOfAddress').
 unreachableStore :: Text -> String -> String
-unreachableStore host reason = "The store at " <> cs host <> " could not be reached: " <> reason
+unreachableStore host reason =
+  "The store at " <> cs host <> " could not be reached: " <> reason <> maybe "" indexerHint (indexerOfAddress host)
+  where
+    indexerHint net =
+      ". It is the indexer that hw runs for " <> net.name <> ", which may not run. To see why:\n  hw indexerstatus --network " <> net.name
 
 -- | How many addresses or transactions one request to the store asks
 -- about. A question about more of them goes in several requests. The store

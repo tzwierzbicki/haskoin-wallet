@@ -52,6 +52,9 @@ and with 1 when it did not. These are failures:
 - a `sync` or a `recover` that left out a network because its server is down,
   or on another chain than at the last sync.
 
+[`runindexer`](indexer.md#hw-runindexer) has one more code: 2, when the
+indexer stopped on a failure that comes again at each start, until you act.
+
 A help that you ask for is an answer: `hw --help`, `hw COMMAND --help` and
 `hw` alone print it on stdout and exit with 0.
 
@@ -186,20 +189,22 @@ script, --yes answers this question.`
 | Replace the database with a copy | `restoredatabase` | `--yes` |
 | Delete from the database | `deleteportfolio`, `deletewallet`, `deletetx`, `deletetag`, `deletecontact` | `--yes` |
 | Replace the `--input` file | `signtx`, `signsweep` | `--yes`, or `--output` to write the signed file elsewhere |
+| Set up the indexer of a network, read its chain again, or delete it | `startindexer`, `resyncindexer`, `deleteindexer` | `--yes` |
 
 **The setup reads its answers on the input.** When the input is not a
 terminal, the [setup](configuration.md#the-setup) reads the answers to its questions from
-it, one on each line: four lines, then the server of each network that the
-first line chose. So a script that installs `hw` with two networks writes six
-lines. An empty line takes the default of its question, which is the public
-server for a network it has. When the first line names one network, the
-setup does not ask for the default network, which is that network. The
-script then writes no line for it: four lines in all.
+it, one on each line: four lines, then `indexer` or `servers`. With
+`servers`, a line follows for the server of each network that the first line
+chose. With `indexer`, a line follows only for a network that the indexer
+does not run on, `btctest` or `bchtest3`. An empty line takes the default of
+its question: the indexer, and the public server for a network it has. When
+the first line names one network, the setup does not ask for the default
+network, which is that network, and the script writes no line for it.
 
 ```console
-printf '%s\n' 'btc bch' btc bip84 yes '' none | hw   # the networks, the default network, the default type, a journal for ledger, the public server for btc, no server for bch
-printf '\n\n\n\n\n\n' | hw                          # btc and bch, btc, bip44, no journal, the public server for both
-printf '%s\n' btcreg '' '' http://localhost:3000/ | hw   # one network, which is the default: the default type, no journal, a server of your own
+printf '\n\n\n\n\n' | hw                            # btc and bch, btc, bip44, no journal, the indexer of hw for both
+printf '%s\n' 'btc bch' btc bip84 yes servers '' none | hw   # the networks, the default network, the default type, a journal for ledger, servers: the public server for btc, no server for bch
+printf '%s\n' btcreg '' '' servers http://localhost:3000/ | hw   # one network, which is the default: the default type, no journal, servers: a server of your own
 ```
 
 A setup whose input ends before the last answer writes nothing.

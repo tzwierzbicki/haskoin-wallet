@@ -69,13 +69,13 @@ newFileSpec =
         `shouldBe` Right
           ( def
               { configHosts =
-                  [ (btc, Just "https://api.haskoin.com/btc/"),
-                    (bch, Just "https://api.haskoin.com/bch/"),
+                  [ (btc, Just (ServerAt "https://api.haskoin.com/btc/")),
+                    (bch, Just (ServerAt "https://api.haskoin.com/bch/")),
                     (btcTestnet3, Nothing),
-                    (btcTest4, Just "https://api.haskoin.com/btctest4/"),
+                    (btcTest4, Just (ServerAt "https://api.haskoin.com/btctest4/")),
                     (btcRegTest, Nothing),
                     (bchTest3, Nothing),
-                    (bchTest4, Just "https://api.haskoin.com/bchtest4/"),
+                    (bchTest4, Just (ServerAt "https://api.haskoin.com/bchtest4/")),
                     (bchRegTest, Nothing)
                   ]
               },
@@ -114,14 +114,32 @@ keySpec =
     it "gives no server to a network whose key is the word none, as when the key is missing" $
       (`networkHost` btc) <$> decodeConfig "host-btc = \"none\"" `shouldBe` Right Nothing
 
+    -- The indexer that hw runs on this computer answers at a port of its own
+    it "gives a network the indexer of hw when its key is the word local, in any case" $
+      ((`networkServer` btc) <$> decodeConfig "host-btc = \"local\"", (`networkServer` bch) <$> decodeConfig "host-bch = \"Local\"")
+        `shouldBe` (Right (Just LocalIndexer), Right (Just LocalIndexer))
+
+    it "asks the indexer of hw at its address on this computer, the port of its network" $
+      ((`networkHost` btc) <$> decodeConfig "host-btc = \"local\"", (`networkHost` bchRegTest) <$> decodeConfig "host-bchreg = \"local\"")
+        `shouldBe` (Right (Just "http://127.0.0.1:3100/"), Right (Just "http://127.0.0.1:3105/"))
+
+    -- haskoin-indexer has no node of testnet3
+    it "cannot be the indexer of hw on testnet3, which it does not run on" $
+      decodeConfig "host-btctest = \"local\""
+        `shouldBe` Left "at line 1: the key \"host-btctest\" is \"local\", but the indexer of hw does not run on btctest. It runs on btc, bch, btctest4, bchtest4, btcreg and bchreg."
+
     it "cannot be an address of the server that is not a text" $
       decodeConfig "host-btc = 3000"
-        `shouldBe` Left "at line 1: the key \"host-btc\" must be the address of a server, which starts with http:// or https://, or \"none\" for no server"
+        `shouldBe` Left "at line 1: the key \"host-btc\" must be the address of a server, which starts with http:// or https://, \"local\" for the indexer of hw, or \"none\" for no server"
+
+    it "names no indexer of hw in its refusal on testnet3, where the indexer does not run" $
+      decodeConfig "host-btctest = 3000"
+        `shouldBe` Left "at line 1: the key \"host-btctest\" must be the address of a server, which starts with http:// or https://, or \"none\" for no server"
 
     -- hw can send a request to a web address only
     it "cannot be an address of the server without http:// or https://" $
       decodeConfig "gap = 20\nhost-bch = \"localhost:3000\""
-        `shouldBe` Left "at line 2: the key \"host-bch\" must be the address of a server, which starts with http:// or https://, or \"none\" for no server"
+        `shouldBe` Left "at line 2: the key \"host-bch\" must be the address of a server, which starts with http:// or https://, \"local\" for the indexer of hw, or \"none\" for no server"
 
     -- The key of every network, before each network had a server of its own
     it "leaves aside the key host without a network, as a key hw does not know" $
@@ -842,9 +860,11 @@ version = 1
 # for each network, with the full address of its server. hw asks that address
 # as it is, and adds nothing to it. A server sees the addresses hw asks it
 # about. So a network has no server until a line here names one: sync and
-# recover leave it alone. "none" says the same as no line. hw setconfig --host
-# NETWORK=URL sets one.
-# Accepted: an address that starts with http:// or https://, or "none"
+# recover leave it alone. "local" names the indexer that hw runs on this
+# computer, which hw startindexer starts, on every network but btctest and
+# bchtest3. "none" says the same as no line. hw setconfig --host NETWORK=URL
+# sets one.
+# Accepted: an address that starts with http:// or https://, "local" or "none"
 # Default: no server for any network. The lines below are not defaults: those
 # of btc, bch, btctest4 and bchtest4 propose the public server, which has
 # these networks. hw asks it about a network only once the line of that

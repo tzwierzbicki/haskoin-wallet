@@ -1,7 +1,8 @@
 # Questions about the settings
 
 The questions hw asks about the keys of `config.toml`: the setup of a first
-run (four questions, then the server of each network chosen) and `setconfig`
+run (four questions, the indexer or servers, then the server of each network
+that takes one) and `setconfig`
 without an option (one for each setting, and one for the server of each
 shown network). The memory `setconfig-questions` has the decisions of the
 maintainer.
@@ -42,10 +43,13 @@ maintainer.
 - The file of a test home sets the default network, the networks shown and
   the eight servers. A first `setconfig` with `keepAll` writes the nine other
   keys. A test of one written key, or of "Nothing changed", runs that first.
-- The setup reads four lines, then one for each network of the first line:
-  six for the default, `hw home [] ["", "", "", "", "", ""]`. With fewer, the
-  input ends before the answer and nothing is written. On a terminal, each
-  server is a step that waits for "Server of NET, or none [".
+- The setup reads five lines, the fifth `indexer` or `servers` (not asked when
+  no network chosen has the indexer), then a server for each network chosen
+  with `servers`, and for `btctest` and `bchtest3` with `indexer`: five for the
+  default, `hw home [] ["", "", "", "", ""]`. With fewer, the input ends
+  before the answer and nothing is written. On a terminal, the fifth is a
+  menu, and each server a step that waits for "Server of NET, ". The prompt
+  is "local or none" where the indexer runs, "or none" on testnet3.
 - One network shown: the default network is not asked (`askOneIfSeveral`,
   `Cli/Question.hs`), in the setup and in `setconfig`. A test then types one
   line less and presses Enter on one menu less, or waits 60 seconds.

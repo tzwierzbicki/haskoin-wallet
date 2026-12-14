@@ -169,8 +169,8 @@ typedSpec =
                        "Keep a journal for ledger: no or yes [no] ",
                        "Keep copies of the database: yes or no [yes] ",
                        "Keep copies of the labels: yes or no [yes] ",
-                       "Server of btc, or none [http://127.0.0.1:1/btc/] ",
-                       "Server of bch, or none [http://127.0.0.1:1/bch/] ",
+                       "Server of btc, local or none [http://127.0.0.1:1/btc/] ",
+                       "Server of bch, local or none [http://127.0.0.1:1/bch/] ",
                        "Requests at once, from 1 to 100 [1] ",
                        "Gap, from 1 to 1000 [20] "
                      ]
@@ -202,7 +202,7 @@ typedSpec =
       withHome $ \home -> do
         setShownNetworks home ["btc"]
         run <- hw home ["setconfig"] (replicate 11 "")
-        filter (Text.isPrefixOf "Server of ") (Text.lines (runErr run)) `shouldBe` ["Server of btc, or none [http://127.0.0.1:1/btc/] "]
+        filter (Text.isPrefixOf "Server of ") (Text.lines (runErr run)) `shouldBe` ["Server of btc, local or none [http://127.0.0.1:1/btc/] "]
 
     -- One network shown is the only default network there can be
     it "has no line to type for the default network when one network is shown" $
@@ -357,7 +357,7 @@ typedSpec =
     it "does not take a server without http:// or https://: it asks again, and takes the next answer" $
       withHome $ \home -> do
         run <- hw home ["setconfig"] (replicate 9 "" <> ["localhost:3000", "http://localhost:3000/"] <> replicate 9 "")
-        unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "Type the address of a server, which starts with http:// or https://, or none for no server"
+        unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "Type the address of a server, which starts with http:// or https://, local for the indexer of hw, or none for no server"
         configKeyOf home "host-btc" `shouldReturn` Just "http://localhost:3000/"
 
     -- The eleventh question is the server of bch, the second network.
@@ -479,7 +479,7 @@ keyboardSpec =
         -- Enter on each of the lines to type, which keeps the value in
         -- brackets: the server of each network named, the requests at
         -- once and the gap
-        typedFor names = [("Server of " <> name <> ", or none [", enter) | name <- names] <> [("Requests at once, from 1 to 100 [", enter), ("Gap, from 1 to 1000 [", enter)]
+        typedFor names = [("Server of " <> name <> ", ", enter) | name <- names] <> [("Requests at once, from 1 to 100 [", enter), ("Gap, from 1 to 1000 [", enter)]
         -- The same, for a home that shows the eight networks
         typedLines = typedFor ["btc", "bch", "btctest", "btctest4", "btcreg", "bchtest3", "bchtest4", "bchreg"]
     -- The file holds every answer after the first setconfig
@@ -541,7 +541,7 @@ keyboardSpec =
         _ <-
           atKeyboard home $
             replicate 8 (menuShown, enter)
-              <> [ ("Server of btc, or none [", "http://localhost:3000/" <> enter),
+              <> [ ("Server of btc, local or none [", "http://localhost:3000/" <> enter),
                    ("Requests at once, from 1 to 100 [", enter),
                    ("Gap, from 1 to 1000 [", "50" <> enter)
                  ]
@@ -571,7 +571,7 @@ keyboardSpec =
     it "is cancelled with Ctrl-D on a line to type, as on a menu" $
       withHome $ \home -> do
         earlier <- configKeysOf home
-        run <- atKeyboard home (menus <> [("Server of btc, or none [", "\EOT")])
+        run <- atKeyboard home (menus <> [("Server of btc, local or none [", "\EOT")])
         runExit run `shouldBe` ExitFailure 1
         runOut run `shouldBe` "Error: hw setconfig was cancelled. Nothing was written.\n"
         configKeysOf home `shouldReturn` earlier

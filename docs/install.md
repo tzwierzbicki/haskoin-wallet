@@ -130,9 +130,11 @@ complete what you type after `hw`, once you set up
 | The secp256k1, zlib and GMP libraries | Installed with the packages of the build | `hw` loads them when it starts. For a computer that lacks them, see [An `hw` for another computer](#an-hw-for-another-computer) |
 | `less` | `less` | The [pager](listings.md#listings) of a listing, of a help and of a tall transaction. Without it, `hw` says so and prints them as they are |
 | The certificates of the system | `ca-certificates` | `hw` checks with them the certificate of a server whose address starts with `https://` |
+| `bitcoind` of Bitcoin Core or of Bitcoin Cash Node | None needed | The node of the [indexer](indexer.md#the-indexer) that `hw` runs. `hw` takes the one of your `PATH`, and else downloads it |
+| The systemd of your user | `systemd` | Runs the indexer in the background. Without it, you run [`runindexer`](indexer.md#hw-runindexer) yourself |
 
-A desktop system has the last two already. A container or a minimal system
-may not:
+A desktop system has `less` and the certificates already. A container or a
+minimal system may not:
 
 ```console
 sudo apt install less ca-certificates

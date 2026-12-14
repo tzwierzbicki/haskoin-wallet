@@ -47,6 +47,8 @@
 -- * "Haskoin.Wallet.Cli.Parser.Export": exportsheet
 -- * "Haskoin.Wallet.Cli.Parser.Journal": exportjournal
 -- * "Haskoin.Wallet.Cli.Parser.Report": report
+-- * "Haskoin.Wallet.Cli.Parser.Indexer": startindexer, stopindexer,
+--   indexerstatus, resyncindexer, deleteindexer and runindexer
 --
 -- The options that the commands of several of these modules take are in
 -- "Haskoin.Wallet.Cli.Parser.Options".
@@ -76,6 +78,7 @@ import Haskoin.Wallet.Cli.Parser.Coin (coinsCommand, lockCoinCommand, unlockCoin
 import Haskoin.Wallet.Cli.Parser.Config (setConfigCommand, showConfigCommand)
 import Haskoin.Wallet.Cli.Parser.Contact (contactsCommand, deleteContactCommand, newContactCommand)
 import Haskoin.Wallet.Cli.Parser.Export (exportSheetCommand)
+import Haskoin.Wallet.Cli.Parser.Indexer (deleteIndexerCommand, indexerStatusCommand, resyncIndexerCommand, runIndexerCommand, startIndexerCommand, stopIndexerCommand)
 import Haskoin.Wallet.Cli.Parser.Journal (exportJournalCommand)
 import Haskoin.Wallet.Cli.Parser.Label (labelCommand)
 import Haskoin.Wallet.Cli.Parser.MessageSigning (signMsgCommand, verifyMsgCommand)
@@ -254,6 +257,10 @@ longer than the screen goes through less too, such as this one.
 
 The options --unit, --json and --no-pager go before or after the command.
 
+hw asks a server about the chain of each network, or an indexer that it runs
+on this computer, which keeps your addresses to itself. startindexer sets one
+up; the manual says what it needs.
+
 The settings are in ~/.hw/config.toml: the server, the default network, the
 unit, the view of the listings, the address gap, the backups hw makes by
 itself, and others. setconfig changes them: it asks about each one when you
@@ -355,6 +362,15 @@ Type hw COMMAND --help for the help of a command.
               exportSheetCommand,
               exportJournalCommand,
               reportCommand
+            ],
+          CommandGroup
+            "The indexer"
+            [ startIndexerCommand,
+              stopIndexerCommand,
+              indexerStatusCommand,
+              resyncIndexerCommand,
+              deleteIndexerCommand,
+              runIndexerCommand
             ]
         ]
     }

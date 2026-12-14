@@ -49,6 +49,7 @@ module Haskoin.Wallet.Cli.Completion
     walletIndexes,
     portfolioIndexes,
     shownNetworkNames,
+    indexerNetworkNames,
     hiddenNetworkNames,
     hashesToSign,
     idsToSend,
@@ -104,6 +105,7 @@ import Haskoin.Wallet.Database.Portfolio (Portfolio (..), activePortfolioId, get
 import Haskoin.Wallet.Database.RawTx (lookupRawTx)
 import Haskoin.Wallet.Database.Tag (tagsStarting)
 import Haskoin.Wallet.Database.TxInfo (mempoolSummaries, ownTransaction, txidsStarting)
+import Haskoin.Wallet.Indexer.Address (runsIndexer)
 import Haskoin.Wallet.Keys (AccountKind, indexFits, kindNamed, networkNamed, portfolioNetworks)
 import Haskoin.Wallet.ShortId (ShortId, pickCoin, pickHash, shortCoinText, shortHashText, shortIdDigits, shortIdOf, walletTxsNamed)
 import Haskoin.Wallet.Tx.BumpFee (marksReplaceable)
@@ -250,6 +252,11 @@ accountsTyped cfg looked typed = do
 -- nothing.
 shownNetworkNames :: IO [String]
 shownNetworkNames = networkNamesWhere isShown
+
+-- | The networks hw shows that the indexer of hw runs on, for the
+-- --network of its commands: they refuse the others
+indexerNetworkNames :: IO [String]
+indexerNetworkNames = networkNamesWhere (\cfg net -> isShown cfg net && runsIndexer net)
 
 -- | The hidden networks, for the --show-network of setconfig
 hiddenNetworkNames :: IO [String]

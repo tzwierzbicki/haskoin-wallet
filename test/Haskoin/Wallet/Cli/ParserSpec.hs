@@ -11,7 +11,7 @@ module Haskoin.Wallet.Cli.ParserSpec (spec) where
 import Data.Either (isLeft, isRight)
 import Data.Maybe (isJust)
 import Data.Time (fromGregorian)
-import Haskoin (bch, bchTest4, btc, txHashToHex)
+import Haskoin (bch, bchTest4, btc, btcRegTest, txHashToHex)
 import Haskoin.Wallet.Cli.Listing (ListingOrder (..), Paging (..))
 import Haskoin.Wallet.Cli.Parser
   ( BumpFee (..),
@@ -88,7 +88,8 @@ spec = do
                      ("Address book", ["newcontact", "contacts", "deletecontact"]),
                      ("Sweeps", ["sweep", "preparesweep", "signsweep"]),
                      ("Messages", ["signmsg", "verifymsg"]),
-                     ("The wallet", ["backup", "showbackups", "restoredatabase", "exportsheet", "exportjournal", "report"])
+                     ("The wallet", ["backup", "showbackups", "restoredatabase", "exportsheet", "exportjournal", "report"]),
+                     ("The indexer", ["startindexer", "stopindexer", "indexerstatus", "resyncindexer", "deleteindexer", "runindexer"])
                    ]
 
     it "leave out the commands that portfolios replaced" $
@@ -606,6 +607,25 @@ spec = do
     -- A sync on a new chain is a full one already
     it "follow a new chain with --new-chain and --full together" $
       parsedLine ["sync", "--network", "bch", "--full", "--new-chain"] `shouldBe` Right (CommandSync (Just bch) NewChain)
+
+  describe "The options of the commands of the indexer" $ do
+    -- Without --network, the default network of the configuration
+    it "work on the network --network names, or on the default network" $
+      (parsedLine ["startindexer", "--network", "bch"], parsedLine ["startindexer"])
+        `shouldBe` (Right (CommandStartIndexer (Just bch) False), Right (CommandStartIndexer Nothing False))
+
+    -- A set-up downloads the chain, a new first sync reads it again, and a
+    -- deletion loses it: each asks first
+    it "answer the question of startindexer, resyncindexer and deleteindexer with --yes" $
+      (parsedLine <$> [["startindexer", "--yes"], ["resyncindexer", "-y"], ["deleteindexer", "--yes"]])
+        `shouldBe` [Right (CommandStartIndexer Nothing True), Right (CommandResyncIndexer Nothing True), Right (CommandDeleteIndexer Nothing True)]
+
+    it "make indexerstatus show the indexer of one network with --network, and each one without it" $
+      (parsedLine ["indexerstatus", "-n", "btcreg"], parsedLine ["indexerstatus"])
+        `shouldBe` (Right (CommandIndexerStatus (Just btcRegTest)), Right (CommandIndexerStatus Nothing))
+
+    it "give no --yes to stopindexer, indexerstatus and runindexer, which ask nothing" $
+      filter (takesOption "yes") ["stopindexer", "indexerstatus", "runindexer"] `shouldBe` []
 
   describe "The fee rate of a payment" $ do
     it "is refused with a decimal, and the refusal says that a rate is a whole number" $
@@ -1572,7 +1592,13 @@ everyCommandLine =
     ("restoredatabase", ["copy.sqlite", "--yes"]),
     ("exportsheet", ["wallet.ods"]),
     ("exportjournal", ["hw.ledger"]),
-    ("report", ["balances.pdf", "--balances"])
+    ("report", ["balances.pdf", "--balances"]),
+    ("startindexer", []),
+    ("stopindexer", []),
+    ("indexerstatus", []),
+    ("resyncindexer", []),
+    ("deleteindexer", []),
+    ("runindexer", [])
   ]
 
 -- | A payment of 0.001 btc to an address of another wallet, as preparetx

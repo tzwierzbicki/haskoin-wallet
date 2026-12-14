@@ -1,0 +1,194 @@
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
+
+-- | What the tests of the indexer of hw share: hw run with a bitcoind
+-- alone on its PATH. And what its regtest needs
+-- ("Haskoin.Wallet.Regtest.IndexerSpec"): a bitcoind of Bitcoin Core, a
+-- home whose hw asks its indexer of btcreg, that indexer run by hw
+-- runindexer in the background, and the calls of its node.
+--
+-- The bitcoind is the one the indexer would run: that of the PATH of the
+-- tests, unless it is Bitcoin Cash Node, else one that the indexer
+-- downloads into the cache of the tests once, and checks:
+-- @$XDG_CACHE_HOME\/haskoin-wallet-tests@, or
+-- @~\/.cache\/haskoin-wallet-tests@. A lock in that folder keeps two runs
+-- of the tests from downloading it at once. The folders of the user's own
+-- indexers are never used.
+module Haskoin.Wallet.IndexerUtils
+  ( hwWithNode,
+    testBitcoind,
+    withIndexerHome,
+    IndexerRun,
+    startIndexerRun,
+    stopIndexerRun,
+    withIndexerRun,
+    waitHealthy,
+    nodeCall,
+  )
+where
+
+import Control.Concurrent (threadDelay)
+import Control.Exception (SomeException, bracket, try)
+import Control.Monad (unless, when)
+import qualified Data.Aeson as Json
+import qualified Data.Aeson.Key as Key
+import qualified Data.Aeson.KeyMap as KeyMap
+import qualified Data.ByteString.Char8 as C8
+import Data.Maybe (isNothing)
+import Data.Text (Text)
+import qualified Data.Text as Text
+import GHC.IO.Handle.Lock (LockMode (..), hLock)
+import Haskoin (btcRegTest)
+import Haskoin.Indexer.Embedded (Folders (..), NodeProgram (..), describeFailure, downloadNode, findNode)
+import Haskoin.Wallet.HwTestUtils (Run, hwBinary, hwWithEnv, setConfigKey, withHome)
+import Haskoin.Wallet.Workflow.TestUtils (newTestPortfolio)
+import Network.HTTP.Client (applyBasicAuth, defaultManagerSettings, httpLbs, method, newManager, parseRequest, requestBody, requestHeaders, responseBody, responseStatus)
+import qualified Network.HTTP.Client as Http
+import Network.HTTP.Types (statusCode)
+import System.Directory (XdgDirectory (..), createDirectory, createDirectoryIfMissing, createFileLink, getXdgDirectory)
+import System.Exit (ExitCode)
+import System.FilePath ((</>))
+import System.IO (IOMode (..), openFile, withFile)
+import qualified System.Process as Process
+import System.Process.Typed (Process, getExitCode, nullStream, proc, setEnv, setStderr, setStdin, setStdout, startProcess, stopProcess, unsafeProcessHandle, useHandleClose, waitExitCode)
+import qualified Toml
+
+-- | Run hw in a home with the folder bin of the home alone on its PATH,
+-- which holds the bitcoind of the test
+hwWithNode :: FilePath -> [String] -> IO Run
+hwWithNode home args = hwWithEnv [("PATH", home </> "bin")] home args []
+
+-- | A bitcoind of Bitcoin Core for the regtest of the indexer, or why
+-- there is none
+testBitcoind :: IO (Either String FilePath)
+testBitcoind = do
+  cache <- getXdgDirectory XdgCache "haskoin-wallet-tests"
+  createDirectoryIfMissing True cache
+  -- Only the folder of the programs is used: by the question of the
+  -- version, and by the download
+  let folders = Folders {index = cache, node = cache, programs = cache}
+      found = fmap (.path) <$> findNode folders btcRegTest
+      download =
+        downloadNode folders btcRegTest (\_ -> return ()) >>= \case
+          Left failure -> return (Left ("No bitcoind of Bitcoin Core is on the PATH, and none was downloaded into " <> cache <> ": " <> Text.unpack (describeFailure failure)))
+          Right program -> return (Right program.path)
+  found >>= \case
+    Just path -> return (Right path)
+    -- Looked for again under the lock: another run may have downloaded it
+    Nothing -> withFile (cache </> "download-lock") ReadWriteMode $ \lock -> do
+      hLock lock ExclusiveLock
+      found >>= maybe download (return . Right)
+
+-- | Run a test in a home with the test wallet, whose hw asks its indexer
+-- about btcreg, with the bitcoind given alone on its PATH
+withIndexerHome :: FilePath -> (FilePath -> IO a) -> IO a
+withIndexerHome bitcoind test =
+  withHome $ \home -> do
+    newTestPortfolio home
+    setConfigKey home "host-btcreg" (Toml.Text "local")
+    createDirectory (home </> "bin")
+    createFileLink bitcoind (home </> "bin" </> "bitcoind")
+    test home
+
+-- | hw runindexer of btcreg, run in the background, with its lines in the
+-- file indexer.log of its home
+data IndexerRun = IndexerRun
+  { home :: FilePath,
+    process :: Process () () ()
+  }
+
+-- | Start hw runindexer of btcreg in a home, and wait until the indexer
+-- answers at its port: a minute at most
+startIndexerRun :: FilePath -> IO IndexerRun
+startIndexerRun home = do
+  binary <- hwBinary
+  logFile <- openFile (home </> "indexer.log") AppendMode
+  started <-
+    startProcess
+      . setStdin nullStream
+      . setStdout (useHandleClose logFile)
+      . setStderr (useHandleClose logFile)
+      . setEnv [("HOME", home), ("PATH", home </> "bin")]
+      $ proc binary ["runindexer", "--network", "btcreg"]
+  let run = IndexerRun home started
+  waitFor run 60 answering
+  return run
+  where
+    answering = either (const False) (const True) <$> healthStatus
+
+-- | Stop hw runindexer as systemd stops it, with SIGTERM, and its exit
+-- code once it stopped its node. The file of its lines is closed then, and
+-- can be read or opened again. A run stopped already is left as it is.
+stopIndexerRun :: IndexerRun -> IO ExitCode
+stopIndexerRun run = do
+  ended <- getExitCode run.process
+  when (isNothing ended) $ Process.terminateProcess (unsafeProcessHandle run.process)
+  code <- waitExitCode run.process
+  stopProcess run.process
+  return code
+
+-- | Run an action while hw runindexer of btcreg runs in a home, and stop
+-- it after, whatever happens
+withIndexerRun :: FilePath -> (IndexerRun -> IO a) -> IO a
+withIndexerRun home = bracket (startIndexerRun home) stopIndexerRun
+
+-- | Wait until the indexer is healthy: its health check passes, which it
+-- does once it has the blocks of its node
+waitHealthy :: IndexerRun -> IO ()
+waitHealthy run = waitFor run 60 ((== Right 200) <$> healthStatus)
+
+-- | Call a method of the node of the indexer of btcreg in a home, which
+-- must succeed: at the port of its RPC that the node folder names, with
+-- the cookie of the node
+nodeCall :: FilePath -> Text -> [Json.Value] -> IO Json.Value
+nodeCall home name params = do
+  let nodeFolder = home </> ".hw" </> "indexer" </> "btcreg" </> "node"
+  described <- lines <$> readFile (nodeFolder </> "indexer-node")
+  port <- case [port | ["rpc", port] <- words <$> described] of
+    port : _ -> return port
+    [] -> fail ("The node folder names no port of its RPC: " <> show described)
+  cookie <- C8.strip <$> C8.readFile (nodeFolder </> "regtest" </> ".cookie")
+  let (user, password) = C8.break (== ':') cookie
+  manager <- newManager defaultManagerSettings
+  request <- parseRequest ("http://127.0.0.1:" <> port <> "/")
+  let body = Json.object ["jsonrpc" Json..= ("1.0" :: Text), "id" Json..= ("test" :: Text), "method" Json..= name, "params" Json..= params]
+      posted =
+        applyBasicAuth user (C8.drop 1 password) $
+          request {method = "POST", requestBody = Http.RequestBodyLBS (Json.encode body), requestHeaders = [("Content-Type", "text/plain")]}
+  answered <- Json.decode . responseBody <$> httpLbs posted manager
+  case answered of
+    Just (Json.Object fields)
+      | Just result <- KeyMap.lookup (Key.fromText "result") fields,
+        KeyMap.lookup (Key.fromText "error") fields `elem` [Nothing, Just Json.Null] ->
+          return result
+    other -> fail (Text.unpack name <> " failed on the node of the indexer: " <> show other)
+
+-- | The status of the answer of the indexer of btcreg to its health
+-- check, or why there is none
+healthStatus :: IO (Either String Int)
+healthStatus = do
+  manager <- newManager defaultManagerSettings
+  request <- parseRequest "http://127.0.0.1:3104/health"
+  either (\failure -> Left (show (failure :: SomeException))) (Right . statusCode . responseStatus) <$> try (httpLbs request manager)
+
+-- | Wait, a second at a time, until the check holds, for the seconds
+-- given at most. A run that ended, or a check that never holds, fails
+-- the test with the lines of the indexer, once the run stopped: nothing
+-- is left running at the port.
+waitFor :: IndexerRun -> Int -> IO Bool -> IO ()
+waitFor run seconds check = go seconds
+  where
+    go left = do
+      held <- check
+      ended <- getExitCode run.process
+      unless held $ case ended of
+        Just code -> failWithLog ("hw runindexer ended with " <> show code)
+        Nothing
+          | left <= 0 -> failWithLog ("The indexer was not ready within " <> show seconds <> " seconds")
+          | otherwise -> threadDelay 1000000 >> go (left - 1)
+    failWithLog why = do
+      _ <- stopIndexerRun run
+      said <- readFile (run.home </> "indexer.log")
+      fail (why <> ". Its lines:\n" <> said)

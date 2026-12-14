@@ -28,6 +28,7 @@ import Data.Word (Word32)
 import Haskoin
 import Haskoin.Wallet.Amounts (AmountUnit)
 import Haskoin.Wallet.Cli.Listing (ListingOrder (..), Paging (..))
+import Haskoin.Wallet.Config (Server)
 import Haskoin.Wallet.Config.View (View (..))
 import Haskoin.Wallet.Database.Address (AddrType, AddressNamed, readAddressNamed, readTypedChainPath)
 import Haskoin.Wallet.Database.Tag (TagFilter (..), TxTagFilter (..), isTagFiltered)
@@ -156,6 +157,22 @@ data Command
   | -- | The one network to sync, or every one, and whether to sync from
     -- the start. Every portfolio is synced.
     CommandSync !(Maybe Network) !SyncMode
+  | -- | The network of the indexer of hw to set up and start, and whether
+    -- --yes answers the question of its set-up
+    CommandStartIndexer !(Maybe Network) !Bool
+  | -- | The network of the indexer of hw to stop
+    CommandStopIndexer !(Maybe Network)
+  | -- | The network of the indexer of hw to tell the state of, or every
+    -- network that has one
+    CommandIndexerStatus !(Maybe Network)
+  | -- | The network of the indexer of hw to read the chain again, and
+    -- whether --yes answers the question
+    CommandResyncIndexer !(Maybe Network) !Bool
+  | -- | The network of the indexer of hw to delete, and whether --yes
+    -- answers the question
+    CommandDeleteIndexer !(Maybe Network) !Bool
+  | -- | The network of the indexer of hw to run in the foreground
+    CommandRunIndexer !(Maybe Network)
   | -- | The file of the copy, or none for the user-backups directory of hw
     CommandBackup !(Maybe FilePath)
   | CommandShowBackups
@@ -351,6 +368,13 @@ networkNamedBy = \case
   CommandUnlockCoin _ netM -> netM
   CommandBroadcast _ _ _ netM -> netM
   CommandSync netM _ -> netM
+  CommandStartIndexer netM _ -> netM
+  CommandStopIndexer netM -> netM
+  CommandIndexerStatus netM -> netM
+  CommandResyncIndexer netM _ -> netM
+  CommandDeleteIndexer netM _ -> netM
+  -- The service of an indexer runs on a network the user may hide later
+  CommandRunIndexer _ -> Nothing
   CommandSweep opts -> opts.network
   CommandPrepareSweep opts -> opts.network
   CommandSignSweep _ _ netM -> netM
@@ -577,9 +601,10 @@ data SetConfig = SetConfig
     -- | Whether hw copies the labels by itself from now on
     autoBackupLabels :: !(Maybe Bool),
     -- | The servers to set, one for each --host: a network with the
-    -- address of the server hw asks about its chain from now on, or
-    -- Nothing for a network that has no server from now on
-    hosts :: ![(Network, Maybe Text)],
+    -- server hw asks about its chain from now on, a store at an address
+    -- or the indexer of hw, or Nothing for a network that has no server
+    -- from now on
+    hosts :: ![(Network, Maybe Server)],
     -- | How many requests go to a server at once
     parallelRequests :: !(Maybe Natural),
     -- | The gap of BIP44

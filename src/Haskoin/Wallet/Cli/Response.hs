@@ -73,6 +73,7 @@ import Haskoin.Wallet.Database.PendingTx (Retag (..))
 import Haskoin.Wallet.Database.Portfolio (AccountRef (..), ActiveAfter, Place (..), PortfolioRef (..), accountRefNetwork, parsePlace, parsePortfolioRef, placePairs, portfolioRefPairs)
 import Haskoin.Wallet.Database.Tag (TagUse)
 import Haskoin.Wallet.Database.TxInfo (ListedTx, TxInfo)
+import Haskoin.Wallet.Indexer.Answer (IndexerAnswer, indexerAnswerPairs, parseIndexerAnswer)
 import Haskoin.Wallet.Keys (AccountKind, foreignKindName, foreignKindNamed)
 import qualified Haskoin.Wallet.Keys as Keys
 import Haskoin.Wallet.Sync (ForeignFunds (..), SyncAfter (..), SyncRes (..), foreignPath)
@@ -347,6 +348,9 @@ data Response
   | -- | The copies hw keeps, as showbackups shows them: how many of each
     -- kind, and the newest of each ("Haskoin.Wallet.Database.Backup")
     ResponseBackups !BackupsShown
+  | -- | What a command of the indexer of hw did, or found
+    -- ("Haskoin.Wallet.Indexer.Answer")
+    ResponseIndexer !IndexerAnswer
   | -- | What importwallet did with a file: the wallets and the accounts it
     -- names, the labels and locks set, and what it could not place; then
     -- the active portfolio after it, if the database has one
@@ -671,6 +675,7 @@ instance ToJSON Response where
           <> ["backup" .= backup | Just backup <- [backupM]]
           <> ["damaged" .= damaged | Just damaged <- [damagedM]]
     ResponseBackups shown -> typed "backups" (backupsShownPairs shown)
+    ResponseIndexer answer -> typed "indexer" (indexerAnswerPairs answer)
     ResponseImport report active -> typed "import" (reportPairs report <> ["activeportfolio" .= active])
     ResponseWalletFile file shown -> typed "walletfile" (("file" .= file) : fileShownPairs shown)
     ResponseDatabaseFile file shown -> typed "databasefile" (("file" .= file) : databaseShownPairs shown)
@@ -778,6 +783,7 @@ instance FromJSON Response where
       "backup" -> ResponseBackup <$> o .: "database" <*> o .: "labels"
       "restored" -> ResponseRestored <$> o .: "file" <*> parseDatabaseShown o <*> o .:? "backup" <*> o .:? "damaged"
       "backups" -> ResponseBackups <$> parseBackupsShown o
+      "indexer" -> ResponseIndexer <$> parseIndexerAnswer o
       "import" -> ResponseImport <$> parseReport o <*> o .:? "activeportfolio"
       "walletfile" -> ResponseWalletFile <$> o .: "file" <*> parseFileShown o
       "databasefile" -> ResponseDatabaseFile <$> o .: "file" <*> parseDatabaseShown o

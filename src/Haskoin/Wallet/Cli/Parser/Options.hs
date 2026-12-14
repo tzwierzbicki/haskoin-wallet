@@ -17,6 +17,8 @@ module Haskoin.Wallet.Cli.Parser.Options
     fileNetworkOption,
     namedAddressNetworkOption,
     networkOptionWith,
+    networkOptionWithOffering,
+    defaultNetworkWords,
     networkOptionSaying,
     readNetwork,
     walletOptionWith,
@@ -87,7 +89,12 @@ import Numeric.Natural (Natural)
 -- | The network, when given. Without it, a command that needs one takes the
 -- default-network of the configuration file, or btc.
 networkMaybeOption :: Args (Maybe Network)
-networkMaybeOption = networkOptionWith "Without it, the default-network of the configuration file, or btc."
+networkMaybeOption = networkOptionWith defaultNetworkWords
+
+-- | What the help of --network says of a command run without it, which
+-- takes the default network
+defaultNetworkWords :: String
+defaultNetworkWords = "Without it, the default-network of the configuration file, or btc."
 
 -- | The network of a transaction file, when given. A file hw wrote names
 -- its network. A file of another wallet names none, and is read on this
@@ -113,17 +120,27 @@ namedAddressNetworkOption =
 -- refused once the configuration is read
 -- ('Haskoin.Wallet.Config.hiddenNetworkRefusal').
 networkOptionWith :: String -> Args (Maybe Network)
-networkOptionWith without =
-  networkOptionSaying ("The network. It is one of the networks hw shows: btc and bch, and those that setconfig --show-network added. " <> without)
+networkOptionWith = networkOptionWithOffering shownNetworkNames
+
+-- | 'networkOptionWith', with the networks the shell offers, for a command
+-- that refuses some of those hw shows
+networkOptionWithOffering :: IO [String] -> String -> Args (Maybe Network)
+networkOptionWithOffering offered without =
+  networkOptionOffering offered ("The network. It is one of the networks hw shows: btc and bch, and those that setconfig --show-network added. " <> without)
 
 -- | The network, when given, with the whole help of the option
 networkOptionSaying :: String -> Args (Maybe Network)
-networkOptionSaying said =
+networkOptionSaying = networkOptionOffering shownNetworkNames
+
+-- | The network, when given, with the networks the shell offers and the
+-- whole help of the option
+networkOptionOffering :: IO [String] -> String -> Args (Maybe Network)
+networkOptionOffering offered said =
   optional . option (eitherReader readNetwork) $
     short 'n'
       <> long "network"
       <> metavar "NETWORK"
-      <> completer (listIOCompleter shownNetworkNames)
+      <> completer (listIOCompleter offered)
       <> help said
 
 -- | The network of a name typed, or the names a network has. Capitals

@@ -1,0 +1,37 @@
+# The indexer of hw
+
+The built-in haskoin-indexer: `host-NET = "local"`, the commands
+`startindexer`, `stopindexer`, `indexerstatus`, `resyncindexer`,
+`deleteindexer`, `runindexer`, the systemd unit, and their tests. The memory
+`local-indexer-plan` has the decisions of the maintainer.
+
+## Where things are
+
+- `Indexer/Address.hs`: the networks and the ports (3100 to 3105).
+  `Indexer/Files.hs`: folders, the accounts file, the unit text, pure.
+  `Indexer/Systemd.hs`: `systemctl --user`. `Indexer/Accounts.hs`: the
+  accounts file after a command that adds portfolios (`followNewAccounts`, in
+  `commandResponse`). `Indexer/Run.hs`: `runindexer`, called from `Main.hs`
+  before the database opens. `Commands/Indexer.hs`: the other five.
+- The library is `Haskoin.Indexer.Embedded` of haskoin-indexer, pinned in
+  `stack.yaml`. Read its source at the pinned commit with `git show
+  COMMIT:src/...` in a clone: `~/.stack` holds no copy to grep.
+- Its `describeFailure` and its log lines name options of its own program
+  (`--node-data`, `--dir`, `--yes`). Each one hw can meet gets a sentence of
+  hw in `failureSentence`. The set-up runs with a silent log.
+
+## systemd
+
+- `systemd-analyze --user verify FILE` checks a unit offline, with no
+  session change. It refuses a program path with `"`, `\` or a control
+  character (`serviceRefusal`), and reads no `$` in that path: no `$$`.
+- The tests run `hw` with HOME and PATH only, so they never see systemd.
+  The service paths have no test: ask the maintainer before any real unit.
+
+## Tests
+
+- `IndexerUtils.hs`: `hwWithNode` (PATH = `HOME/bin`), and for the regtest a
+  real bitcoind (`testBitcoind`: PATH, else downloaded once into the XDG
+  cache), `runindexer` in the background, `nodeCall` with the cookie.
+- Workflow tests use bchreg (3105) with a fake bitcoind that answers
+  `--version`; the regtest uses btcreg (3104): both run at the same time.

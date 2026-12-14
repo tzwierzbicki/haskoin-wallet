@@ -2141,7 +2141,31 @@ setConfigSpec =
         newTestPortfolio home
         run <- hw home ["setconfig", "--host", "btcreg=localhost:3000"] []
         runExit run `shouldBe` ExitFailure 1
+        unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "\"localhost:3000\" is no address of a server: it must start with http:// or https://, as in http://localhost:3000/. Give local for the indexer of hw, or none for no server."
+
+    it "are refused such a server on testnet3 without the word for the indexer of hw, which does not run there" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        run <- hw home ["setconfig", "--host", "btctest=localhost:3000"] []
         unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "\"localhost:3000\" is no address of a server: it must start with http:// or https://, as in http://localhost:3000/. Give none for no server."
+
+    -- The indexer of hw answers at a port of this computer
+    it "include the indexer of hw as the server of a network, written as the word local" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        run <- hw home ["setconfig", "--host", "btcreg=local"] []
+        runOut run `shouldBe` "host-btcreg: local\nWritten to " <> Text.pack (home </> ".hw" </> "config.toml") <> "\n"
+        configKeyOf home "host-btcreg" `shouldReturn` Just "local"
+
+    -- haskoin-indexer has no node of testnet3
+    it "are refused the indexer of hw on testnet3, and the file is left as it was" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        earlier <- configKeysOf home
+        run <- hw home ["setconfig", "--host", "btctest=local"] []
+        runExit run `shouldBe` ExitFailure 1
+        unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "\"local\" is no server of btctest: the indexer of hw does not run on btctest. It runs on btc, bch, btctest4, bchtest4, btcreg and bchreg."
+        configKeysOf home `shouldReturn` earlier
 
     it "are refused a --host that names no network before its address" $
       withHome $ \home -> do

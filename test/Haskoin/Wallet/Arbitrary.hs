@@ -17,6 +17,7 @@ import Haskoin
 import qualified Haskoin.Store.Data as Store
 import Haskoin.Util.Arbitrary hiding (arbitraryNetwork)
 import Haskoin.Wallet.Cli.Response
+import Haskoin.Wallet.Config (Server (..))
 import Haskoin.Wallet.Contacts (Contact (..), Holder (..))
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Account
@@ -28,6 +29,8 @@ import Haskoin.Wallet.Database.PendingTx (Retag (..))
 import Haskoin.Wallet.Database.Portfolio (AccountRef (..), ActiveAfter (..), Place (..), PortfolioRef (..))
 import Haskoin.Wallet.Database.Tag (TagUse (..))
 import Haskoin.Wallet.Database.TxInfo
+import Haskoin.Wallet.Indexer.Address (indexerNetworks)
+import Haskoin.Wallet.Indexer.Answer (IndexShown (..), IndexerAnswer (..), IndexerStatus (..), Runner (..), ServiceShown (..))
 import Haskoin.Wallet.Keys (AccountKind (..), PoolPath (..), accountDeriv, networkKinds, portfolioNetworks)
 import Haskoin.Wallet.Sync
 import Haskoin.Wallet.Tags (ShownTag (..), Tag, readTag, tagColors)
@@ -451,6 +454,34 @@ arbitraryActiveShown =
       ActiveWalletShown <$> arbitraryMaybe (fromIntegral <$> chooseInt (0, 5))
     ]
 
+-- | What a command of the indexer of hw answers, on a network the
+-- indexer runs on
+arbitraryIndexerAnswer :: Gen IndexerAnswer
+arbitraryIndexerAnswer =
+  oneof
+    [ IndexerStarted <$> indexerNetwork <*> arbitrary <*> arbitraryRunner <*> arbitraryServer,
+      IndexerStopped <$> indexerNetwork,
+      IndexerResync <$> indexerNetwork <*> arbitraryRunner,
+      IndexerDeleted <$> indexerNetwork <*> (cs <$> arbitraryText) <*> (toInteger <$> chooseInt (0, maxBound)) <*> arbitrary,
+      IndexerStatuses <$> resize 3 (listOf arbitraryIndexerStatus)
+    ]
+  where
+    indexerNetwork = elements indexerNetworks
+    arbitraryRunner = oneof [pure AsService, ByHand <$> resize 4 (listOf arbitraryText)]
+    -- The server of a network, as the configuration names it
+    arbitraryServer = elements [Nothing, Just LocalIndexer, Just (ServerAt "https://api.haskoin.com/btc/"), Just (ServerAt "http://localhost:3000/")]
+    arbitraryIndexerStatus =
+      IndexerStatus
+        <$> indexerNetwork
+        <*> (cs <$> arbitraryText)
+        <*> oneof [pure IndexReady, pure IndexMissing, IndexUnusable <$> arbitraryText]
+        -- The states systemctl is-active gives, but for failed, which
+        -- comes with the last lines
+        <*> oneof [pure NoManager, pure NoUnit, UnitIs <$> elements ["active", "activating", "deactivating", "inactive", "reloading"], UnitFailed <$> resize 5 (listOf arbitraryText)]
+        <*> arbitraryServer
+        <*> oneof [Left <$> arbitraryText, Right <$> resize 3 (listOf arbitraryText)]
+        <*> (toInteger <$> chooseInt (0, 1000))
+
 arbitraryResponse :: Network -> Gen Response
 arbitraryResponse net =
   oneof
@@ -472,6 +503,7 @@ arbitraryResponse net =
       ResponseBackup <$> (cs <$> arbitraryText) <*> (cs <$> arbitraryText),
       ResponseRestored <$> (cs <$> arbitraryText) <*> arbitraryDatabaseShown <*> arbitraryMaybe arbitraryBackupFiles <*> arbitraryMaybe (cs <$> arbitraryText),
       ResponseBackups <$> arbitraryBackupsShown,
+      ResponseIndexer <$> arbitraryIndexerAnswer,
       ResponseImport <$> arbitraryImportReport net <*> arbitraryMaybe arbitraryActiveAfter,
       ResponseWalletFile <$> (cs <$> arbitraryText) <*> arbitraryFileShown net,
       ResponseDatabaseFile <$> (cs <$> arbitraryText) <*> arbitraryDatabaseShown,

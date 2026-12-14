@@ -89,4 +89,6 @@ This page is part of the [manual of `hw`](README.md).
   far behind the wallet, or that the configuration names by mistake. Before
   that, it refuses a server that says it has another network than the one
   `hw` asks it about. These checks catch a server that is wrong, and a server
-  that lies can pass them. To trust no one else, run your own haskoin-store.
+  that lies can pass them. To trust no one else, use the
+  [indexer](indexer.md#the-indexer) that `hw` runs on your computer, or run your
+  own haskoin-store.

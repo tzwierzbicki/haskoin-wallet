@@ -28,6 +28,8 @@
 -- ("Haskoin.Wallet.Commands.Backup"). It writes the journal it keeps for
 -- ledger again, when the configuration asks for one
 -- ("Haskoin.Wallet.Commands.Journal").
+-- And it gives the indexers that hw runs the accounts that a command
+-- added ("Haskoin.Wallet.Indexer.Accounts").
 --
 -- Where the commands are:
 --
@@ -58,6 +60,10 @@
 -- * "Haskoin.Wallet.Commands.Export": --csv and exportsheet
 -- * "Haskoin.Wallet.Commands.Journal": exportjournal
 -- * "Haskoin.Wallet.Commands.Report": report
+-- * "Haskoin.Wallet.Commands.Indexer": startindexer, stopindexer,
+--   indexerstatus, resyncindexer and deleteindexer. runindexer holds no
+--   database, so "Haskoin.Wallet.Main" runs it before the database opens
+--   ("Haskoin.Wallet.Indexer.Run").
 --
 -- What several of them share is in "Haskoin.Wallet.Commands.Answer",
 -- "Haskoin.Wallet.Commands.ShortId", "Haskoin.Wallet.Commands.TagFilter",
@@ -147,6 +153,13 @@ module Haskoin.Wallet.Commands
     cmdSignMsg,
     cmdVerifyMsg,
     cmdBackup,
+
+    -- * The indexer
+    cmdStartIndexer,
+    cmdStopIndexer,
+    cmdIndexerStatus,
+    cmdResyncIndexer,
+    cmdDeleteIndexer,
   )
 where
 
@@ -164,6 +177,7 @@ import Haskoin.Wallet.Commands.Coin (cmdLockCoin, cmdUnlockCoin, coinsListing)
 import Haskoin.Wallet.Commands.Config (cmdSetConfig, cmdShowConfig, setConfigAsked)
 import Haskoin.Wallet.Commands.Contact (cmdDeleteContact, cmdNewContact, contactsListing)
 import Haskoin.Wallet.Commands.Export (cmdCsv, cmdExportSheet)
+import Haskoin.Wallet.Commands.Indexer (cmdDeleteIndexer, cmdIndexerStatus, cmdResyncIndexer, cmdStartIndexer, cmdStopIndexer)
 import Haskoin.Wallet.Commands.Journal (cmdExportJournal, journalAfter, journalBeforeCommand)
 import Haskoin.Wallet.Commands.Label (cmdLabel)
 import Haskoin.Wallet.Commands.MessageSigning (cmdSignMsg, cmdVerifyMsg)
@@ -183,6 +197,7 @@ import Haskoin.Wallet.Config
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.Tag
+import Haskoin.Wallet.Indexer.Accounts (followNewAccounts)
 
 -- | The answer of hw to a command. After a command that added a wallet
 -- or a portfolio, hw keeps a copy of the database ('backUpDatabase').
@@ -215,6 +230,8 @@ commandResponse cfg choice typed =
           backUpLabels cfg
       unless (isError response) $
         journalAfter cfg cmd
+      when (changesPortfolios response) $
+        followNewAccounts cfg
       return response
   where
     isError = \case
@@ -285,6 +302,12 @@ commandAnswer cfg choice = \case
   CommandExportSheet file kept -> cmdExportSheet cfg file kept
   CommandExportJournal file kept -> cmdExportJournal cfg file kept
   CommandReport opts -> cmdReport cfg opts
+  -- The indexer
+  CommandStartIndexer netM yes -> cmdStartIndexer cfg netM yes
+  CommandStopIndexer netM -> cmdStopIndexer cfg netM
+  CommandIndexerStatus netM -> cmdIndexerStatus cfg netM
+  CommandResyncIndexer netM yes -> cmdResyncIndexer cfg netM yes
+  CommandDeleteIndexer netM yes -> cmdDeleteIndexer cfg netM yes
   -- The listings, which the cases above answer
   CommandPortfolios {} -> return notAListing
   CommandAddresses {} -> return notAListing
@@ -293,6 +316,8 @@ commandAnswer cfg choice = \case
   CommandTxs {} -> return notAListing
   CommandPendingTxs {} -> return notAListing
   CommandContacts {} -> return notAListing
+  -- runindexer, which "Haskoin.Wallet.Main" runs before the database opens
+  CommandRunIndexer _ -> return (ResponseError "runindexer runs before the database opens")
   where
     notAListing = ResponseError "The command has no listing to answer with"
 

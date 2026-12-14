@@ -19,8 +19,9 @@ import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Maybe (isNothing, maybeToList)
 import Data.String.Conversions (cs)
 import GHC.IO.Encoding (setFileSystemEncoding, setLocaleEncoding, utf8)
+import Haskoin (Network)
 import Haskoin.Wallet.Amounts (UnitChoice)
-import Haskoin.Wallet.Cli.Command (addressCodeOf, coinsListedOf, csvFileOf, namesFirstStep, txShownOf, viewOf, wordsLayoutOf, wrapsLines)
+import Haskoin.Wallet.Cli.Command (Command (..), addressCodeOf, coinsListedOf, csvFileOf, namesFirstStep, txShownOf, viewOf, wordsLayoutOf, wrapsLines)
 import Haskoin.Wallet.Cli.HiddenInput (forgetTypedSecrets)
 import Haskoin.Wallet.Cli.Listing (ChunkAt (..), KeptTags, Sections, configListingOrder, streamListing)
 import Haskoin.Wallet.Cli.Pager (Paged (..), Shown (..), pagerCommand, tableShown, withPager)
@@ -42,12 +43,13 @@ import Haskoin.Wallet.Database.Failure (databaseFailureExplained)
 import Haskoin.Wallet.Database.Migration (Hooks (..), checkDatabaseFile, migrateDB)
 import Haskoin.Wallet.Database.Portfolio (WalletNaming)
 import Haskoin.Wallet.Database.Tag (TagWidths)
+import Haskoin.Wallet.Indexer.Run (runIndexer)
 import Haskoin.Wallet.Memory (keepMemoryPrivate)
 import Haskoin.Wallet.Util (encodeJsonPretty)
 import Prettyprinter (Doc, vcat)
 import qualified System.Console.Terminal.Size as Terminal
 import System.Environment (getArgs)
-import System.Exit (exitFailure, exitSuccess)
+import System.Exit (exitFailure, exitSuccess, exitWith)
 import System.IO (stdout)
 import System.Posix.Signals (Handler (..), Signal, installHandler, raiseSignal, sigHUP, sigTERM)
 
@@ -139,6 +141,11 @@ runCommand = do
   forM_ (refusedNetwork cfg cmd) $ \refusal -> do
     answer (ResponseError (cs refusal))
     exitFailure
+  -- runindexer runs for days, and holds no database, so that the other
+  -- commands run beside it. It ends here.
+  case cmd of
+    CommandRunIndexer netM -> runIndexerMain json cfg netM
+    _ -> return ()
   -- A database of an earlier version is refused, untouched, and the
   -- refusal names its file. Its version is read without a connection
   -- that writes, which would change the journal mode of its file.
@@ -254,6 +261,17 @@ migrationHooks json cfg =
         copy <- either (refuseWith json) return =<< backupDatabase database (migrationBackupDirectory database) version stamp
         warn $ "The database at version " <> show version <> " was backed up to " <> copy
     }
+
+-- | Run the indexer of a network until a signal stops it
+-- ("Haskoin.Wallet.Indexer.Run"), and end hw: with the exit code of the
+-- failure, which says whether a person must act first
+runIndexerMain :: Bool -> Config -> Maybe Network -> IO a
+runIndexerMain json cfg netM =
+  runIndexer cfg netM >>= either failed (const exitSuccess)
+  where
+    failed (code, failure) = do
+      if json then C8.putStr (encodeJsonPretty (ResponseError (cs failure))) else warn failure
+      exitWith code
 
 {- The encoding of the arguments -}
 

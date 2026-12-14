@@ -7,8 +7,9 @@ tests of all this. The memory `host-per-network` has the decisions.
 ## Where things are
 
 - The address of a network is `networkHost cfg net` (`Config.hs`): `Nothing`
-  for the word `none` and for a key the file does not have. No network has a
-  server by default. `publicHost` is what the setup (`askChoices`) and the
+  for the word `none` and for a key the file does not have, the address of
+  the indexer for `local` (`indexerAddress`). `networkServer` keeps the word:
+  `LocalIndexer` or `ServerAt`. No network has a server by default. `publicHost` is what the setup (`askChoices`) and the
   commented lines of `newConfigFile` propose, and no default of `def`.
 - `webStores` (`Store.hs`) gives a network without a server a store that
   fails every question with `noServer`, so a command on one network needs no

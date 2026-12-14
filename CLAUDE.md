@@ -110,6 +110,7 @@ Read a file before any work on what its line names.
 - `claude-notes/amounts.md`: units, `--unit`, btc and bch.
 - `claude-notes/settings-questions.md`: first-run setup, `setconfig` questions, new config keys.
 - `claude-notes/servers.md`: the server of a network, `--host`, the health check.
+- `claude-notes/indexer.md`: the indexer of hw, `local`, its six commands, the systemd unit.
 - `claude-notes/restructuring.md`: splitting or moving modules.
 - `claude-notes/command-line.md`: refusing a command line, mistyped commands.
 - `claude-notes/completion.md`: Tab completion, bash and fish scripts.

@@ -29,6 +29,7 @@ module Haskoin.Wallet.HwTestUtils
     setListingReverse,
     setJournalAccounts,
     hw,
+    hwBinary,
     hwWithEnv,
     hwOnTerminal,
     hwOnTerminalOfRows,

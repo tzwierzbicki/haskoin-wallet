@@ -11,6 +11,7 @@ import qualified Data.ByteString as BS
 import Haskoin (bch, bchRegTest, btc, btcRegTest, btcTest4)
 import Haskoin.Wallet.Cli.Setup
 import Haskoin.Wallet.Cli.Style (Output (..), putDoc, renderPlain)
+import Haskoin.Wallet.Config (Server (..))
 import Haskoin.Wallet.Keys (AccountKind (..))
 import Haskoin.Wallet.TestUtils (inScratchDirectory)
 import System.FilePath ((</>))
@@ -29,9 +30,9 @@ writtenSpec =
     -- btc and btctest4 shown, btctest4 the default network, bip84 the
     -- default type, a journal kept, a server of the user for btc and no
     -- server for btctest4
-    let choices = Choices [btc, btcTest4] btcTest4 Bip84 True [(btc, Just "http://localhost:3000/"), (btcTest4, Nothing)]
+    let choices = Choices [btc, btcTest4] btcTest4 Bip84 True [(btc, Just (ServerAt "http://localhost:3000/")), (btcTest4, Nothing)]
         -- btc and bch shown, each at the public server
-        usual journal = Choices [btc, bch] btc Bip84 journal [(btc, Just "https://api.haskoin.com/btc/"), (bch, Just "https://api.haskoin.com/bch/")]
+        usual journal = Choices [btc, bch] btc Bip84 journal [(btc, Just (ServerAt "https://api.haskoin.com/btc/")), (bch, Just (ServerAt "https://api.haskoin.com/bch/"))]
         -- What the setup says of these files and choices, line by line
         saidOf = lines . renderPlain . doneDoc "/home/someone/.hw/config.toml" "/home/someone/.hw/portfolios.ledger"
     -- A network that the file gives no server has none. The setup writes
@@ -92,7 +93,7 @@ writtenSpec =
     -- hw asks no server about a network without one, and the user chose
     -- to work with these two. So the setup says how to give each a server.
     it "adds, before the help, the command that names a server for each network chosen that was given none" $
-      drop 10 (saidOf (Choices [btc, btcRegTest, bchRegTest] btc Bip44 False [(btc, Just "https://api.haskoin.com/btc/"), (btcRegTest, Nothing), (bchRegTest, Nothing)]))
+      drop 10 (saidOf (Choices [btc, btcRegTest, bchRegTest] btc Bip44 False [(btc, Just (ServerAt "https://api.haskoin.com/btc/")), (btcRegTest, Nothing), (bchRegTest, Nothing)]))
         `shouldBe` [ "",
                      "Next, create a wallet, with a new mnemonic to write down:",
                      "  hw newportfolio",
@@ -106,9 +107,38 @@ writtenSpec =
                      "  hw --help"
                    ]
 
+    -- The setup starts no indexer, and an indexer follows the accounts of
+    -- a wallet, so its step comes after the wallet. btcreg has no server.
+    it "adds, after the wallet, the command that starts the indexer of each network that has it, then those that name a server" $
+      drop 10 (saidOf (Choices [btc, bch, btcRegTest] btc Bip44 False [(btc, Just LocalIndexer), (bch, Just LocalIndexer), (btcRegTest, Nothing)]))
+        `shouldBe` [ "",
+                     "Next, create a wallet, with a new mnemonic to write down:",
+                     "  hw newportfolio",
+                     "Or create the wallet of a mnemonic you have already:",
+                     "  hw newportfolio --existing",
+                     "Then start the indexer of btc, which downloads its chain:",
+                     "  hw startindexer --network btc",
+                     "Then start the indexer of bch, which downloads its chain:",
+                     "  hw startindexer --network bch",
+                     "btcreg has no server. To sync it, name its haskoin-store:",
+                     "  hw setconfig --host btcreg=URL",
+                     "To see what else hw does:",
+                     "  hw --help"
+                   ]
+
+    -- The word local in the file, as setconfig writes it
+    it "writes the indexer of hw as the word local" $
+      choiceKeys (Choices [btc] btc Bip44 False [(btc, Just LocalIndexer)])
+        `shouldBe` [ ("host-btc", "local"),
+                     ("default-network", "btc"),
+                     ("shown-networks", Toml.List ["btc"]),
+                     ("default-type", "bip44"),
+                     ("journal", Toml.Bool False)
+                   ]
+
     -- A regtest chain of the user, at its own server
     it "adds no such command for a network the public server does not have, once the user gave it a server" $
-      drop 6 (saidOf (Choices [btcRegTest] btcRegTest Bip44 False [(btcRegTest, Just "http://localhost:3000/")]))
+      drop 6 (saidOf (Choices [btcRegTest] btcRegTest Bip44 False [(btcRegTest, Just (ServerAt "http://localhost:3000/"))]))
         `shouldBe` [ "",
                      "To change them later, run hw setconfig, or edit that file. It lists every setting of hw, with its default.",
                      "",

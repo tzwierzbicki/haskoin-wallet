@@ -802,6 +802,13 @@ commandLineSpec = do
         run <- hw home (tabAfter ["receive", "--network", ""]) []
         runOut run `shouldBe` "btc\nbch\nbtctest4\n"
 
+    -- The indexer of hw does not run on btctest and bchtest3
+    it "offers the networks hw shows that the indexer runs on after startindexer --network" $
+      withHome $ \home -> do
+        setShownNetworks home ["btc", "btctest", "btctest4", "bchtest3"]
+        run <- hw home (tabAfter ["startindexer", "--network", ""]) []
+        runOut run `shouldBe` "btc\nbtctest4\n"
+
     it "offers the hidden networks after setconfig --show-network" $
       withHome $ \home -> do
         setShownNetworks home ["btc", "bch"]

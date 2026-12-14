@@ -90,11 +90,11 @@ inFileSpec =
       optionsOfAnswers everyKey def def {configAutoBackupLabels = False} `shouldBe` noSettings {autoBackupLabels = Just False}
 
     it "are the server of one network alone when it alone was changed" $
-      optionsOfAnswers everyKey def (withNetworkHost btcRegTest (Just "http://localhost:3000/") def)
-        `shouldBe` noSettings {hosts = [(btcRegTest, Just "http://localhost:3000/")]}
+      optionsOfAnswers everyKey def (withNetworkHost btcRegTest (Just (ServerAt "http://localhost:3000/")) def)
+        `shouldBe` noSettings {hosts = [(btcRegTest, Just (ServerAt "http://localhost:3000/"))]}
 
     it "are no server for a network whose server was taken away" $
-      optionsOfAnswers everyKey (withNetworkHost bch (Just "https://api.haskoin.com/bch/") def) def `shouldBe` noSettings {hosts = [(bch, Nothing)]}
+      optionsOfAnswers everyKey (withNetworkHost bch (Just (ServerAt "https://api.haskoin.com/bch/")) def) def `shouldBe` noSettings {hosts = [(bch, Nothing)]}
 
     -- No network has a server until the user gives it one
     it "are none when the answer for a network without a server is no server" $

@@ -39,7 +39,7 @@ import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (find, genericLength, nub, partition, sort)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
-import Data.Maybe (catMaybes, isJust, isNothing)
+import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
 import Data.Set (Set)
 import qualified Data.Set as Set
 import Data.String.Conversions (cs)
@@ -926,7 +926,7 @@ seenChain cfg store pool mode best = do
   settledM <- kept (settledBlock pool)
   blocks <- fromStore $ storeBlocksAtHeights store (chainHeights reachedM settledM best)
   refusedAnswer store $
-    either (Left . chainRefusalMessage (hostText (networkHost cfg pool.poolNetwork)) pool.poolNetwork) Right (chainSeen mode reachedM settledM best blocks)
+    either (Left . chainRefusalMessage (fromMaybe noHostWord (networkHost cfg pool.poolNetwork)) pool.poolNetwork) Right (chainSeen mode reachedM settledM best blocks)
   where
     kept block
       | mode == Incremental = block

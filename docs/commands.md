@@ -73,3 +73,10 @@ it asks for private keys only with `--key-file`.
 | [`exportsheet`](the-wallet.md#hw-exportsheet) | Write every listing of the wallet to a spreadsheet |
 | [`exportjournal`](the-wallet.md#hw-exportjournal) | Write the transactions of the wallet to a journal for ledger |
 | [`report`](the-wallet.md#hw-report) | Write a report of the wallet as a PDF file |
+| **[The indexer](indexer.md#the-indexer)** | |
+| [`startindexer`](indexer.md#hw-startindexer) | Set up and start the indexer that `hw` runs on this computer |
+| [`stopindexer`](indexer.md#hw-stopindexer) | Stop the indexer of a network |
+| [`indexerstatus`](indexer.md#hw-indexerstatus) | Show the state of the indexers that `hw` runs |
+| [`resyncindexer`](indexer.md#hw-resyncindexer) | Read the whole chain again for the indexer of a network |
+| [`deleteindexer`](indexer.md#hw-deleteindexer) | Delete the indexer of a network, with its index and its blocks |
+| [`runindexer`](indexer.md#hw-runindexer) | Run the indexer of a network in the foreground |

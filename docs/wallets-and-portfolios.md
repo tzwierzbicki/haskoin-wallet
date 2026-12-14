@@ -2023,10 +2023,11 @@ question is about `btc` and the eleventh about `bch`:
    and sends your transactions through it. The server sees the addresses hw asks
    about. Type the full address of the haskoin-store of btc: hw asks that
    address as it is, and adds nothing to it. The public server of btc is
-   https://api.haskoin.com/btc/. Type none for no server: sync then leaves btc
-   alone.
+   https://api.haskoin.com/btc/. Type local for the indexer that hw runs on this
+   computer, which hw startindexer starts: no other server then sees your
+   addresses. Type none for no server: sync then leaves btc alone.
 
-Server of btc, or none [https://api.haskoin.com/btc/] 
+Server of btc, local or none [https://api.haskoin.com/btc/] 
 ```
 
 The brackets hold the server that `hw` has now, and Enter keeps it. For a
@@ -2112,7 +2113,7 @@ default, as you would give the option to a command:
 | `--reverse` or `--no-reverse` | Whether the [listings](listings.md#listings) list their rows in the reverse order on the screen | `listing-reverse` |
 | `--show-network NET`, `--hide-network NET` | The [networks `hw` shows](#shown-and-hidden-networks) | `shown-networks` |
 | `--journal` or `--no-journal` | Whether `hw` keeps a [journal for ledger](the-wallet.md#a-journal-kept-up-to-date) up to date | `journal` |
-| `--host NETWORK=URL` | The [server of a network](configuration.md#a-server-for-each-network): the full address of its haskoin-store, or `none` for no server | `host-btc`, and the key of each network |
+| `--host NETWORK=URL` | The [server of a network](configuration.md#a-server-for-each-network): the full address of its haskoin-store, `local` for the [indexer](indexer.md#the-indexer) of `hw`, or `none` for no server | `host-btc`, and the key of each network |
 
 ```console
 hw setconfig --type bip84                  # give out native SegWit addresses
@@ -2127,6 +2128,7 @@ hw setconfig --journal                     # keep a journal for ledger up to dat
 hw setconfig --no-journal                  # keep no journal, and remove its file
 hw setconfig --host btcreg=http://localhost:3000/    # a server of your own
 hw setconfig --host bch=none               # no server for Bitcoin Cash
+hw setconfig --host btc=local              # the indexer that hw runs on this computer
 ```
 
 It answers with the keys it wrote:
@@ -2237,7 +2239,8 @@ sections say what each setting does:
 > - **A server must be a web address.** `--host`, the questions and the
 >   configuration file refuse an address that does not start with `http://`
 >   or `https://`, since `hw` can send a request to no other. They take the
->   word `none`, for no server.
+>   word `none`, for no server, and the word `local`, for the indexer of
+>   `hw`, on every network but `btctest` and `bchtest3`.
 > - **`--host` takes one address for each network.** `setconfig` refuses the
 >   same network given twice.
 > - **`setconfig` does not ask the server.** It writes the address as you

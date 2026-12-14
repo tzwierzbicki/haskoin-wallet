@@ -109,7 +109,7 @@ askSettings asking cfg = do
   journal <- askOne asking 7 (startingOn (configJournal cfg) journalQuestion)
   copiesDatabase <- askOne asking 8 (startingOn (configAutoBackupDatabase cfg) autoBackupDatabaseQuestion)
   copiesLabels <- askOne asking 9 (startingOn (configAutoBackupLabels cfg) autoBackupLabelsQuestion)
-  hosts <- zipWithM (\number net -> (,) net <$> askEntry asking number (hostEntry net (networkHost cfg net))) [10 ..] shown
+  hosts <- zipWithM (\number net -> (,) net <$> askEntry asking number (hostEntry net (networkServer cfg net))) [10 ..] shown
   let afterHosts = 10 + length shown
   requests <- askEntry asking afterHosts (parallelRequestsEntry (configParallelRequests cfg))
   gap <- askEntry asking (afterHosts + 1) (gapEntry (configGap cfg))
@@ -171,7 +171,7 @@ optionsOfAnswers fileKeys before after =
       journal = answered journalKey configJournal,
       autoBackupDatabase = answered autoBackupDatabaseKey configAutoBackupDatabase,
       autoBackupLabels = answered autoBackupLabelsKey configAutoBackupLabels,
-      hosts = [(net, host) | (net, host) <- configHosts after, networkHost before net /= host || (net `elem` shown && not (inFile (hostKey net)))],
+      hosts = [(net, host) | (net, host) <- configHosts after, networkServer before net /= host || (net `elem` shown && not (inFile (hostKey net)))],
       parallelRequests = answered parallelRequestsKey configParallelRequests,
       gap = answered gapKey configGap
     }

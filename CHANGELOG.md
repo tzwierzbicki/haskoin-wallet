@@ -44,8 +44,8 @@ commands and options have new names, so read
   address of the haskoin-store of that network: `hw` no longer adds the name
   of the network to it.
 - **`hw` asks no server that the configuration file does not name.** The
-  public server is no longer a default. The setup proposes it for the
-  networks you choose. A network without a key has no server, and `sync` and
+  public server is no longer a default. The setup proposes the indexer of
+  `hw`, or the public server for the networks you choose. A network without a key has no server, and `sync` and
   `recover` leave it alone.
 - **A server of your own must be Haskoin Store 3.** `hw` 0.10 works with no
   older haskoin-store. Haskoin Store 3 reads the chain from a node of your
@@ -126,7 +126,8 @@ Wallets and portfolios:
   prepare commands take `--label`.
 - **A setup on the first run.** Plain `hw` asks which networks to show, the
   default network, the default type of address, whether to keep a journal
-  for ledger and which server to ask about each network chosen. It writes the
+  for ledger, and where `hw` learns about the chain: from its own indexer,
+  or from a server for each network chosen. It writes the
   configuration file from the answers. A command run before it is refused.
 - **The configuration file is now TOML**, so that it can hold comments. It
   lists every setting as a comment, with its values and its default.
@@ -134,6 +135,12 @@ Wallets and portfolios:
   Without an option, it asks a question for each setting, starting on the
   value `hw` has now, and writes every answer. `showconfig` shows the
   settings and the active portfolio.
+- **An indexer that `hw` runs on your computer.** `hw startindexer` sets up
+  an index of the accounts of your wallets and a node of the network, which
+  `hw` downloads when it is not installed. No server then sees your
+  addresses. The indexer runs in the background as a service of systemd.
+  `host-btc = "local"` has `hw` ask it. `indexerstatus`, `stopindexer`,
+  `resyncindexer`, `deleteindexer` and `runindexer` look after it.
 
 Addresses:
 

@@ -41,7 +41,7 @@ import Haskoin.Wallet.Cli.Parser.Refusal (refusalSentence)
 import Haskoin.Wallet.Cli.Parser.Run (Parsed (..), parseArguments, refusalOfArguments)
 import Haskoin.Wallet.Cli.Response (AccountCounts (..), BackupFiles (..), Group (..), Response (..))
 import Haskoin.Wallet.Cli.Style (Style, renderPlain, renderWithin)
-import Haskoin.Wallet.Config (Config (..), configOfText)
+import Haskoin.Wallet.Config (Config (..), Server (..), configOfText)
 import Haskoin.Wallet.Contacts (Contact (..))
 import Haskoin.Wallet.Database (DB, DBAccount (..), DBAccountId, DBAddress (..), DBPendingTx (..), DBVersion (..), DBWallet (..), DBWalletId, Pool (..), hashBytes, migrateAll, poolNetworkName)
 import Haskoin.Wallet.Database.Account (AccountKeys (..), NetworkView (..), PortfolioView (..), createPortfolio, nextPortfolioIndex, poolAccountOf, seedWallet)
@@ -176,7 +176,7 @@ configWith text = either (error . ("configWith: " <>)) fst (configOfText text)
 -- address given: for a server of the tests that answers every request the
 -- same way, whatever the network
 storesAt :: Text -> Config
-storesAt address = def {configHosts = [(net, Just address) | net <- portfolioNetworks]}
+storesAt address = def {configHosts = [(net, Just (ServerAt address)) | net <- portfolioNetworks]}
 
 -- | The creation time of the rows the tests write
 fixtureTime :: UTCTime

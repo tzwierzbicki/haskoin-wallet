@@ -41,8 +41,8 @@ every answer later.
 
 The arrow keys move the `>`. Space checks or unchecks the network under it,
 and Enter confirms. Escape leaves the setup, and nothing is written. The next
-three questions are lists: move to a row and press Enter. The questions after
-them are lines to type.
+four questions are lists: move to a row and press Enter. The questions after
+them, if any, are lines to type.
 
 | Question | What it sets | If you only press Enter |
 |---|---|---|
@@ -50,7 +50,7 @@ them are lines to type.
 | Which network is the default? | The network that a command uses when you give no `--network` | `btc` |
 | Which type of address is the default? | The type of address that a command uses when you give no `--type` | `bip44` |
 | Should `hw` keep a journal for ledger, the accounting program? | Whether `hw` keeps a [journal of your transactions](the-wallet.md#a-journal-kept-up-to-date) up to date | `no` |
-| Which server does `hw` ask about `btc`? Then the same for each other network you chose. | The [server of that network](configuration.md#a-server-for-each-network) | The public server, for a network it has. No server for the others. |
+| Where does `hw` learn about the chain? | The [server of each network](configuration.md#a-server-for-each-network) you chose: the indexer of `hw`, or servers that you name | The indexer |
 
 With one network checked, `hw` does not ask the second question: that network
 is the only default there can be. `hw` says so in place of the question, and
@@ -69,28 +69,34 @@ what you spent. If you answer `yes`, `hw` writes your transactions to such a
 journal and keeps it up to date. Answer `no` if you are not sure.
 [`setconfig --journal`](wallets-and-portfolios.md#hw-setconfig) turns the journal on later.
 
-The last questions ask which server `hw` asks about each network you chose.
-`hw` does not download the chain. It asks a haskoin-store server which
-transactions paid your addresses, so that server sees your addresses. This
-is why `hw` asks you, and has no server of its own choice: it asks a server
-about a network only when the configuration file names that server. The
-answer is a line to type:
+The fifth question asks where `hw` learns about the chain. Whoever answers
+`hw` sees your addresses: so `hw` asks you, and has no server of its own
+choice.
 
 ```console
-5. Which server does hw ask about btc?
+5. Where does hw learn about the chain?
 
-   hw asks a haskoin-store server which transactions paid your addresses on btc,
-   and sends your transactions through it. The server sees the addresses hw asks
-   about. Type the full address of the haskoin-store of btc: hw asks that
-   address as it is, and adds nothing to it. The public server of btc is
-   https://api.haskoin.com/btc/. Type none for no server: sync then leaves btc
-   alone.
+   hw asks which transactions paid your addresses, and sends your transactions
+   through what it asks. hw can run an indexer on this computer: a node of the
+   network, and an index of your accounts that no other server sees. Its node
+   first downloads the whole chain, which takes hours, or days on a slow
+   computer or line, and needs room on the drive: 22 GB for the node and 9 GB
+   for the index on btc. hw startindexer starts it, once you have a wallet, and
+   it then runs in the background. Or hw asks servers that you name, such as the
+   public server, which then see the addresses of your wallet. A sync works at
+   once with them. The indexer does not run on btctest and bchtest3, which take
+   a server either way.
 
-Server of btc, or none [https://api.haskoin.com/btc/] 
+  > indexer  An indexer that hw runs on this computer
+    servers  Servers that you name
+
+   Up and Down move. Enter confirms. Escape cancels.
 ```
 
-Press Enter to use the public server, which is between the brackets. Type
-the address of your own haskoin-store if you run one, or `none`. The public
+Press Enter for the [indexer](indexer.md#the-indexer). With `servers`, a line
+to type follows for each network you chose. Enter there takes the public
+server, which is between the brackets. Type the address of your own
+haskoin-store if you run one, `local` for the indexer, or `none`. The public
 server has `btc`, `bch`, `btctest4` and `bchtest4`. For another network, the
 brackets hold `none`. A network you did not choose gets no question and no
 server.
@@ -104,8 +110,8 @@ shown-networks : btc, bch
 default-network: btc
 default-type   : bip84
 journal        : false
-host-btc       : https://api.haskoin.com/btc/
-host-bch       : https://api.haskoin.com/bch/
+host-btc       : local
+host-bch       : local
 
 To change them later, run hw setconfig, or edit that file. It lists every
 setting of hw, with its default.
@@ -114,6 +120,10 @@ Next, create a wallet, with a new mnemonic to write down:
   hw newportfolio
 Or create the wallet of a mnemonic you have already:
   hw newportfolio --existing
+Then start the indexer of btc, which downloads its chain:
+  hw startindexer --network btc
+Then start the indexer of bch, which downloads its chain:
+  hw startindexer --network bch
 To see what else hw does:
   hw --help
 ```
@@ -124,7 +134,9 @@ the same way. [The setup](configuration.md#the-setup) says more about the questi
 
 The last lines say what to run next. `hw` has no wallet yet, and
 [`newportfolio`](wallets-and-portfolios.md#hw-newportfolio) creates one.
-[A first payment](#a-first-payment) starts there.
+[A first payment](#a-first-payment) starts there. Then
+[`startindexer`](indexer.md#hw-startindexer) starts the indexer of each
+network. `hw sync` works once its first sync ends.
 
 Until `hw` is set up, it refuses every command, and options alone such as
 `hw --json`:
@@ -139,6 +151,7 @@ hw is not set up yet: there is no configuration file at
 
 ```console
 hw newportfolio                             # write the words down
+hw startindexer                             # with the indexer; sync works once its first sync ends
 hw receive --label "first deposit"          # give this address to the payer
 hw sync                                     # once the payment is sent
 hw preparetx ADDRESS:0.0005 --fee-rate median

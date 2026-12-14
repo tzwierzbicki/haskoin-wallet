@@ -35,6 +35,8 @@ module Haskoin.Wallet.Cli.Question.Settings
     autoBackupLabelsQuestion,
 
     -- * The server
+    ServerSource (..),
+    serverSourceQuestion,
     hostEntry,
     readHost,
     parallelRequestsEntry,
@@ -48,11 +50,14 @@ import Data.String.Conversions (cs)
 import Data.Text (Text)
 import qualified Data.Text as Text
 import Haskoin (Network (..), bch, bchRegTest, bchTest3, bchTest4, btc, btcRegTest, btcTest4)
+import Haskoin.Indexer.Embedded (Room (..), roomNeeded)
 import Haskoin.Wallet.Amounts (AmountUnit (..), unitName)
 import Haskoin.Wallet.Cli.Question (Entry (..), Question (..), orList)
 import Haskoin.Wallet.Cli.Question.Menu (Row (..))
 import Haskoin.Wallet.Config
 import Haskoin.Wallet.Config.View (View (..), viewName)
+import Haskoin.Wallet.Indexer.Address (runsIndexer)
+import Haskoin.Wallet.Indexer.Answer (gigabytes)
 import Haskoin.Wallet.Keys (AccountKind (..), kindName, portfolioNetworks)
 import Haskoin.Wallet.Testnet3 (btcTestnet3, isDeprecatedNetwork)
 import Numeric.Natural (Natural)
@@ -290,6 +295,45 @@ autoBackupLabelsQuestion =
 
 {- The server -}
 
+-- | Where hw learns about the chain of the networks the setup chose: an
+-- indexer it runs on this computer, or servers that the user names
+data ServerSource = IndexerHere | ServersNamed
+  deriving (Eq, Show)
+
+-- | Whether hw asks the indexer it runs on this computer, or servers that
+-- the user names, about the networks given, the first of which the
+-- question takes its sizes from. The indexer comes first, and Enter takes
+-- it: no other server then sees the addresses of the wallet. The question
+-- says what it costs, a chain to download and room on the drive, since a
+-- user who has neither the time nor the room takes the servers.
+serverSourceQuestion :: Network -> Question ServerSource
+serverSourceQuestion net =
+  Question
+    { questionTitle = "Where does hw learn about the chain?",
+      questionWhy =
+        "hw asks which transactions paid your addresses, and sends your transactions through what it asks. \
+        \hw can run an indexer on this computer: a node of the network, and an index of your accounts that no other server sees. \
+        \Its node first downloads the whole chain, which takes hours, or days on a slow computer or line, and needs room on the drive: "
+          <> roomText (roomNeeded net)
+          <> " on "
+          <> networkName net
+          <> ". \
+             \hw startindexer starts it, once you have a wallet, and it then runs in the background. \
+             \Or hw asks servers that you name, such as the public server, which then see the addresses of your wallet. \
+             \A sync works at once with them. \
+             \The indexer does not run on btctest and bchtest3, which take a server either way.",
+      questionPrompt = "The chain from: " <> orList (rowName <$> rows),
+      questionRows = rows,
+      questionCursor = 0
+    }
+  where
+    rows =
+      [ Row IndexerHere "indexer" "An indexer that hw runs on this computer" False,
+        Row ServersNamed "servers" "Servers that you name" False
+      ]
+    roomText :: Room -> Text
+    roomText room = Text.pack (gigabytes room.node <> " for the node and " <> gigabytes room.index <> " for the index")
+
 -- | The server of a network, starting on the one given, or on none. It
 -- is written, since no list holds the servers there are.
 --
@@ -299,7 +343,7 @@ autoBackupLabelsQuestion =
 -- the question on that address, so Enter takes it. setconfig starts it
 -- on the server hw has now, which is none for a network the file does
 -- not name: the user types the address the question gives.
-hostEntry :: Network -> Maybe Text -> Entry (Maybe Text)
+hostEntry :: Network -> Maybe Server -> Entry (Maybe Server)
 hostEntry net now =
   Entry
     { entryTitle = "Which server does hw ask about " <> name <> "?",
@@ -312,30 +356,42 @@ hostEntry net now =
           <> name
           <> ": hw asks that address as it is, and adds nothing to it. "
           <> public
+          <> local
           <> " Type "
           <> noHostWord
           <> " for no server: sync then leaves "
           <> name
           <> " alone.",
-      entryPrompt = "Server of " <> name <> ", or " <> noHostWord,
+      entryPrompt = "Server of " <> name <> (if runsIndexer net then ", " <> localHostWord <> " or " else ", or ") <> noHostWord,
       entryNow = now,
       entryName = hostText,
-      entryRead = readHost
+      entryRead = readHost net
     }
   where
     name = networkName net
     public = case publicHost net of
       Just address -> "The public server of " <> name <> " is " <> address <> "."
       Nothing -> "The public server does not have " <> name <> ", so give a server of your own, as in http://localhost:3000/."
+    local
+      | runsIndexer net = " Type " <> localHostWord <> " for the indexer that hw runs on this computer, which hw startindexer starts: no other server then sees your addresses."
+      | otherwise = ""
 
 -- | The server of a network as typed: a web address, which starts with
 -- http:\/\/ or https:\/\/ and has no space, or the word for no server
 -- ('hostOfText'). hw can send a request to no other address, so a name
 -- alone, as in localhost:3000, is refused here rather than at the next
 -- sync.
-readHost :: Text -> Either String (Maybe Text)
-readHost typed =
-  maybe (Left ("Type the address of a server, which starts with http:// or https://, or " <> cs noHostWord <> " for no server")) Right (hostOfText typed)
+--
+-- The word for the indexer of hw is refused on a network it does not run
+-- on ('localRefusal'), with why.
+readHost :: Network -> Text -> Either String (Maybe Server)
+readHost net typed = case hostOfText typed of
+  Nothing -> Left ("Type the address of a server, which starts with http:// or https://, " <> localWords <> cs noHostWord <> " for no server")
+  Just host -> maybe (Right host) (\why -> Left ("The word " <> cs localHostWord <> " cannot be used here: " <> why)) (localRefusal net host)
+  where
+    localWords
+      | runsIndexer net = cs localHostWord <> " for the indexer of hw, or "
+      | otherwise = "or "
 
 -- | How many requests go to a server at once, starting on the number
 -- given

@@ -1,5 +1,6 @@
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TupleSections #-}
 
 -- | The setup of hw: the questions plain hw asks the first time it is run,
 -- when the data directory has no configuration file, and the file it
@@ -42,26 +43,36 @@
 --
 -- = The server of each network
 --
--- The last questions ask for the server of each network the user chose
--- to work with ('Haskoin.Wallet.Cli.Question.Settings.hostEntry'). A
--- server sees the addresses hw asks it about, so which server hw asks is
--- the choice of the user, and hw has no default for it: a network that
+-- A server sees the addresses hw asks it about, so which server hw asks
+-- is the choice of the user, and hw has no default for it: a network that
 -- the configuration file does not give a server has none
--- ("Haskoin.Wallet.Config"). The setup is where hw proposes the public
--- server, for the networks it has: Enter takes it, and the setup writes
--- the address in the file, where the user can see which server hw asks.
--- A network the user did not choose is not asked about, and has no
--- server.
+-- ("Haskoin.Wallet.Config"). The fifth question asks where hw learns
+-- about the chain ('Haskoin.Wallet.Cli.Question.Settings.serverSourceQuestion'):
+-- from an indexer that hw runs on this computer, which Enter takes, or
+-- from servers that the user names. No other server sees the addresses of
+-- a wallet that its own indexer serves, so it comes first. The answer
+-- writes the word local for each network chosen that the indexer runs
+-- on. The setup starts no indexer: it writes the file and nothing else,
+-- and an indexer needs the accounts of a wallet, which the user makes
+-- next. So the steps name startindexer, after newportfolio.
 --
--- So the number of questions follows the networks chosen: four, and one
--- for each network. A script knows that number, since it answers the
--- first question.
+-- With servers, and for a network the indexer does not run on, the last
+-- questions ask for the server of each network the user chose to work
+-- with ('Haskoin.Wallet.Cli.Question.Settings.hostEntry'). The setup is
+-- where hw proposes the public server, for the networks it has: Enter
+-- takes it, and the setup writes the address in the file, where the user
+-- can see which server hw asks. A network the user did not choose is not
+-- asked about, and has no server.
+--
+-- So the number of questions follows the networks chosen: five, and one
+-- for each network asked about. A script knows that number, since it
+-- answers the first and the fifth question. When no network chosen has
+-- the indexer, the fifth question is not asked.
 --
 -- With one network chosen, the default network is not asked: it can only
 -- be that network. The setup says so in place of the second question,
 -- and writes the network as the default in the file, as it writes every
--- answer ('Haskoin.Wallet.Cli.Question.askOneIfSeveral'). A script then
--- types three lines and the server of its one network.
+-- answer ('Haskoin.Wallet.Cli.Question.askOneIfSeveral').
 --
 -- A chosen network may end without a server: one the public server does
 -- not have, a regtest chain for instance, when the user pressed Enter.
@@ -84,7 +95,7 @@ module Haskoin.Wallet.Cli.Setup
   )
 where
 
-import Control.Monad (zipWithM)
+import Control.Monad (join, zipWithM)
 import Control.Monad.Except (ExceptT, runExceptT)
 import Control.Monad.IO.Class (liftIO)
 import Data.Default (def)
@@ -97,11 +108,12 @@ import Haskoin.Wallet.Cli.PrettyPrinter.CommandLine (hwLine, metavarWord, option
 import Haskoin.Wallet.Cli.PrettyPrinter.Config (keyRowsDoc)
 import Haskoin.Wallet.Cli.PrettyPrinter.NextSteps (stepsPrinter)
 import Haskoin.Wallet.Cli.Question (Asking, askEntry, askOne, askOneIfSeveral, askSeveral, askingHere, say)
-import Haskoin.Wallet.Cli.Question.Settings (defaultNetworkQuestion, defaultTypeQuestion, hostEntry, journalQuestion, networksQuestion, onlyNetworkShown)
+import Haskoin.Wallet.Cli.Question.Settings (ServerSource (..), defaultNetworkQuestion, defaultTypeQuestion, hostEntry, journalQuestion, networksQuestion, onlyNetworkShown, serverSourceQuestion)
 import Haskoin.Wallet.Cli.Style (Style (..), outputOf, putDoc)
 import Haskoin.Wallet.Cli.Wrap (dieWith)
 import Haskoin.Wallet.Config
 import Haskoin.Wallet.Config.TomlEdit (tomlValue)
+import Haskoin.Wallet.Indexer.Address (runsIndexer)
 import Haskoin.Wallet.Keys (AccountKind, kindName)
 import Prettyprinter
 import System.Environment (getArgs)
@@ -153,8 +165,10 @@ setupMain = do
 -- | Ask the questions, in the way given, and give what the user chose.
 -- The default network is asked among the networks just chosen, since it
 -- must be one hw shows. It is not asked when one network was chosen,
--- which is then the default. The server of each network chosen is asked last,
--- in the order of the networks. Its question starts on the public
+-- which is then the default. Then comes where hw learns about the chain,
+-- when a network chosen has the indexer of hw: the indexer takes every
+-- network it runs on. The server of each other network chosen is asked
+-- last, in the order of the networks. Its question starts on the public
 -- server of the network, which Enter takes, or on no server for a
 -- network the public server does not have.
 askChoices :: Asking -> ExceptT String IO Choices
@@ -164,9 +178,17 @@ askChoices asking = do
   defaultNetwork <- askOneIfSeveral asking 2 onlyNetworkShown (defaultNetworkQuestion shown)
   defaultType <- askOne asking 3 defaultTypeQuestion
   journal <- askOne asking 4 journalQuestion
-  hosts <- zipWithM (\number net -> (,) net <$> askEntry asking number (hostEntry net (publicHost net))) [5 ..] shown
+  -- The sizes of the question are those of the default network, or of
+  -- the first network chosen that has the indexer
+  (source, firstServer) <- case filter runsIndexer (defaultNetwork : shown) of
+    [] -> return (ServersNamed, 5)
+    sized : _ -> (,6) <$> askOne asking 5 (serverSourceQuestion sized)
+  let local = [net | source == IndexerHere, net <- shown, runsIndexer net]
+      asked = filter (`notElem` local) shown
+  named <- zipWithM (\number net -> (,) net <$> askEntry asking number (hostEntry net (ServerAt <$> publicHost net))) [firstServer ..] asked
   -- A line between the last answer and what the setup wrote
   say asking mempty
+  let hosts = [(net, if net `elem` local then Just LocalIndexer else join (lookup net named)) | net <- shown]
   return (Choices shown defaultNetwork defaultType journal hosts)
 
 -- | What the setup says before its first question
@@ -191,8 +213,8 @@ data Choices = Choices
     -- | Whether hw keeps a journal for ledger
     chosenJournal :: !Bool,
     -- | The server of each network shown, in their order: its address,
-    -- or Nothing for a network the user gave no server
-    chosenHosts :: ![(Network, Maybe Text)]
+    -- the indexer of hw, or Nothing for a network the user gave no server
+    chosenHosts :: ![(Network, Maybe Server)]
   }
   deriving (Eq, Show)
 
@@ -245,7 +267,7 @@ doneDoc file journal choices =
                <> plain "or edit that file. It lists every setting of hw, with its default.",
            mempty
          ]
-      <> maybeToList (stepsPrinter (nextSteps [net | (net, Nothing) <- choices.chosenHosts]))
+      <> maybeToList (stepsPrinter (nextSteps [net | (net, Just LocalIndexer) <- choices.chosenHosts] [net | (net, Nothing) <- choices.chosenHosts]))
   where
     -- The words of a sentence, which the line breaks between
     plain :: Text -> [Doc Style]
@@ -260,8 +282,9 @@ journalNote journal =
   flow (wordsOf "Your next command writes the journal for ledger to" <> [annotate UserText (pretty journal)])
 
 -- | What to run once hw is set up, for a user who chose to see the
--- networks given and gave them no server: each step with what it does
--- and its command, as the commands of a payment show their next steps.
+-- networks given: the first with the indexer of hw, the second with no
+-- server. Each step comes with what it does and its command, as the
+-- commands of a payment show their next steps.
 --
 -- A new user has no wallet, and no command but newportfolio works
 -- without one. So the setup names it, in its two forms: a new mnemonic,
@@ -269,16 +292,24 @@ journalNote journal =
 -- rest. These steps do not look at the database: the setup runs before
 -- hw opens it.
 --
--- Between the two comes a step for each network shown that has no
--- server. The user chose to work with such a network, and hw asks no
--- server about it until it has one. The address is for the user to fill
--- in: URL stands for it. A user who gave each network a server, as most
--- do with Enter, has no such step.
-nextSteps :: [Network] -> [(String, Doc Style)]
-nextSteps withoutServer =
+-- Between the two comes a step for each network the indexer of hw
+-- serves: the setup starts no indexer, and an indexer needs the accounts
+-- of the wallet, so it comes after newportfolio. Then a step for each
+-- network shown that has no server. The user chose to work with such a
+-- network, and hw asks no server about it until it has one. The address
+-- is for the user to fill in: URL stands for it. A user who gave each
+-- network a server, as most do with Enter, has no such step.
+nextSteps :: [Network] -> [Network] -> [(String, Doc Style)]
+nextSteps withIndexer withoutServer =
   [ ("Next, create a wallet, with a new mnemonic to write down", hwLine "newportfolio" []),
     ("Or create the wallet of a mnemonic you have already", hwLine "newportfolio" [optionWord "--existing"])
   ]
+    <> [ ( "Then start the indexer of " <> name <> ", which downloads its chain",
+           hwLine "startindexer" [optionWord "--network", pretty name]
+         )
+       | net <- withIndexer,
+         let name = Text.unpack (networkName net)
+       ]
     <> [ ( name <> " has no server. To sync it, name its haskoin-store",
            hwLine "setconfig" [optionWord "--host", pretty name <> "=" <> metavarWord "URL"]
          )

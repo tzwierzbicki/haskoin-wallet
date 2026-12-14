@@ -10,8 +10,9 @@ computer prepares a payment without any key. The offline computer signs it,
 and the online computer sends it. The two computers exchange files: the
 public keys of the wallet, and the transactions to sign.
 
-`hw` keeps its wallets in a SQLite database, and asks a [haskoin-store] server
-about the chain. The database holds public keys only. `hw` never writes your
+`hw` keeps its wallets in a SQLite database, and learns about the chain from
+an [indexer](docs/indexer.md#the-indexer) that it runs on your computer, or
+from a [haskoin-store] server. The database holds public keys only. `hw` never writes your
 mnemonic to disk. `hw` suits small wallets managed by hand.
 
 `hw` keeps a wallet for each mnemonic, and portfolios in each wallet. A
@@ -41,6 +42,9 @@ What `hw` does:
 - [Sweeps](docs/sweeps.md#sweeps) of coins whose private keys you hold, in
   [one command](docs/sweeps.md#hw-sweep) or with the keys kept offline.
 - [Message signing](docs/messages.md#messages) in the Bitcoin Signed Message format.
+- [An indexer](docs/indexer.md#the-indexer) that `hw` runs on your computer, with a node of
+  the network, so that no server sees your addresses. It is part of `hw`, and
+  runs in the background as a service of systemd.
 - [Tags](docs/tags.md) that group addresses and
   transactions. A listing can show only the rows that have a tag, and a
   payment can spend only the coins at the addresses that have a tag.
@@ -150,8 +154,9 @@ hw
 
 It asks a few questions, and explains each one before it asks: the networks
 you work with, the default network, the type of address, whether to keep a
-journal for [ledger], and the server that `hw` asks about each network. Press
-Enter to keep the answer that `hw` proposes. Nothing here is final:
+journal for [ledger], and where `hw` learns about the chain: from an indexer
+that it runs on your computer, or from servers that you name. Press Enter to
+keep the answer that `hw` proposes, the indexer. Nothing here is final:
 `hw setconfig` asks the same questions again later.
 [Set up `hw`](docs/quick-start.md#set-up-hw) in the manual shows the
 questions.
@@ -179,6 +184,19 @@ The portfolio has an account for every network and for both types of
 address from the start, so there is no account to create.
 [`newportfolio`](docs/wallets-and-portfolios.md#hw-newportfolio) says more,
 about the passphrase and about a backup in shares.
+
+### Start the indexer
+
+If you took the indexer at the setup, start it once you have a wallet:
+
+```console
+hw startindexer                             # asks first, then runs in the background
+hw indexerstatus                            # how far its first sync is
+```
+
+Its node first downloads the whole chain, which takes hours, or days. `hw
+sync` works once that first sync ends. [The indexer](docs/indexer.md) in the
+manual says what it needs: room on the drive, and the systemd of your user.
 
 ### Receive a payment
 
@@ -286,7 +304,8 @@ on the offline computer before you give it out.
   [Check an address](docs/quick-start.md#check-an-address-before-you-give-it-out)
   on the offline computer before you give it out.
 - **`hw` trusts what the server says about the chain.** It cannot detect a
-  payment that the server hides. To trust no one else, run your own
+  payment that the server hides. To trust no one else, use the
+  [indexer](docs/indexer.md#the-indexer) of `hw`, or run your own
   [haskoin-store].
 
 [Keep your funds safe](docs/keep-your-funds-safe.md) in the manual has the
@@ -303,7 +322,7 @@ The [manual](docs/README.md) has everything else, a page for each subject:
 | [Keep your funds safe](docs/keep-your-funds-safe.md) | What can go wrong, and what `hw` does about it |
 | [The command line](docs/command-line.md) | What every command shares: the help, the options of every command, amounts, short ids, the files `hw` writes |
 | [Listings](docs/listings.md) | The views, the pager, the order of the rows, pages for scripts, CSV files |
-| [Commands](docs/commands.md) | The table of every command, and a page for each subject, with its explanation and its commands: [wallets and portfolios](docs/wallets-and-portfolios.md), [addresses](docs/addresses.md), [coins](docs/coins.md), [payments](docs/payments.md), [transactions](docs/transactions.md), [tags](docs/tags.md), [address book](docs/address-book.md), [sweeps](docs/sweeps.md), [messages](docs/messages.md), [the wallet](docs/the-wallet.md), with the backups, the exports and the reports |
+| [Commands](docs/commands.md) | The table of every command, and a page for each subject, with its explanation and its commands: [wallets and portfolios](docs/wallets-and-portfolios.md), [addresses](docs/addresses.md), [coins](docs/coins.md), [payments](docs/payments.md), [transactions](docs/transactions.md), [tags](docs/tags.md), [address book](docs/address-book.md), [sweeps](docs/sweeps.md), [messages](docs/messages.md), [the wallet](docs/the-wallet.md), with the backups, the exports and the reports, [the indexer](docs/indexer.md) that `hw` runs |
 | [Transaction files](docs/transaction-files.md) | What a file holds, files of other wallets and of hardware wallets |
 | [Scripts](docs/scripts.md) | JSON answers, exit codes, secrets on the input, an option for each question |
 | [Configuration](docs/configuration.md) | The setup, the configuration file, a server for each network, `~/.hw` on another disk |

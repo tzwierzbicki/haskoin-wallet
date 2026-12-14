@@ -99,6 +99,7 @@ library
       Haskoin.Wallet.Cli.Parser.Contact
       Haskoin.Wallet.Cli.Parser.Export
       Haskoin.Wallet.Cli.Parser.Help
+      Haskoin.Wallet.Cli.Parser.Indexer
       Haskoin.Wallet.Cli.Parser.Journal
       Haskoin.Wallet.Cli.Parser.Label
       Haskoin.Wallet.Cli.Parser.MessageSigning
@@ -127,6 +128,7 @@ library
       Haskoin.Wallet.Cli.PrettyPrinter.CommandLine
       Haskoin.Wallet.Cli.PrettyPrinter.Config
       Haskoin.Wallet.Cli.PrettyPrinter.Contact
+      Haskoin.Wallet.Cli.PrettyPrinter.Indexer
       Haskoin.Wallet.Cli.PrettyPrinter.Listing
       Haskoin.Wallet.Cli.PrettyPrinter.NextSteps
       Haskoin.Wallet.Cli.PrettyPrinter.Payment
@@ -158,6 +160,7 @@ library
       Haskoin.Wallet.Commands.Contact
       Haskoin.Wallet.Commands.Deletion
       Haskoin.Wallet.Commands.Export
+      Haskoin.Wallet.Commands.Indexer
       Haskoin.Wallet.Commands.Journal
       Haskoin.Wallet.Commands.Label
       Haskoin.Wallet.Commands.MessageSigning
@@ -212,6 +215,12 @@ library
       Haskoin.Wallet.Export.Sheet
       Haskoin.Wallet.Export.TxSelection
       Haskoin.Wallet.FileIO
+      Haskoin.Wallet.Indexer.Accounts
+      Haskoin.Wallet.Indexer.Address
+      Haskoin.Wallet.Indexer.Answer
+      Haskoin.Wallet.Indexer.Files
+      Haskoin.Wallet.Indexer.Run
+      Haskoin.Wallet.Indexer.Systemd
       Haskoin.Wallet.Keys
       Haskoin.Wallet.Keys.Descriptor
       Haskoin.Wallet.Keys.Entropy
@@ -281,6 +290,7 @@ library
     , esqueleto >=3.5.10.1
     , filepath >=1.4
     , haskoin-core >=4.0.0
+    , haskoin-indexer >=0.1.0
     , http-api-data
     , http-types >=0.12.3
     , lens >=4.18.1
@@ -342,6 +352,7 @@ executable hw
     , esqueleto >=3.5.10.1
     , filepath >=1.4
     , haskoin-core >=4.0.0
+    , haskoin-indexer >=0.1.0
     , haskoin-wallet
     , http-api-data
     , http-types >=0.12.3
@@ -403,6 +414,7 @@ test-suite spec
       Haskoin.Wallet.Cli.SetConfigSpec
       Haskoin.Wallet.Cli.SetupSpec
       Haskoin.Wallet.Cli.WrapSpec
+      Haskoin.Wallet.Commands.IndexerSpec
       Haskoin.Wallet.CommandsSpec
       Haskoin.Wallet.Config.JournalAccountsSpec
       Haskoin.Wallet.Config.TomlEditSpec
@@ -432,6 +444,9 @@ test-suite spec
       Haskoin.Wallet.Export.SheetSpec
       Haskoin.Wallet.FileIOSpec
       Haskoin.Wallet.HwTestUtils
+      Haskoin.Wallet.Indexer.AddressSpec
+      Haskoin.Wallet.Indexer.FilesSpec
+      Haskoin.Wallet.IndexerUtils
       Haskoin.Wallet.Keys.DescriptorSpec
       Haskoin.Wallet.Keys.EntropySpec
       Haskoin.Wallet.Keys.MessageSigningSpec
@@ -440,6 +455,7 @@ test-suite spec
       Haskoin.Wallet.LogoSpec
       Haskoin.Wallet.MainSpec
       Haskoin.Wallet.MemorySpec
+      Haskoin.Wallet.Regtest.IndexerSpec
       Haskoin.Wallet.Regtest.ManySpec
       Haskoin.Wallet.Regtest.OfflineSpec
       Haskoin.Wallet.Regtest.PaymentSpec
@@ -489,6 +505,7 @@ test-suite spec
       Haskoin.Wallet.Workflow.CommandLineSpec
       Haskoin.Wallet.Workflow.ContactSpec
       Haskoin.Wallet.Workflow.HiddenNetworksSpec
+      Haskoin.Wallet.Workflow.IndexerSpec
       Haskoin.Wallet.Workflow.LabelSpec
       Haskoin.Wallet.Workflow.OutputSpec
       Haskoin.Wallet.Workflow.PaymentSpec
@@ -530,6 +547,7 @@ test-suite spec
     , esqueleto >=3.5.10.1
     , filepath >=1.4
     , haskoin-core >=4.0.0
+    , haskoin-indexer >=0.1.0
     , haskoin-wallet
     , hspec >=2.7.1
     , http-api-data

@@ -127,6 +127,14 @@
 -- writes to take a server away, and what a user writes to say so in the
 -- file.
 --
+-- The word local in place of an address names the indexer that hw runs
+-- on this computer ('LocalIndexer', "Haskoin.Wallet.Indexer.Address").
+-- It is a value of the key of the network, as none is, and no setting of
+-- its own: the key then says which server hw asks about each network,
+-- whatever it is, and a network can move between the indexer and a
+-- server with one change. The indexer does not run on the two networks
+-- of testnet3, so their keys refuse the word.
+--
 -- = One table
 --
 -- Every setting is a key with one value, but one. The key
@@ -195,6 +203,7 @@ import Haskoin.Wallet.Config.JournalAccounts (TagAccounts, noTagAccounts, readAc
 import Haskoin.Wallet.Config.TomlEdit (TomlFile (..), atLine, readToml, setTomlKey, tomlLine, tomlValue)
 import Haskoin.Wallet.Config.View (View (..), readView, viewName, viewNames)
 import Haskoin.Wallet.FileIO
+import Haskoin.Wallet.Indexer.Address (indexerAddress, indexerNetworks, runsIndexer)
 import Haskoin.Wallet.Keys (AccountKind (..), kindName, kindNamed, kindNames, networkNamed, portfolioNetworks)
 import Haskoin.Wallet.Tags (Tag, readTag, tagMaxLength, tagText)
 import Numeric.Natural (Natural)
@@ -320,11 +329,12 @@ data Config = Config
     -- before it asks has the configuration at hand.
     configNoPager :: Bool,
     -- | The server of each network of a portfolio, in their order: the
-    -- web address of the haskoin-store that hw asks about the chain of
-    -- that network, or Nothing for a network without a server
-    -- ('networkHost'). hw asks the address as it is written, with a slash
-    -- at its end or without one ('Haskoin.Wallet.Store.storeClient').
-    configHosts :: [(Network, Maybe Text)],
+    -- haskoin-store that hw asks about the chain of that network, or the
+    -- indexer hw runs on this computer, or Nothing for a network without
+    -- a server ('networkServer'). hw asks the address of a store as it is
+    -- written, with a slash at its end or without one
+    -- ('Haskoin.Wallet.Store.storeClient').
+    configHosts :: [(Network, Maybe Server)],
     -- | The gap of BIP44: how many unused addresses hw generates past the
     -- last used one of a chain, and looks at for payments on a sync
     configGap :: Natural,
@@ -502,9 +512,9 @@ configSettings :: [Setting]
 configSettings =
   [ Setting
       hostStem
-      "The haskoin-store server that hw asks about the chain of each network: a key for each network, with the full address of its server. hw asks that address as it is, and adds nothing to it. A server sees the addresses hw asks it about. So a network has no server until a line here names one: sync and recover leave it alone. \"none\" says the same as no line. hw setconfig --host NETWORK=URL sets one."
-      (Just ("an address that starts with http:// or https://, or " <> Text.pack (show noHostWord)))
-      (ProposedOfNetwork ("no server for any network. The lines below are not defaults: those of " <> Text.pack (networksText publicNetworks) <> " propose the public server, which has these networks. hw asks it about a network only once the line of that network has no # before it.") (Toml.Text . hostText . publicHost)),
+      "The haskoin-store server that hw asks about the chain of each network: a key for each network, with the full address of its server. hw asks that address as it is, and adds nothing to it. A server sees the addresses hw asks it about. So a network has no server until a line here names one: sync and recover leave it alone. \"local\" names the indexer that hw runs on this computer, which hw startindexer starts, on every network but btctest and bchtest3. \"none\" says the same as no line. hw setconfig --host NETWORK=URL sets one."
+      (Just ("an address that starts with http:// or https://, " <> Text.pack (show localHostWord) <> " or " <> Text.pack (show noHostWord)))
+      (ProposedOfNetwork ("no server for any network. The lines below are not defaults: those of " <> Text.pack (networksText publicNetworks) <> " propose the public server, which has these networks. hw asks it about a network only once the line of that network has no # before it.") (Toml.Text . hostText . fmap ServerAt . publicHost)),
     Setting
       defaultNetworkKey
       "The network of a command given no --network. It must be one of shown-networks. hw setconfig --network sets it."
@@ -689,7 +699,7 @@ configOfText text = do
   keys <- tomlKeys <$> readToml text
   let key name field reader = maybe (Right (field def)) (valueOf name reader) (Map.lookup name keys)
   _ <- maybe (Right ()) (valueOf versionKey versionRead) (Map.lookup versionKey keys)
-  hosts <- mapM (\net -> (,) net <$> key (hostKey net) (`networkHost` net) hostRead) portfolioNetworks
+  hosts <- mapM (\net -> (,) net <$> key (hostKey net) (`networkServer` net) (hostRead net)) portfolioNetworks
   cfg <-
     Config (configDataDirectory def) (configNoPager def) hosts
       <$> key gapKey configGap (countUpTo mostGap)
@@ -730,13 +740,20 @@ versionRead value = case value of
         Left ("is " <> show version <> ", the format of a later hw. This hw reads version " <> show configVersion <> ".")
   _ -> Left ("must be " <> show configVersion)
 
--- | The server of a network: its address, or the word that says the
--- network has none ('hostOfText'). An address hw could send no request
--- to is refused here, with its line, rather than at the next sync.
-hostRead :: ValueReader (Maybe Text)
-hostRead value = case value of
-  Text' _ written | Just host <- hostOfText written -> Right host
-  _ -> Left ("must be the address of a server, which starts with http:// or https://, or " <> show noHostWord <> " for no server")
+-- | The server of a network: its address, the word for the indexer of
+-- hw, or the word that says the network has none ('hostOfText'). An
+-- address hw could send no request to is refused here, with its line,
+-- rather than at the next sync, and so is the indexer on a network it
+-- does not run on ('localRefusal').
+hostRead :: Network -> ValueReader (Maybe Server)
+hostRead net value = case value of
+  Text' _ written
+    | Just host <- hostOfText written -> maybe (Right host) (Left . ("is " <>) . (show localHostWord <>) . (", but " <>)) (localRefusal net host)
+  _ -> Left ("must be the address of a server, which starts with http:// or https://, " <> localWords <> show noHostWord <> " for no server")
+  where
+    localWords
+      | runsIndexer net = show localHostWord <> " for the indexer of hw, or "
+      | otherwise = "or "
 
 -- | A count from one to the largest the key takes. It cannot be zero: a
 -- gap of zero would refuse every new address, and zero requests at a time
@@ -917,13 +934,36 @@ commandUnit cfg = maybe (DefaultUnit (configUnit cfg)) AskedUnit
 
 {- The server of each network -}
 
--- | The address of the server hw asks about a network, or Nothing when
--- the network has none
+-- | The server of a network, as the configuration names it: a store at
+-- an address, or the indexer of hw
+data Server
+  = -- | The indexer that hw runs on this computer, at the address of its
+    -- network ("Haskoin.Wallet.Indexer.Address"): the word local
+    LocalIndexer
+  | -- | A haskoin-store at the address the user gave
+    ServerAt !Text
+  deriving (Eq, Show)
+
+-- | The server hw asks about a network, or Nothing when the network has
+-- none
+networkServer :: Config -> Network -> Maybe Server
+networkServer cfg net = join (lookup net (configHosts cfg))
+
+-- | The address hw asks about a network, or Nothing when the network has
+-- no server. The indexer of hw is asked at the address of its network.
 networkHost :: Config -> Network -> Maybe Text
-networkHost cfg net = join (lookup net (configHosts cfg))
+networkHost cfg net = serverAddress net =<< networkServer cfg net
+
+-- | The address of a server of a network. The indexer of hw has none on
+-- a network it does not run on, which no configuration names it for
+-- ('localRefusal').
+serverAddress :: Network -> Server -> Maybe Text
+serverAddress net server = case server of
+  LocalIndexer -> indexerAddress net
+  ServerAt address -> Just address
 
 -- | The configuration, with the server of a network set, or taken away
-withNetworkHost :: Network -> Maybe Text -> Config -> Config
+withNetworkHost :: Network -> Maybe Server -> Config -> Config
 withNetworkHost net host cfg =
   cfg {configHosts = [(other, if other == net then host else held) | (other, held) <- configHosts cfg]}
 
@@ -947,24 +987,46 @@ publicHost net
 noHostWord :: Text
 noHostWord = "none"
 
--- | The server of a network as the file writes it and as the answers
--- show it: its address, or the word for none
-hostText :: Maybe Text -> Text
-hostText = fromMaybe noHostWord
+-- | The word that stands for the indexer hw runs on this computer, in the
+-- file, after --host and in the answers
+localHostWord :: Text
+localHostWord = "local"
 
--- | The server a text names: an address, the word for no server
--- ('noHostWord', in capitals too), or Nothing when the text is neither.
--- An address is a web address: it starts with http:\/\/ or https:\/\/,
--- goes on after that, and has no space. hw can send a request to no other
--- address, so a name alone, as in localhost:3000, is not one. The file,
--- the option --host and the questions of setconfig all read a server
--- this way.
-hostOfText :: Text -> Maybe (Maybe Text)
+-- | The server of a network as the file writes it and as the answers
+-- show it: its address, the word for the indexer of hw, or the word for
+-- none
+hostText :: Maybe Server -> Text
+hostText host = case host of
+  Nothing -> noHostWord
+  Just LocalIndexer -> localHostWord
+  Just (ServerAt address) -> address
+
+-- | The server a text names: an address, the word for the indexer of hw
+-- ('localHostWord'), the word for no server ('noHostWord'), each word in
+-- capitals too, or Nothing when the text is none of these. An address is
+-- a web address: it starts with http:\/\/ or https:\/\/, goes on after
+-- that, and has no space. hw can send a request to no other address, so a
+-- name alone, as in localhost:3000, is not one. The file, the option
+-- --host and the questions of setconfig all read a server this way.
+hostOfText :: Text -> Maybe (Maybe Server)
 hostOfText written
   | Text.toLower written == noHostWord = Just Nothing
+  | Text.toLower written == localHostWord = Just (Just LocalIndexer)
   | Text.any (== ' ') written = Nothing
-  | any (\scheme -> scheme `Text.isPrefixOf` written && written /= scheme) ["http://", "https://"] = Just (Just written)
+  | any (\scheme -> scheme `Text.isPrefixOf` written && written /= scheme) ["http://", "https://"] = Just (Just (ServerAt written))
   | otherwise = Nothing
+
+-- | Why a server cannot be the server of a network, or Nothing when it
+-- can: the indexer of hw does not run on the networks of testnet3, which
+-- no node of haskoin-indexer serves. The file, --host and the questions
+-- of setconfig refuse it there, so that no configuration names a server
+-- that hw cannot ask. The sentence follows the word refused.
+localRefusal :: Network -> Maybe Server -> Maybe String
+localRefusal net host = case host of
+  Just LocalIndexer
+    | not (runsIndexer net) ->
+        Just ("the indexer of hw does not run on " <> net.name <> ". It runs on " <> networksText indexerNetworks <> ".")
+  _ -> Nothing
 
 -- | The command that sets the server of a network, as a refusal gives it
 -- to the user to complete and run: a line of its own, which the screen

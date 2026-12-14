@@ -138,7 +138,7 @@ settingChanges opts shown =
 
 -- | Refuse two --host for one network: the user cannot mean both
 -- servers, and the second would silently win.
-checkOneHostEach :: [(Network, Maybe Text)] -> Either String ()
+checkOneHostEach :: [(Network, a)] -> Either String ()
 checkOneHostEach hosts = case [net | (net, _) <- hosts, length (filter ((== net) . fst) hosts) > 1] of
   net : _ -> Left ("The network " <> net.name <> " is given to --host twice")
   [] -> Right ()
@@ -191,7 +191,7 @@ cmdShowConfig cfg opts =
       [ (autoBackupDatabaseKey, Toml.Bool (configAutoBackupDatabase cfg)),
         (autoBackupLabelsKey, Toml.Bool (configAutoBackupLabels cfg))
       ]
-    hostRows = [(hostKey net, Toml.Text (hostText (networkHost cfg net))) | net <- configShownNetworks cfg]
+    hostRows = [(hostKey net, Toml.Text (hostText (networkServer cfg net))) | net <- configShownNetworks cfg]
     serverRows =
       [ (parallelRequestsKey, Toml.Integer (toInteger (configParallelRequests cfg))),
         (gapKey, Toml.Integer (toInteger (configGap cfg)))

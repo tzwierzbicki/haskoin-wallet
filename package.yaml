@@ -67,6 +67,9 @@ dependencies:
   # and their client (Haskoin.Store.Api), and Health, the report of
   # /health as a list of checks (see Haskoin.Wallet.Store.storeRefusal).
   - haskoin-core >= 4.0.0
+  # The indexer that hw runs on the user's computer, in place of a server:
+  # see Haskoin.Wallet.Commands.Indexer
+  - haskoin-indexer >= 0.1.0
   - http-types >= 0.12.3
   - lens >= 4.18.1
   - lens-aeson >= 1.1

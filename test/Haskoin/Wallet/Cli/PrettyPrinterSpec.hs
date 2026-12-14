@@ -30,6 +30,7 @@ import Haskoin.Wallet.Cli.Parser (AddressCode (..), CoinsListed (..), Command (.
 import Haskoin.Wallet.Cli.PrettyPrinter
 import Haskoin.Wallet.Cli.Response (AccountCounts (..), BackupFiles (..), ChangeFollowed (..), ChangeStop (..), Group (..), JournalSwitch (..), NewSecret (..), Response (..), TxEdit (..))
 import Haskoin.Wallet.Cli.Style (Style, errorDoc, renderPlain)
+import Haskoin.Wallet.Config (Server (..))
 import Haskoin.Wallet.Config.View (View (..))
 import Haskoin.Wallet.Contacts (Contact (..), Holder (..))
 import Haskoin.Wallet.Database (DBAddress (..))
@@ -42,6 +43,7 @@ import Haskoin.Wallet.Database.PendingTx (Retag (..))
 import Haskoin.Wallet.Database.Portfolio (AccountRef (..), ActiveAfter (..), Place (..), PortfolioRef (..), WalletNaming (..))
 import Haskoin.Wallet.Database.Tag (TagUse (..), TagWidths (..))
 import Haskoin.Wallet.Database.TxInfo
+import Haskoin.Wallet.Indexer.Answer (IndexShown (..), IndexerAnswer (..), IndexerStatus (..), Runner (..), ServiceShown (..))
 import Haskoin.Wallet.Keys (AccountKind (..), ForeignKind (..), MnemonicPass (..), PoolPath (..), legacyPath)
 import Haskoin.Wallet.Sync (ForeignFunds (..), SyncAfter (..), SyncMode (..), SyncRes (..), nothingToSyncAfter)
 import Haskoin.Wallet.Tags (ShownTag (..), TagColor (..), plainTag)
@@ -82,6 +84,7 @@ spec = do
   syncSpec
   recoverSpec
   deletedSpec
+  indexerSpec
   sectionSpec
   headerSpec
   nextStepsSpec
@@ -2093,6 +2096,91 @@ deletedSpec =
         `shouldReturn` [ "wallet1 has been deleted, with all of its portfolios",
                          "Before that, the database was copied to /home/someone/.hw/auto-backups/before.sqlite",
                          "Its labels are in /home/someone/.hw/auto-backups/before.jsonl"
+                       ]
+
+{- The indexer -}
+
+-- | The state of an indexer of btc that follows the chain, as systemd
+-- runs it and hw asks it
+followingBtc :: IndexerStatus
+followingBtc = IndexerStatus btc "/home/someone/.hw/indexer/btc" IndexReady (UnitIs "active") (Just LocalIndexer) (Right []) 0
+
+indexerSpec :: Spec
+indexerSpec =
+  describe "What the commands of the indexer answer" $ do
+    it "shows the state of an indexer that follows the chain, row by row" $
+      printedLines (ResponseIndexer (IndexerStatuses [followingBtc]))
+        `shouldReturn` [ "Indexer of btc",
+                         "  Folder  : /home/someone/.hw/indexer/btc",
+                         "  Index   : set up",
+                         "  Service : runs",
+                         "  Health  : follows the chain",
+                         "  Asked   : hw asks this indexer"
+                       ]
+
+    -- Each check that fails or is degraded says why on a line of its own
+    it "shows each check that does not pass under the one before it, and the server hw asks instead" $
+      drop 4 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {health = Right ["The first sync is at block 120000 of 870000.", "The mempool is not read yet."], asked = Just (ServerAt "https://api.haskoin.com/btc/")}]))
+        `shouldReturn` [ "  Health  : The first sync is at block 120000 of 870000.",
+                         "            The mempool is not read yet.",
+                         "  Asked   : hw asks https://api.haskoin.com/btc/, not this indexer"
+                       ]
+
+    it "says that hw syncs nothing when the configuration names no server for the network" $
+      drop 5 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {asked = Nothing}]))
+        `shouldReturn` ["  Asked   : no server, so hw does not sync btc"]
+
+    -- The last lines of the journal say why it failed
+    it "shows the last lines of a service that failed under its state, and why the indexer does not answer" $
+      drop 3 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {service = UnitFailed ["The node stopped.", "", "Run hw resyncindexer --network btc."], health = Left "the connection failed"}]))
+        `shouldReturn` [ "  Service : failed, with these last lines:",
+                         "            The node stopped.",
+                         "            Run hw resyncindexer --network btc.",
+                         "  Health  : no answer: the connection failed",
+                         "  Asked   : hw asks this indexer"
+                       ]
+
+    it "counts the addresses the indexer refuses, and names the command that takes them" $
+      drop 6 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {refused = 3}]))
+        `shouldReturn` ["  Refused : 3 addresses, until hw resyncindexer reads the chain again"]
+
+    it "names the command that sets up an indexer when no network has one" $
+      printedLines (ResponseIndexer (IndexerStatuses []))
+        `shouldReturn` ["No network has an indexer of hw. To set one up:", "  hw startindexer --network NETWORK"]
+
+    -- The first sync runs for hours: hw goes on asking the server the
+    -- configuration names, until the user switches
+    it "says that the indexer it set up runs as a service, and how to switch to it from the server hw asks" $
+      printedLines (ResponseIndexer (IndexerStarted btc True AsService (Just (ServerAt "https://api.haskoin.com/btc/"))))
+        `shouldReturn` [ "The indexer of btc is set up.",
+                         "",
+                         "The indexer of btc runs in the background, as a service of systemd. Its first sync takes hours, or days. To see how far it is:",
+                         "  hw indexerstatus --network btc",
+                         "",
+                         "hw asks https://api.haskoin.com/btc/ about btc until you switch to the indexer, best once its first sync ends:",
+                         "  hw setconfig --host btc=local"
+                       ]
+
+    it "says nothing of a switch when hw asks the indexer already" $
+      printedLines (ResponseIndexer (IndexerStarted btc False AsService (Just LocalIndexer)))
+        `shouldReturn` [ "The indexer of btc runs in the background, as a service of systemd. Its first sync takes hours, or days. To see how far it is:",
+                         "  hw indexerstatus --network btc"
+                       ]
+
+    -- A computer without systemd of the user. The path is quoted, since
+    -- the shell would split it at its space.
+    it "gives the command line that runs the indexer when no service runs it, as the shell reads it" $
+      drop 2 <$> printedLines (ResponseIndexer (IndexerStarted btc True (ByHand ["/home/some one/bin/hw", "runindexer", "--network", "btc"]) (Just LocalIndexer)))
+        `shouldReturn` [ "This computer has no systemd of the user. Run the indexer with this command, in your own way, and keep it running:",
+                         "  '/home/some one/bin/hw' runindexer --network btc"
+                       ]
+
+    it "says what deleteindexer deleted, and how to give the network a server when hw still asks the indexer" $
+      printedLines (ResponseIndexer (IndexerDeleted bch "/home/someone/.hw/indexer/bch" 2500000000 True))
+        `shouldReturn` [ "Deleted /home/someone/.hw/indexer/bch, 2500 MB.",
+                         "",
+                         "hw still asks the indexer about bch, which no longer runs. To give the network a server:",
+                         "  hw setconfig --host bch=URL"
                        ]
 
 -- | The two files of a backup hw made before a command lost something

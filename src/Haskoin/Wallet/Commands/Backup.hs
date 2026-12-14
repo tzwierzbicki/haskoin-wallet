@@ -331,6 +331,12 @@ changesLabels = \case
   CommandExportSheet _ _ -> False
   CommandExportJournal _ _ -> False
   CommandReport _ -> False
+  CommandStartIndexer _ _ -> False
+  CommandStopIndexer _ -> False
+  CommandIndexerStatus _ -> False
+  CommandResyncIndexer _ _ -> False
+  CommandDeleteIndexer _ _ -> False
+  CommandRunIndexer _ -> False
   -- Every wallet and label of a copy, in place of those of the database
   CommandRestoreDatabase _ _ -> True
 

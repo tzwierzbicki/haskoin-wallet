@@ -1,0 +1,192 @@
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE NoFieldSelectors #-}
+
+-- | What the commands of the indexer answer: startindexer, stopindexer,
+-- indexerstatus, resyncindexer and deleteindexer
+-- ("Haskoin.Wallet.Commands.Indexer"). The screen shows it
+-- ("Haskoin.Wallet.Cli.PrettyPrinter.Indexer"), and --json writes it, as
+-- every answer ("Haskoin.Wallet.Cli.Response").
+module Haskoin.Wallet.Indexer.Answer
+  ( IndexerAnswer (..),
+    Runner (..),
+    IndexerStatus (..),
+    IndexShown (..),
+    ServiceShown (..),
+    indexerAnswerPairs,
+    parseIndexerAnswer,
+    megabytes,
+    gigabytes,
+  )
+where
+
+import Data.Aeson
+import Data.Aeson.Types (Pair, Parser)
+import Data.Text (Text)
+import Haskoin (Network (..))
+import Haskoin.Wallet.Config (Server, hostOfText, hostText)
+import Haskoin.Wallet.Keys (networkNamed)
+
+-- | How the indexer of a network runs on this computer
+data Runner
+  = -- | as a service of the systemd of the user, which starts it at login
+    AsService
+  | -- | by the user, who runs this command line in their own way: the
+    -- computer has no systemd of the user
+    ByHand ![Text]
+  deriving (Eq, Show)
+
+-- | The answer of a command of the indexer
+data IndexerAnswer
+  = -- | What startindexer did on a network: whether it set the index up
+    -- now, how the indexer runs, and the server that hw asks about the
+    -- network, as the configuration names it
+    IndexerStarted !Network !Bool !Runner !(Maybe Server)
+  | -- | stopindexer stopped the service of the indexer of the network
+    IndexerStopped !Network
+  | -- | resyncindexer asked for a new first sync, which the start of the
+    -- indexer begins, and how the indexer runs: its service started
+    -- again, or the user starts it again
+    IndexerResync !Network !Runner
+  | -- | deleteindexer deleted the indexer of the network: the folder and
+    -- the bytes it held, and whether hw still asks the indexer about the
+    -- network, which now answers nothing
+    IndexerDeleted !Network !FilePath !Integer !Bool
+  | -- | What indexerstatus found, a network after the other
+    IndexerStatuses ![IndexerStatus]
+  deriving (Eq, Show)
+
+-- | What the folder of an index holds
+data IndexShown
+  = -- | an index of the accounts, set up
+    IndexReady
+  | -- | no index: startindexer sets one up
+    IndexMissing
+  | -- | an index hw cannot run, in the words of the indexer: a whole
+    -- index, one of another format, a damaged one
+    IndexUnusable !Text
+  deriving (Eq, Show)
+
+-- | What runs the indexer of a network
+data ServiceShown
+  = -- | the computer has no systemd of the user
+    NoManager
+  | -- | systemd has no unit of the indexer
+    NoUnit
+  | -- | the state of the service, as systemctl is-active says it:
+    -- active, activating, deactivating, inactive
+    UnitIs !Text
+  | -- | the service failed, with its last lines, which say why
+    UnitFailed ![Text]
+  deriving (Eq, Show)
+
+-- | The state of the indexer of a network
+data IndexerStatus = IndexerStatus
+  { network :: !Network,
+    -- | the folder of its index
+    folder :: !FilePath,
+    index :: !IndexShown,
+    service :: !ServiceShown,
+    -- | the server that hw asks about the network, as the configuration
+    -- names it: this indexer, another server, or none
+    asked :: !(Maybe Server),
+    -- | what its health check says: why it does not answer, or the text
+    -- of each check that fails or is degraded, none when it follows the
+    -- chain
+    health :: !(Either Text [Text]),
+    -- | the addresses it refuses until a new first sync
+    refused :: !Integer
+  }
+  deriving (Eq, Show)
+
+-- | A size on the drive, for the user, in megabytes
+megabytes :: Integer -> String
+megabytes bytes
+  | bytes < 1000000 = "less than 1 MB"
+  | otherwise = show (bytes `div` 1000000) <> " MB"
+
+-- | The room an indexer needs on the drive, for the user, in gigabytes
+gigabytes :: (Integral a, Show a) => a -> String
+gigabytes bytes
+  | bytes < 1000000000 = "less than 1 GB"
+  | otherwise = show (bytes `div` 1000000000) <> " GB"
+
+-- | The fields of the JSON of an answer
+indexerAnswerPairs :: IndexerAnswer -> [Pair]
+indexerAnswerPairs = \case
+  IndexerStarted net setUp runner askedM ->
+    ["action" .= ("started" :: Text), "network" .= net.name, "set-up" .= setUp, "asked" .= hostText askedM] <> runnerPairs runner
+  IndexerStopped net -> ["action" .= ("stopped" :: Text), "network" .= net.name]
+  IndexerResync net runner -> ["action" .= ("resync" :: Text), "network" .= net.name] <> runnerPairs runner
+  IndexerDeleted net dir bytes askedLocal ->
+    ["action" .= ("deleted" :: Text), "network" .= net.name, "folder" .= dir, "bytes" .= bytes, "local" .= askedLocal]
+  IndexerStatuses statuses -> ["action" .= ("status" :: Text), "indexers" .= (object . statusPairs <$> statuses)]
+  where
+    runnerPairs :: Runner -> [Pair]
+    runnerPairs = \case
+      AsService -> ["service" .= True]
+      ByHand command -> ["service" .= False, "command" .= command]
+    statusPairs :: IndexerStatus -> [Pair]
+    statusPairs status =
+      [ "network" .= status.network.name,
+        "folder" .= status.folder,
+        "asked" .= hostText status.asked,
+        "refused" .= status.refused
+      ]
+        <> indexPairs status.index
+        <> servicePairs status.service
+        <> either (\why -> ["answers" .= False, "why" .= why]) (\failing -> ["answers" .= True, "failing" .= failing]) status.health
+    indexPairs :: IndexShown -> [Pair]
+    indexPairs = \case
+      IndexReady -> ["index" .= ("ready" :: Text)]
+      IndexMissing -> ["index" .= ("none" :: Text)]
+      IndexUnusable why -> ["index" .= ("unusable" :: Text), "index-why" .= why]
+    servicePairs :: ServiceShown -> [Pair]
+    servicePairs = \case
+      NoManager -> ["service" .= ("no-systemd" :: Text)]
+      NoUnit -> ["service" .= ("none" :: Text)]
+      UnitIs word -> ["service" .= word]
+      UnitFailed lines' -> ["service" .= ("failed" :: Text), "last-lines" .= lines']
+
+-- | An answer from the fields of its JSON
+parseIndexerAnswer :: Object -> Parser IndexerAnswer
+parseIndexerAnswer o =
+  o .: "action" >>= \case
+    "started" -> IndexerStarted <$> network o <*> o .: "set-up" <*> runner <*> asked o
+    "stopped" -> IndexerStopped <$> network o
+    "resync" -> IndexerResync <$> network o <*> runner
+    "deleted" -> IndexerDeleted <$> network o <*> o .: "folder" <*> o .: "bytes" <*> o .: "local"
+    "status" -> IndexerStatuses <$> (mapM (withObject "indexer" status) =<< o .: "indexers")
+    other -> fail ("not an answer of the indexer: " <> other)
+  where
+    runner =
+      o .: "service" >>= \case
+        True -> return AsService
+        False -> ByHand <$> o .: "command"
+    status s = do
+      shownIndex <-
+        (s .: "index" :: Parser Text) >>= \case
+          "ready" -> return IndexReady
+          "none" -> return IndexMissing
+          _ -> IndexUnusable <$> s .: "index-why"
+      shownService <-
+        (s .: "service" :: Parser Text) >>= \case
+          "no-systemd" -> return NoManager
+          "none" -> return NoUnit
+          "failed" -> UnitFailed <$> s .: "last-lines"
+          word -> return (UnitIs word)
+      answers <- s .: "answers"
+      shownHealth <- if answers then Right <$> s .: "failing" else Left <$> s .: "why"
+      IndexerStatus
+        <$> network s
+        <*> s .: "folder"
+        <*> pure shownIndex
+        <*> pure shownService
+        <*> asked s
+        <*> pure shownHealth
+        <*> s .: "refused"
+    network obj = obj .: "network" >>= maybe (fail "not a network") return . networkNamed
+    -- The server in the words of the configuration
+    asked obj = obj .: "asked" >>= maybe (fail "not a server") return . hostOfText

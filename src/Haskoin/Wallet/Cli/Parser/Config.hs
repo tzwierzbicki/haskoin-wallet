@@ -16,13 +16,13 @@ where
 import Control.Applicative (Alternative (..), optional)
 import Data.List (intercalate)
 import Data.String.Conversions (cs)
-import Data.Text (Text)
 import Haskoin
 import Haskoin.Wallet.Cli.Command (Command (..), SetConfig (..), ShowConfig (..))
 import Haskoin.Wallet.Cli.Completion (hiddenNetworkNames, shownNetworkNames)
 import Haskoin.Wallet.Cli.Parser.Args
 import Haskoin.Wallet.Cli.Parser.Options (everyNetwork, networkOptionWith, orderFlags, readNetwork, typeOptionWith, viewFlags)
-import Haskoin.Wallet.Config (hostOfText, noHostWord)
+import Haskoin.Wallet.Config (Server, hostOfText, localHostWord, localRefusal, noHostWord)
+import Haskoin.Wallet.Indexer.Address (runsIndexer)
 import Haskoin.Wallet.Keys (portfolioNetworks)
 import Haskoin.Wallet.Testnet3 (isDeprecatedNetwork)
 import Text.RawString.QQ (r)
@@ -94,6 +94,7 @@ setconfig also sets the server that hw asks about the chain of each network.
 A haskoin-store serves one network, so each network has a server of its own:
 
   hw setconfig --host btcreg=http://localhost:3000/    a server of your own
+  hw setconfig --host btc=local                        the indexer of hw
   hw setconfig --host bch=none                         no server for bch
 
 Give the full address of the haskoin-store of the network. hw asks that
@@ -102,8 +103,10 @@ set one: a server sees the addresses hw asks it about, so hw asks none that
 the configuration file does not name. The public server has btc, bch,
 btctest4 and bchtest4, at https://api.haskoin.com/ followed by the name of the
 network and a slash. The setup proposes it for the networks you choose there.
-With none in place of the address, the network has no server again: sync and
-recover leave it alone. You can give --host several times, and for a hidden
+With local in place of the address, hw asks the indexer that it runs on this
+computer, which startindexer starts: no other server then sees your addresses.
+It runs on every network but btctest and bchtest3. With none, the network has
+no server again: sync and recover leave it alone. You can give --host several times, and for a hidden
 network too, since sync works on a hidden network that has a server.
 
 setconfig also says whether hw keeps a journal of your transactions for
@@ -183,29 +186,35 @@ shownNetworkOption name offered said =
       <> help said
 
 -- | A server setconfig sets: --host with a network, an equals sign, and
--- the address of the haskoin-store of that network, or the word for no
--- server. The equals sign tells the two apart where a colon could not,
--- since an address has colons.
-hostOption :: Args (Network, Maybe Text)
+-- the address of the haskoin-store of that network, the word for the
+-- indexer of hw, or the word for no server. The equals sign tells the two
+-- apart where a colon could not, since an address has colons.
+hostOption :: Args (Network, Maybe Server)
 hostOption =
   option (eitherReader readNetworkHost) $
     long "host"
       <> metavar "NETWORK=URL"
-      <> help ("The server that hw asks about a network from now on: the name of the network, an equals sign, and the full address of its haskoin-store, as in btcreg=http://localhost:3000/. With " <> cs noHostWord <> " for the address, the network has no server. Repeat the option for several networks.")
+      <> help ("The server that hw asks about a network from now on: the name of the network, an equals sign, and the full address of its haskoin-store, as in btcreg=http://localhost:3000/. With " <> cs localHostWord <> " for the address, hw asks the indexer that it runs on this computer, which hw startindexer starts. With " <> cs noHostWord <> ", the network has no server. Repeat the option for several networks.")
 
--- | A network and its server, as --host takes them: btc=https:\/\/..., or
--- btc=none. The network is any of a portfolio, hidden or not: sync asks
--- the server of a hidden network that has one.
-readNetworkHost :: String -> Either String (Network, Maybe Text)
+-- | A network and its server, as --host takes them: btc=https:\/\/...,
+-- btc=local or btc=none. The network is any of a portfolio, hidden or
+-- not: sync asks the server of a hidden network that has one. The indexer
+-- of hw is refused on a network it does not run on ('localRefusal').
+readNetworkHost :: String -> Either String (Network, Maybe Server)
 readNetworkHost typed = case break (== '=') typed of
   (name, '=' : address) -> do
     net <- readNetwork name
-    host <- maybe (Left (notAHost address)) Right (hostOfText (cs address))
+    host <- maybe (Left (notAHost net address)) Right (hostOfText (cs address))
+    maybe (Right ()) (Left . ((show address <> " is no server of " <> net.name <> ": ") <>)) (localRefusal net host)
     return (net, host)
   _ -> Left "Give --host a network, an equals sign and the address of its server, as in btcreg=http://localhost:3000/"
   where
-    notAHost address =
-      show address <> " is no address of a server: it must start with http:// or https://, as in http://localhost:3000/. Give " <> cs noHostWord <> " for no server."
+    notAHost net address =
+      show address <> " is no address of a server: it must start with http:// or https://, as in http://localhost:3000/. Give " <> localWords net <> cs noHostWord <> " for no server."
+    localWords :: Network -> String
+    localWords net
+      | runsIndexer net = cs localHostWord <> " for the indexer of hw, or "
+      | otherwise = ""
 
 {- showconfig -}
 
@@ -250,8 +259,8 @@ in the reverse order, which setconfig sets with --reverse or --no-reverse.
 --shown-networks shows the networks that hw shows. --journal shows whether hw
 keeps a journal for ledger, which setconfig sets with --journal or
 --no-journal. --host shows the server of each network that hw shows, which
-setconfig sets with --host: its address, or none for a network without a
-server. The four settings that setconfig sets by a question alone have no
+setconfig sets with --host: its address, local for the indexer of hw, or none
+for a network without a server. The four settings that setconfig sets by a question alone have no
 option here either: showconfig without an option shows them with the others.
 For a key that the file does not have, showconfig shows the value that hw
 uses without it.

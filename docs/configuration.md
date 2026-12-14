@@ -78,8 +78,8 @@ With a file that has no key `shown-networks`, `hw` shows `btc` and `bch`.
 
 ## The setup
 
-The setup is a few questions that create the configuration file: four, and
-one more for each network you choose. Run `hw`
+The setup is a few questions that create the configuration file: five, and
+one more for each network that takes a server. Run `hw`
 alone, without a command. It runs the setup when `~/.hw/config.toml` does not
 exist. [Set up `hw`](quick-start.md#set-up-hw) shows the first question on the screen.
 
@@ -95,19 +95,24 @@ It does not write a file of defaults without telling you.
 | Which network is the default? | `default-network` | One of the networks you just chose. The default is the first of them. Not asked when you chose one network: that network is the default, and the setup says so. |
 | Which type of address is the default? | `default-type` | `bip44` or `bip84`. The default is `bip44`. |
 | Should `hw` keep a journal for ledger, the accounting program? | `journal` | `no` or `yes`. The default is `no`. |
-| Which server does `hw` ask about `btc`? Then the same for each other network you chose, in their order. | `host-btc`, and the key of each network you chose | The address of a haskoin-store, or `none`. The default is the public server for `btc`, `bch`, `btctest4` and `bchtest4`, and `none` for the other networks. |
+| Where does `hw` learn about the chain? | `host-btc`, and the key of each network you chose | `indexer` or `servers`. The default is `indexer`, which writes `local` for each network that the [indexer](indexer.md#the-indexer) runs on. Not asked when the indexer runs on none of the networks you chose. |
+| Which server does `hw` ask about `btc`? Then the same for each other network you chose, in their order. Asked after `servers`, and after `indexer` for `btctest` and `bchtest3`. | The key of that network | The address of a haskoin-store, `local`, or `none`. The default is the public server for `btc`, `bch`, `btctest4` and `bchtest4`, and `none` for the other networks. |
 
-**The servers are asked because a server sees your addresses.** `hw` asks a
-server which transactions paid your addresses. So which server learns them
-is your choice, and `hw` makes none for you: it asks a server about a network
-only when the configuration file names that server. The setup is where `hw`
-proposes the public server. Press Enter to take it, type the address of your
-own haskoin-store, or type `none`. The setup asks about the networks you
-chose only. The other networks get no server, so `hw` asks nothing about
-them. [A server for each network](#a-server-for-each-network) tells the
-rest.
+**The fifth question is asked because a server sees your addresses.** `hw`
+asks which transactions paid your addresses. So who learns them is your
+choice, and `hw` makes none for you: it asks a server about a network only
+when the configuration file names that server. The setup proposes first the
+indexer that `hw` runs on your computer, which no other server sees. Its
+node downloads the whole chain first, which takes hours or days, and needs
+room on the drive: the question says how much for the default network. The
+setup writes the configuration only, and starts no indexer: an indexer
+follows the accounts of your wallets, which you create next. With
+`servers`, the setup proposes the public server for each network you chose.
+Press Enter to take it, type the address of your own haskoin-store, or type
+`none`. The other networks get no server, so `hw` asks nothing about them.
+[A server for each network](#a-server-for-each-network) tells the rest.
 
-**On a terminal, each of the first four questions is a menu.** The `>` starts
+**On a terminal, each of the first five questions is a menu.** The `>` starts
 on the first row, which is the default. These keys work in the menu:
 
 | Key | What it does |
@@ -118,7 +123,7 @@ on the first row, which is the default. These keys work in the menu:
 | Escape, or Ctrl-D | Leave the setup. Nothing is written. |
 
 The first question needs at least one network checked. Once you confirm,
-`hw` replaces the menu with your answer, so the screen keeps the four
+`hw` replaces the menu with your answer, so the screen keeps the five
 questions and what you chose. The server of a network is a line to type, on
 a terminal too: the address in brackets is the one `hw` proposes, and Enter
 alone takes it. Ctrl-D leaves the setup there, as it does in a menu.
@@ -132,8 +137,14 @@ Networks to show, separated by spaces [btc bch]
 Default network: btc or bch [btc] 
 Default type of address: bip44 or bip84 [bip44] 
 Keep a journal for ledger: no or yes [no] 
-Server of btc, or none [https://api.haskoin.com/btc/] 
-Server of bch, or none [https://api.haskoin.com/bch/] 
+The chain from: indexer or servers [indexer] 
+```
+
+With `servers`, a line follows for each network you chose:
+
+```console
+Server of btc, local or none [https://api.haskoin.com/btc/] 
+Server of bch, local or none [https://api.haskoin.com/bch/] 
 ```
 
 An empty line takes the default. When you chose one network, the line of the
@@ -144,8 +155,8 @@ third answer it cannot accept, the setup stops and says that nothing was
 written. [Scripts](scripts.md#scripts) shows how a script answers.
 
 **What the setup writes.** The setup writes `~/.hw/config.toml` with the four
-keys set and the key of the server of each network you chose, and every other
-setting as a comment, as
+keys set and the key of the server of each network you chose, `local` for the
+indexer, and every other setting as a comment, as
 [The configuration file](#the-configuration-file) explains. It creates
 `~/.hw` when needed, and it writes nothing else. If you asked for a journal,
 your next command writes it, whatever the command. If you leave the setup, if
@@ -167,8 +178,8 @@ journal of your own:
 
 ```console
 journal        : true
-host-btc       : https://api.haskoin.com/btc/
-host-bch       : https://api.haskoin.com/bch/
+host-btc       : local
+host-bch       : local
 Your next command writes the journal for ledger to /home/you/.hw/portfolios.ledger
 ```
 
@@ -176,7 +187,14 @@ It then names the commands to run next. They are
 [`newportfolio`](wallets-and-portfolios.md#hw-newportfolio), which creates a wallet with a new
 mnemonic, and `newportfolio --existing`, which creates the wallet of a
 mnemonic you already have. The setup creates no wallet itself. A mnemonic is
-a secret to write down with care, and that is a step of its own.
+a secret to write down with care, and that is a step of its own. For each
+network of the indexer, a command follows that starts it, once the wallet
+is there:
+
+```console
+Then start the indexer of btc, which downloads its chain:
+  hw startindexer --network btc
+```
 
 When a network you chose ends the setup without a server, the setup gives
 one more command to run, which names
@@ -445,6 +463,18 @@ asks for the server of each network that `hw` shows.
 ```console
 $ hw setconfig --host btcreg=http://localhost:3000/
 host-btcreg: http://localhost:3000/
+Written to /home/you/.hw/config.toml
+```
+
+**The indexer of `hw`.** The word `local` in place of the address names the
+[indexer](indexer.md#the-indexer) that `hw` runs on this computer. `hw` asks
+it at `http://127.0.0.1:3100/` for `btc`, at a port of its own for each
+network. The indexer does not run on `btctest` and `bchtest3`, so `hw`
+refuses `local` for these two:
+
+```console
+$ hw setconfig --host btc=local
+host-btc: local
 Written to /home/you/.hw/config.toml
 ```
 

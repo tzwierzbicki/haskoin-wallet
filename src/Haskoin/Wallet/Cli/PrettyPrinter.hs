@@ -53,6 +53,7 @@
 -- * "Haskoin.Wallet.Cli.PrettyPrinter.Sweep": sweeps
 -- * "Haskoin.Wallet.Cli.PrettyPrinter.BumpFee": what bumpfee asks
 -- * "Haskoin.Wallet.Cli.PrettyPrinter.Contact": the address book
+-- * "Haskoin.Wallet.Cli.PrettyPrinter.Indexer": the indexer that hw runs
 -- * "Haskoin.Wallet.Cli.PrettyPrinter.Listing": the sections and the rows
 --   of a listing
 -- * "Haskoin.Wallet.Cli.PrettyPrinter.NextSteps": the next steps
@@ -105,6 +106,7 @@ import Haskoin.Wallet.Cli.PrettyPrinter.Coin
 import Haskoin.Wallet.Cli.PrettyPrinter.CommandLine
 import Haskoin.Wallet.Cli.PrettyPrinter.Config
 import Haskoin.Wallet.Cli.PrettyPrinter.Contact
+import Haskoin.Wallet.Cli.PrettyPrinter.Indexer (indexerAnswerDoc)
 import Haskoin.Wallet.Cli.PrettyPrinter.Listing
 import Haskoin.Wallet.Cli.PrettyPrinter.NextSteps
 import Haskoin.Wallet.Cli.PrettyPrinter.Payment
@@ -216,6 +218,7 @@ responsePrinter choice view naming code shown listed layout answer =
     ResponseBackups backups -> do
       now <- getCurrentTime
       renderIO (backupsDoc now backups)
+    ResponseIndexer done -> renderIO (indexerAnswerDoc done)
     ResponseImport report active -> renderIO $ importDoc report active
     ResponseWalletFile file contents -> renderIO $ walletFileAnswerDoc file contents
     ResponseDatabaseFile file contents -> renderIO =<< databaseFileAnswerDoc file contents
