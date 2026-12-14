@@ -13,23 +13,24 @@
 --
 -- = How far the sync is
 --
--- The heights come from different checks at each stage of the indexer:
+-- The data of the check @wallet@ gives the height of the newest block of
+-- the index in every state, null before its first block. The height of
+-- the chain comes from different checks at each stage of the indexer:
 --
 -- * In a first sync, the check @preparation@ is there and fails. It
 --   holds the height of the node's best header. While the index reads
 --   the blocks that the node has, @first-sync@ in the data of @wallet@
---   holds the height that the index has read, and the node's best block.
+--   holds the node's best block.
 --
--- * Once the first sync ended, the checks @node@ and @blocks@ hold the
---   height of the index and of the node's best header. The index syncs
---   again while it reads the blocks that the node got while it was
---   stopped (@checking@ of @node@), and while the node downloads the
---   chain again, as Bitcoin Core does after some days off.
+-- * Once the first sync ended, the check @blocks@ holds the height of the
+--   node's best header, and the check @node@ says whether the index
+--   follows the node. The index syncs again while it reads the blocks
+--   that the node got while it was stopped (@checking@ of @node@), and
+--   while the node downloads the chain again, as Bitcoin Core does after
+--   some days off.
 --
--- A first sync has stretches where no check gives the height of the
--- index: while it waits at the node's best block for the node's
--- download, or for a node that does not answer. Its progress is then
--- not known ('SyncRuns' with no height), rather than guessed.
+-- A report whose check @wallet@ gives no height of the index is not one
+-- of the indexer of hw: it shows no sync.
 module Haskoin.Wallet.Indexer.Health
   ( syncShown,
     refusedAddresses,
@@ -38,24 +39,24 @@ where
 
 import Data.Aeson (Value, withObject, (.:))
 import Data.Aeson.Types (Parser, parseMaybe)
-import Data.Maybe (catMaybes, isNothing, listToMaybe)
+import Data.Maybe (catMaybes, isNothing, listToMaybe, mapMaybe)
 import Haskoin (BlockHeight)
 import qualified Haskoin.Store.Data as Store
 import Haskoin.Wallet.Indexer.Answer (SyncShown (..))
 
--- | How far the sync of the index is, from the checks of its health
-syncShown :: Store.Health -> SyncShown
-syncShown health
-  | null preparations && all follows nodes, Just height <- indexed = SyncEnded height
-  | otherwise = SyncRuns indexed (maximumMaybe chain)
+-- | How far the sync of the index is, from the checks of its health, if
+-- the check @wallet@ gives the height of the index
+syncShown :: Store.Health -> Maybe SyncShown
+syncShown health = shown <$> listToMaybe (mapMaybe (walletData indexHeight) details)
   where
+    shown = \case
+      Just height | null preparations && all follows nodes -> SyncEnded height
+      indexed -> SyncRuns indexed (maximumMaybe chain)
     details = (.detail) <$> health.checks
     preparations = [preparation | Store.PreparationDetail preparation <- details]
     nodes = [node | Store.NodeDetail node <- details]
     blocks = [block | Store.BlocksDetail block <- details]
-    reading = [sync | Just sync <- walletData firstSync <$> details]
-    indexed = listToMaybe (map fst reading <> map (.blocks) blocks)
-    chain = catMaybes (map (.headers) preparations <> map (.headers) blocks) <> map snd reading
+    chain = catMaybes (map (.headers) preparations <> map (.headers) blocks) <> mapMaybe (walletData firstSyncNode) details
     -- The index follows its node: the node answers and has the chain of
     -- the network, and the index has not stopped, and is not reading the
     -- blocks that the node got before its start
@@ -69,13 +70,17 @@ refusedAddresses health = sum (catMaybes (walletData refused . (.detail) <$> hea
   where
     refused = withObject "wallet" (.: "refused-addresses")
 
--- | How far a first sync has read, in the data of the check @wallet@:
--- the height that the index has read, and the node's best block. It is
--- null once the index follows the node.
-firstSync :: Value -> Parser (BlockHeight, BlockHeight)
-firstSync = withObject "wallet" $ \fields -> do
-  sync <- fields .: "first-sync"
-  withObject "first-sync" (\heights -> (,) <$> heights .: "height" <*> heights .: "node-height") sync
+-- | The height of the newest block of the index, in the data of the
+-- check @wallet@: null before its first block
+indexHeight :: Value -> Parser (Maybe BlockHeight)
+indexHeight = withObject "wallet" (.: "height")
+
+-- | The height of the node's best block, in the data of the check
+-- @wallet@ while the index reads the blocks that the node has. Its
+-- @first-sync@ is null once the index follows the node.
+firstSyncNode :: Value -> Parser BlockHeight
+firstSyncNode = withObject "wallet" $ \fields ->
+  fields .: "first-sync" >>= withObject "first-sync" (.: "node-height")
 
 -- | A field of the data of the check @wallet@, if the check is that one
 -- and holds the field

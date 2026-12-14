@@ -40,7 +40,7 @@ extra-deps:
   # haskoin-store pins too, and time-manager. A pin of haskoin-core,
   # warpy or secp256k1-haskell moves in both repositories together.
   - git: https://github.com/tzwierzbicki/haskoin-indexer.git
-    commit: f6d41f23ef18e67b7d7280df6d0d6312a0352309
+    commit: 172836d901fe7b33234ae5e34fc999268f29539e
     subdirs:
       - .
       - vendor/recv-0.1.2

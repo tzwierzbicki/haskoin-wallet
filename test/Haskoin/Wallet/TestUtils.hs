@@ -1809,18 +1809,20 @@ fleetWith rebuilding conflict = Store.FleetHealth rebuilding True conflict False
 
 -- | The health report of the indexer of hw: the check of its service, the
 -- checks given, then the check of its wallet, with the count of the
--- addresses it refuses and how far a first sync has read, while the index
--- reads blocks that its node has: the height read, and the node's best
--- block
-indexerReport :: [Store.Check] -> Integer -> Maybe (BlockHeight, BlockHeight) -> Store.Health
-indexerReport checks refused reading =
+-- addresses it refuses, the height of the index (none before its first
+-- block), and, while the index reads blocks that its node has, the node's
+-- best block. As the indexer does, the @first-sync@ height is then 0
+-- before the first block.
+indexerReport :: [Store.Check] -> Integer -> Maybe BlockHeight -> Maybe BlockHeight -> Store.Health
+indexerReport checks refused indexed reading =
   Store.healthOf ([Store.serviceCheck (Store.ServiceHealth "1.0.0" "btc" 1700000000)] <> checks <> [wallet])
   where
     wallet = Store.Check Store.Passing "The wallet index answers for every address that it watches." (Store.OtherDetail "wallet" walletData)
     walletData =
       object
         [ "refused-addresses" .= refused,
-          "first-sync" .= fmap (\(height, node) -> object ["height" .= height, "node-height" .= node]) reading
+          "height" .= indexed,
+          "first-sync" .= fmap (\node -> object ["height" .= fromMaybe 0 indexed, "node-height" .= node]) reading
         ]
 
 -- | The check of the preparation of the indexer of hw in a first sync,

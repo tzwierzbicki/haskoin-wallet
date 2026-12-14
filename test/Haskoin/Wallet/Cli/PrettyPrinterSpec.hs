@@ -2168,12 +2168,13 @@ indexerSpec =
         `shouldReturn` ["  Sync    : " <> replicate 29 '━' <> "╸" <> "  99.9%, block 166480 of 166480"]
 
     it "shows an empty bar, not started, while the index has read no block" $
-      syncRowOf (Just (SyncRuns (Just 0) (Just 166480)))
+      syncRowOf (Just (SyncRuns Nothing (Just 166480)))
         `shouldReturn` ["  Sync    : " <> replicate 30 '─' <> "  not started"]
 
-    it "shows an empty bar, and says how far is not known, when the indexer does not give the height of its index" $
-      syncRowOf (Just (SyncRuns Nothing (Just 166480)))
-        `shouldReturn` ["  Sync    : " <> replicate 30 '─' <> "  runs, how far is not known"]
+    -- 0 of 166480 is 0 halves of a cell, and 0.0%
+    it "shows a sync that runs once the index has read block 0" $
+      syncRowOf (Just (SyncRuns (Just 0) (Just 166480)))
+        `shouldReturn` ["  Sync    : " <> replicate 30 '─' <> "  0.0%, block 0 of 166480"]
 
     it "shows an empty bar, and the height of the index, when the indexer does not give the height of the chain" $
       syncRowOf (Just (SyncRuns (Just 41620) Nothing))
@@ -2183,7 +2184,7 @@ indexerSpec =
     it "draws the bar in red when the indexer does not answer, in yellow while a sync runs, in green once it ended" $ do
       let barOf shown = styledOutput (indexerAnswerDoc (IndexerStatuses [followingBtc {sync = shown}]))
       barOf Nothing >>= (`shouldSatisfy` isInfixOf ("\ESC[0;31m" <> replicate 30 '─'))
-      barOf (Just (SyncRuns (Just 0) (Just 166480))) >>= (`shouldSatisfy` isInfixOf ("\ESC[0;31m" <> replicate 30 '─'))
+      barOf (Just (SyncRuns Nothing (Just 166480))) >>= (`shouldSatisfy` isInfixOf ("\ESC[0;31m" <> replicate 30 '─'))
       barOf (Just (SyncRuns (Just 41620) (Just 166480))) >>= (`shouldSatisfy` isInfixOf ("\ESC[0;33m" <> replicate 7 '━' <> "╸"))
       barOf (Just (SyncEnded 870000)) >>= (`shouldSatisfy` isInfixOf ("\ESC[0;32m" <> replicate 30 '━'))
 

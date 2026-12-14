@@ -87,8 +87,8 @@ data ServiceShown
 -- indexer says it ("Haskoin.Wallet.Indexer.Health")
 data SyncShown
   = -- | A sync runs, the first one or one after a stop: the height of
-    -- the newest block that the index has read, 0 before the first, and
-    -- the height of the node's best header, each when a check gives it
+    -- the newest block that the index has read, none before the first,
+    -- and the height of the node's best header, when a check gives it
     SyncRuns !(Maybe BlockHeight) !(Maybe BlockHeight)
   | -- | The index has the node's chain, up to the block of this height,
     -- and follows the node
@@ -109,7 +109,7 @@ data IndexerStatus = IndexerStatus
     -- of each check that fails or is degraded, none when it follows the
     -- chain
     health :: !(Either Text [Text]),
-    -- | how far its sync is, when it answers
+    -- | how far its sync is, when it answers with the height of its index
     sync :: !(Maybe SyncShown),
     -- | the addresses it refuses until a new first sync
     refused :: !Integer

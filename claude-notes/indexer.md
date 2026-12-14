@@ -18,8 +18,9 @@ The built-in haskoin-indexer: `host-NET = "local"`, the commands
   COMMIT:src/...` in a clone: `~/.stack` holds no copy to grep.
 - `Indexer/Health.hs`: what `indexerstatus` reads in `/health`, pure:
   `syncShown` (the bar) and `refusedAddresses`. Numbers only, never the
-  sentences of the indexer. A first sync has stages with no height of the
-  index in any check (INDEXER-WORK.md 9.2 asks for one): `SyncRuns Nothing`.
+  sentences of the indexer. The height of the index is `height` of the
+  check `wallet`, in every state: null (`SyncRuns Nothing`, "not started")
+  before its first block, while `first-sync` then says 0.
 - The bar (`syncDoc`, `PrettyPrinter/Indexer.hs`) keeps 30 cells at any
   width: the general screen tests want the same words at every width, so on
   a narrow screen it moves under its row name, as a long value does.

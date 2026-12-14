@@ -1,3 +1,4 @@
+{-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | The indexer of hw on btcreg, which hw runindexer runs with its node,
@@ -12,6 +13,8 @@ module Haskoin.Wallet.Regtest.IndexerSpec (spec) where
 
 import Control.Monad (void)
 import qualified Data.Aeson as Json
+import Haskoin.Wallet.Cli.Response (Response (..))
+import Haskoin.Wallet.Indexer.Answer (IndexerAnswer (..), IndexerStatus (..), SyncShown (..))
 import Haskoin.Wallet.IndexerUtils
 import Haskoin.Wallet.RegtestUtils (Chain (..), coinsOn, receiveOn)
 import Haskoin.Wallet.Workflow.TestUtils (answer, newTestPortfolio, switchTo)
@@ -36,6 +39,19 @@ spec =
               _ <- answer home ["sync", "--network", "btcreg"] []
               coinsOn home Btc
             (length coins, sum [value | (value, _, _) <- coins]) `shouldBe` (101, 505000000000)
+
+      -- The node mined blocks 1 to 101 on block 0
+      it "says in indexerstatus that the sync ended, at the newest block of the node, once the indexer is healthy" $
+        onNode $ \bitcoind ->
+          withIndexerHome bitcoind $ \home -> do
+            _ <- hwWithNode home ["startindexer", "--network", "btcreg", "--yes"]
+            response <- withIndexerRun home $ \run -> do
+              address <- receiveOn home Btc "bip44"
+              void $ nodeCall home "generatetoaddress" [Json.Number 101, Json.String address]
+              waitHealthy run
+              answer home ["indexerstatus", "--network", "btcreg"] []
+            [status.sync | ResponseIndexer (IndexerStatuses statuses) <- [response], status <- statuses]
+              `shouldBe` [Just (SyncEnded 101)]
 
       -- systemd sends SIGTERM to hw alone (KillMode=mixed)
       it "ends with success on SIGTERM, once it stopped its node" $

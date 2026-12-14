@@ -113,18 +113,18 @@ statusDoc status =
 -- | How far the sync of the index is: a bar in the colour of its state,
 -- then the state in words. Red when no sync runs that hw can see: the
 -- indexer does not answer, or has read no block yet. Yellow while a sync
--- runs, with the share of the chain read when the indexer gives both
--- heights. Green once the index has the node's chain and follows it.
+-- runs, with the share of the chain read when the indexer gives the
+-- height of the chain. Green once the index has the node's chain and
+-- follows it.
 syncDoc :: Maybe SyncShown -> Doc Style
 syncDoc = \case
   Nothing -> barLine Failure 0 "no answer" ""
   Just (SyncEnded height) -> barLine Good barHalves "synced," ("block " <> show height)
-  Just (SyncRuns (Just 0) _) -> barLine Failure 0 "not started" ""
+  Just (SyncRuns Nothing _) -> barLine Failure 0 "not started" ""
   Just (SyncRuns (Just height) (Just chain)) ->
     let tenths = shareOf height chain 1000
      in barLine Waiting (shareOf height chain barHalves) (show (tenths `div` 10) <> "." <> show (tenths `mod` 10) <> "%,") ("block " <> show height <> " of " <> show chain)
   Just (SyncRuns (Just height) Nothing) -> barLine Waiting 0 "runs," ("block " <> show height)
-  Just (SyncRuns Nothing _) -> barLine Waiting 0 "runs," "how far is not known"
   where
     -- On a narrow screen, the words go under the bar, then the state
     -- above the heights

@@ -202,9 +202,7 @@ Indexer of btc
   ```
 
   It is green once the index has the node's chain and follows it. Without
-  colours, the part read is a heavy line and the rest a light one. While the
-  node downloads the chain, the indexer does not always say how far its index
-  is: the bar is then empty, and says `runs, how far is not known`.
+  colours, the part read is a heavy line and the rest a light one.
 - **Health** is what the indexer says of itself: `follows the chain`, the
   text of each check that does not pass, such as how far the first sync is,
   or why it does not answer.

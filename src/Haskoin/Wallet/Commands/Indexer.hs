@@ -247,7 +247,7 @@ statusOf cfg net = do
         service = shownService,
         asked = networkServer cfg net,
         health = either (Left . cs) (Right . failingTexts) report,
-        sync = either (const Nothing) (Just . syncShown) report,
+        sync = either (const Nothing) syncShown report,
         refused = either (const 0) refusedAddresses report
       }
   where
