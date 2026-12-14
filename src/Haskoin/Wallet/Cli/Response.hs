@@ -57,7 +57,6 @@ import Data.Aeson
 import qualified Data.Aeson.Key as Key
 import qualified Data.Aeson.KeyMap as KeyMap
 import Data.Aeson.Types (Pair, Parser)
-import Data.Foldable (toList)
 import Data.Maybe (isJust, mapMaybe)
 import Data.Text (Text)
 import Haskoin
@@ -542,15 +541,13 @@ keyValues :: [(Text, Toml.Value)] -> [Value]
 keyValues settings = [object ["key" .= key, "value" .= settingJson value] | (key, value) <- settings]
 
 -- | A value of the configuration file in JSON, in the type its key has
--- in the file: a text, a boolean, a number or a list. A script then reads
--- the networks hw shows as a list, not a text to split at its commas. hw
--- writes no other type of TOML, which would be its text in the file.
+-- in the file: a text, a boolean or a number. hw writes no other type of
+-- TOML, which would be its text in the file.
 settingJson :: Toml.Value -> Value
 settingJson = \case
   Toml.Text name -> toJSON name
   Toml.Bool switch -> toJSON switch
   Toml.Integer number -> toJSON number
-  Toml.List elements -> toJSON (settingJson <$> elements)
   value -> toJSON (tomlValue value)
 
 -- | A value of the configuration file back from its JSON ('settingJson')
@@ -558,7 +555,6 @@ settingOfJson :: Value -> Parser Toml.Value
 settingOfJson = \case
   String name -> return (Toml.Text name)
   Bool switch -> return (Toml.Bool switch)
-  Array elements -> Toml.List <$> mapM settingOfJson (toList elements)
   number -> Toml.Integer <$> parseJSON number
 
 -- | What showconfig says of the active portfolio, back from its JSON. A

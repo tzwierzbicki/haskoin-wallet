@@ -6,7 +6,6 @@
 -- configuration file of hw.
 module Haskoin.Wallet.Config.TomlEditSpec (spec) where
 
-import Data.Text (Text)
 import qualified Data.Text as Text
 import Haskoin.Wallet.Config.TomlEdit
 import Test.Hspec
@@ -73,24 +72,6 @@ replaceSpec =
     it "replaces a boolean" $
       setTomlKey "autobackup-labels" (Toml.Bool False) "autobackup-labels = true\n"
         `shouldBe` Right "autobackup-labels = false\n"
-
-    it "replaces a list on one line" $
-      setTomlKey "shown-networks" (networks ["btc", "bch", "btctest4"]) "shown-networks = [ \"btc\", \"bch\" ] # mine\n"
-        `shouldBe` Right "shown-networks = [\"btc\", \"bch\", \"btctest4\"] # mine\n"
-
-    it "replaces a list written on several lines with a list on one line" $
-      setTomlKey
-        "shown-networks"
-        (networks ["btc", "bch", "btctest4"])
-        ( Text.unlines
-            [ "shown-networks = [",
-              "  \"btc\",",
-              "  \"bch\",",
-              "]",
-              "gap = 30"
-            ]
-        )
-        `shouldBe` Right "shown-networks = [\"btc\", \"bch\", \"btctest4\"]\ngap = 30\n"
 
     it "sets a key written in quotes, and leaves its quotes" $
       setTomlKey "unit" "sat" "\"unit\" = \"btc\"\n" `shouldBe` Right "\"unit\" = \"sat\"\n"
@@ -170,9 +151,10 @@ addSpec =
       setTomlKey "unit" "sat" "gap = 30\n\n# My accounts\n[journal-accounts]\nrent = \"Expenses:Rent\"\n"
         `shouldBe` Right "gap = 30\nunit = \"sat\"\n\n# My accounts\n[journal-accounts]\nrent = \"Expenses:Rent\"\n"
 
+    -- A key hw does not know may be a list
     it "adds its line below the last line of a list on several lines, when the list is the last key above a table" $
-      setTomlKey "unit" "sat" "shown-networks = [\n  \"btc\",\n]\n[backups]\nkeep = 2\n"
-        `shouldBe` Right "shown-networks = [\n  \"btc\",\n]\nunit = \"sat\"\n[backups]\nkeep = 2\n"
+      setTomlKey "unit" "sat" "networks = [\n  \"btc\",\n]\n[backups]\nkeep = 2\n"
+        `shouldBe` Right "networks = [\n  \"btc\",\n]\nunit = \"sat\"\n[backups]\nkeep = 2\n"
 
     it "adds its line at the top of a file that has only comments above its table" $
       setTomlKey "unit" "sat" "# My accounts\n[journal-accounts]\nrent = \"Expenses:Rent\"\n"
@@ -193,22 +175,13 @@ addSpec =
 refusalSpec :: Spec
 refusalSpec =
   describe "A TOML file left as it is" $ do
-    it "is one whose value of the key has a comment inside, which the new value would replace" $
-      setTomlKey
-        "shown-networks"
-        (networks ["btc"])
-        ( Text.unlines
-            [ "gap = 30",
-              "shown-networks = [",
-              "  \"btc\",",
-              "  \"bch\", # for the old coins",
-              "]"
-            ]
-        )
-        `shouldBe` Left "has a comment inside the value of \"shown-networks\", at line 2, which the change would remove"
-
+    -- hw refuses such a file before setconfig, since unit is a text
     it "is one where the key names a table" $
-      setTomlKey "unit" "sat" "[unit]\nname = \"btc\"\n" `shouldBe` Left "has a table named \"unit\""
+      setTomlKey "unit" "sat" "[unit]\nname = \"btc\"\n" `shouldBe` Left "would not read as before with this key changed"
+
+    -- The comment inside the list would be lost with the list
+    it "is one where the value of the key is a list" $
+      setTomlKey "unit" "sat" "unit = [\n  \"btc\", # mine\n]\n" `shouldBe` Left "would not read as before with this key changed"
 
     -- The second equals sign is the eighth character of the line
     it "is one that is not TOML, with the line and the column where it stops being TOML" $
@@ -229,14 +202,10 @@ writingSpec =
     it "writes a quote inside a text with a backslash before it" $
       tomlLine "host-btc" "http://store.example/\"main\"" `shouldBe` "host-btc = \"http://store.example/\\\"main\\\"\""
 
-    -- 96 characters: a line of the usual 80 columns would be cut in two
-    it "writes a list on one line, whatever its length" $
-      tomlLine "shown-networks" (networks ["btc", "bch", "btctest", "btctest4", "btcreg", "bchtest3", "bchtest4", "bchreg"])
-        `shouldBe` "shown-networks = [\"btc\", \"bch\", \"btctest\", \"btctest4\", \"btcreg\", \"bchtest3\", \"bchtest4\", \"bchreg\"]"
+    -- 92 characters: a line of the usual 80 columns would be cut in two
+    it "writes a long text on one line" $
+      tomlLine "host-btc" "https://store.example/a/very/long/path/to/the/haskoin-store/of/bitcoin/mainnet/"
+        `shouldBe` "host-btc = \"https://store.example/a/very/long/path/to/the/haskoin-store/of/bitcoin/mainnet/\""
 
     it "is read back by a file as the value it wrote" $
       setTomlKey "host-btc" "http://store.example/\"main\"" "" `shouldBe` Right "host-btc = \"http://store.example/\\\"main\\\"\"\n"
-
--- | A list of networks, by their names, as a value of a TOML file
-networks :: [Text] -> Toml.Value
-networks names = Toml.List (Toml.Text <$> names)

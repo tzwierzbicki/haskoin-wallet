@@ -834,7 +834,7 @@ changeSpec =
         Text.IO.writeFile (configFile dir) file
         changed <- runExceptT $ setConfigKeys dir [("unit", "sat"), ("gap", Toml.Integer 40)]
         changed
-          `shouldBe` Left ("The configuration file " <> configFile dir <> " has a table named \"gap\". hw left it as it is. Change it by hand, with this line: gap = 40")
+          `shouldBe` Left ("The configuration file " <> configFile dir <> " would not read as before with this key changed. hw left it as it is. Change it by hand, with this line: gap = 40")
         Text.IO.readFile (configFile dir) `shouldReturn` file
 
     -- The file of a user who wrote the table of the manual by hand: a

@@ -43,13 +43,11 @@ settingRowsDoc :: [(Text, Toml.Value)] -> [Doc Style]
 settingRowsDoc settings = keyRowsDoc [(key, shownValue value) | (key, value) <- settings]
 
 -- | A value of the configuration file as the answers of setconfig and
--- showconfig show it on the screen: a name without its quotes, the
--- elements of a list with commas between them, as in "btc, bch,
--- btctest4", and any other value as the file writes it
+-- showconfig show it on the screen: a name without its quotes, and any
+-- other value as the file writes it
 shownValue :: Toml.Value -> Text
 shownValue = \case
   Toml.Text name -> name
-  Toml.List elements -> Text.intercalate ", " (shownValue <$> elements)
   value -> tomlValue value
 
 -- | What setconfig says of the journal hw keeps for ledger, once it

@@ -13,8 +13,8 @@
 --
 -- The place of a value is not guessed from the look of a line. The parser
 -- of the library says where each value starts, and its lexer says where
--- the value ends (@valueEnd@). A value in quotes that holds a @#@, or an
--- array on several lines, is then read as TOML reads it.
+-- the value ends (@valueEnd@). A value in quotes that holds a @#@ is then
+-- read as TOML reads it.
 --
 -- A key the file does not have is added as a new line. It goes below the
 -- comment that shows its default, such as @# unit = "btc"@, when the file
@@ -27,13 +27,13 @@
 -- again, and must hold the settings of the old text with the one key
 -- changed, and nothing else. A change that fails this check is refused,
 -- with a reason, and the caller tells the user which line to write by
--- hand. Two cases are refused before the check, since their change would
--- lose something:
+-- hand.
 --
--- * a value that is a table, which no setting setconfig writes is
--- * a value with a comment inside, such as an array on several lines with
---   a comment after one of its elements, since the new value would
---   replace the comment too
+-- Every setting of hw is a text, a number or a boolean, and hw reads no
+-- other value for its keys. So the value of a key that setconfig changes
+-- is one token of the lexer, and holds no comment. A list or a table is
+-- not followed to its end: its first token alone would be replaced, and
+-- the check refuses the change.
 module Haskoin.Wallet.Config.TomlEdit
   ( TomlFile (..),
     readToml,
@@ -44,8 +44,7 @@ module Haskoin.Wallet.Config.TomlEdit
   )
 where
 
-import Control.Monad (when)
-import Data.Bifunctor (first)
+import Data.Bifunctor (bimap, first)
 import Data.Char (isAlphaNum, isLetter)
 import Data.List (dropWhileEnd, find)
 import Data.List.NonEmpty (NonEmpty ((:|)))
@@ -57,8 +56,8 @@ import qualified Data.Text as Text
 import Prettyprinter (LayoutOptions (..), PageWidth (..), layoutPretty, (<+>))
 import Prettyprinter.Render.Text (renderStrict)
 import Toml.Pretty (TomlDoc, prettySimpleKey, prettyValue)
-import Toml.Semantics (SemanticError (..), Table' (..), Value, Value' (..), forgetValueAnns, semantics, valueAnn)
-import Toml.Syntax (Context (..), Expr (..), Located (..), Position (..), Token (..), parseRawToml, scanToken)
+import Toml.Semantics (SemanticError (..), Table' (..), Value, Value', forgetValueAnns, semantics, valueAnn)
+import Toml.Syntax (Context (..), Expr (..), Located (..), Position (..), parseRawToml, scanToken)
 
 {- Reading -}
 
@@ -146,12 +145,11 @@ valuesOf file = forgetValueAnns . snd <$> tomlKeys file
 {- Writing -}
 
 -- | The line that sets a key to a value, as in @unit = "sat"@, without
--- the end of the line. A text is written in quotes, and a list on one
--- line, whatever its length.
+-- the end of the line. A text is written in quotes.
 tomlLine :: Text -> Value -> Text
 tomlLine key value = onOneLine (prettySimpleKey key <+> "=" <+> prettyValue value)
 
--- | A value as a TOML file writes it, as in @"sat"@ or @["btc", "bch"]@
+-- | A value as a TOML file writes it, as in @"sat"@ or @true@
 tomlValue :: Value -> Text
 tomlValue = onOneLine . prettyValue
 
@@ -175,63 +173,24 @@ setTomlKey key value text = do
   -- but for this key
   let asAsked changed = (valuesOf <$> readToml changed) == Right (Map.insert key value (valuesOf file))
   changes <- case Map.lookup key (tomlKeys file) of
-    Just (_, old) -> pure <$> replaceValue key old value text
+    Just (_, old) -> pure <$> replaceValue old value text
     Nothing -> Right (addLine file key (tomlLine key value) text)
   maybe (Left "would not read as before with this key changed") Right (find asAsked changes)
 
 -- | Put a new value in the place of the value of a key. The key and the
 -- equals sign before it stay, and so does what follows the value.
-replaceValue :: Text -> Value' Position -> Value -> Text -> Either String Text
-replaceValue key old value text = do
-  when (isTable old) $ Left ("has a table named " <> show key)
+replaceValue :: Value' Position -> Value -> Text -> Either String Text
+replaceValue old value text = do
   let start = valueAnn old
       (before, fromValue) = Text.splitAt (posIndex start) text
-  (end, commented) <- valueEnd (Located start fromValue)
-  when commented $
-    Left ("has a comment inside the value of " <> show key <> ", at line " <> show (posLine start) <> ", which the change would remove")
-  let after = Text.drop (posIndex end - posIndex start) fromValue
-  return (before <> tomlValue value <> after)
-  where
-    isTable (Table' _ _) = True
-    -- An array of tables, written with [[name]] headers
-    isTable (List' _ elements) = any isTable elements
-    isTable _ = False
+  end <- valueEnd (Located start fromValue)
+  return (before <> tomlValue value <> Text.drop (posIndex end - posIndex start) fromValue)
 
--- | Where a value ends, given the text from its first character on, and
--- whether a comment sits inside it.
---
--- The lexer of the library reads the value, one token after another. A
--- text, a number or a boolean is one token, and ends where the token
--- does. An array ends at the bracket that closes it, so its tokens are
--- read until that bracket, counting the arrays inside it. The lexer skips
--- the comments, so a @#@ in the gap between two tokens is the start of
--- one. A @#@ inside a text in quotes is part of its token, and no gap.
---
--- A table written inside braces is not followed to its end. No setting
--- this module writes is one, and its keys are read by other rules than
--- its values.
-valueEnd :: Located Text -> Either String (Position, Bool)
-valueEnd start = do
-  (token, rest) <- next start
-  case locThing token of
-    TokSquareO -> closing (1 :: Int) False rest
-    TokCurlyO -> Left "has a table inside braces"
-    _ -> Right (locPosition rest, False)
-  where
-    next = first (const "could not be read again") . scanToken ValueContext
-    -- The arrays still open, whether a comment was seen, and the text
-    -- after the last token read
-    closing 0 commented rest = Right (locPosition rest, commented)
-    closing open commented rest = do
-      (token, after) <- next rest
-      let gap = Text.take (posIndex (locPosition token) - posIndex (locPosition rest)) (locThing rest)
-          seen = commented || Text.any (== '#') gap
-      case locThing token of
-        TokSquareO -> closing (open + 1) seen after
-        TokSquareC -> closing (open - 1) seen after
-        TokCurlyO -> Left "has a table inside braces"
-        TokEOF -> Left "ends inside a list"
-        _ -> closing open seen after
+-- | Where a value of one token ends, given the text from its first
+-- character on: a text, a number or a boolean. The lexer of the library
+-- reads the token, so a @#@ inside a text in quotes is part of it.
+valueEnd :: Located Text -> Either String Position
+valueEnd = bimap (const "could not be read again") (locPosition . snd) . scanToken ValueContext
 
 -- | The text with the line of a key it does not have, added at each
 -- place the line may go, the best place first. The caller takes the first

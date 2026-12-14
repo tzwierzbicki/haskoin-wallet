@@ -725,7 +725,7 @@ arbitraryFeeRates :: Gen FeeRates
 arbitraryFeeRates = FeeRates <$> arbitraryNatural <*> arbitraryNatural <*> arbitraryNatural <*> arbitrary <*> arbitrary <*> arbitraryUTCTime
 
 -- | A key of the configuration file with a value in one of the types hw
--- writes there: a text, a switch, a number or a list of names
+-- writes there: a text, a switch or a number
 arbitrarySetting :: Gen (Text, Toml.Value)
 arbitrarySetting = (,) <$> arbitraryText <*> value
   where
@@ -733,6 +733,5 @@ arbitrarySetting = (,) <$> arbitraryText <*> value
       oneof
         [ Toml.Text <$> arbitraryText,
           Toml.Bool <$> arbitrary,
-          Toml.Integer <$> arbitrary,
-          Toml.List <$> resize 4 (listOf (Toml.Text <$> arbitraryText))
+          Toml.Integer <$> arbitrary
         ]
