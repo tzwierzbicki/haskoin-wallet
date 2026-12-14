@@ -108,7 +108,7 @@ Read a file before any work on what its line names.
 - `claude-notes/address-gap.md`: the gap of `receive`, the address scan of `sync`/`recover`.
 - `claude-notes/sync-chain.md`: kept blocks, a server on another chain, `--new-chain`.
 - `claude-notes/balance-views.md`: `portfolios`, balances in `sync`, `balances`, `addresses`.
-- `claude-notes/hidden-networks.md`: what a network left out of `shown-networks` does.
+- `claude-notes/hidden-networks.md`: shown and hidden networks, `host-NET` none or offline.
 - `claude-notes/mnemonic-sheets.md`: `mnemonicsheet`, PDF pages laid out by hand.
 - `claude-notes/amounts.md`: units, `--unit`, btc and bch.
 - `claude-notes/settings-questions.md`: first-run setup, `setconfig` questions, new config keys.
