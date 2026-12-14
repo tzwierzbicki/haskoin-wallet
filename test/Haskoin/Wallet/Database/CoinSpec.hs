@@ -233,11 +233,11 @@ spendableOf accId = coinsSpendable <$> (coinTotals =<< poolOf accId)
 
 -- | Lock the coin the user names, as lockcoin does without --network
 lockNamed :: OutPoint -> ExceptT String (DB IO) (Place, JsonCoin)
-lockNamed outpoint = lockCoin =<< walletCoin def Nothing outpoint
+lockNamed outpoint = lockCoin =<< walletCoin newConfig Nothing outpoint
 
 -- | Unlock the coin the user names, as unlockcoin does without --network
 unlockNamed :: OutPoint -> ExceptT String (DB IO) (Place, JsonCoin)
-unlockNamed outpoint = unlockCoin =<< walletCoin def Nothing outpoint
+unlockNamed outpoint = unlockCoin =<< walletCoin newConfig Nothing outpoint
 
 -- | Label a transaction of the pool of an account
 labelTx :: DBAccountId -> TxHash -> Text -> ExceptT String (DB IO) ()
@@ -1426,14 +1426,14 @@ tokensSpec =
         _ <- cashAccountWithTokens
         lift $
           dbShouldFailWith "The coin holds tokens (CashTokens), and hw never spends such a coin: it needs no lock" $
-            lockCoin =<< walletCoin def (Just bch) withTokens
+            lockCoin =<< walletCoin newConfig (Just bch) withTokens
 
     it "is refused by unlockcoin, which says nothing unlocks it" $
       inDatabaseE $ do
         _ <- cashAccountWithTokens
         lift $
           dbShouldFailWith "The coin holds tokens (CashTokens), and nothing unlocks it: hw does not handle tokens and never spends such a coin. Move it with a wallet that handles the tokens of Bitcoin Cash" $
-            unlockCoin =<< walletCoin def (Just bch) withTokens
+            unlockCoin =<< walletCoin newConfig (Just bch) withTokens
 
     -- A row from a build that did not know tokens, or one gone wrong, says
     -- the coin holds none
@@ -1553,7 +1553,7 @@ sharedKeySpec =
   describe "A coin that two test networks sharing a key both report" $ do
     let reported = storeCoin (fakeTxHash 1, 0) (Just 800000) testnetExternalAddr 50000
         -- hw shows every network here, but for the tests of the hidden ones
-        shown = showingEveryNetwork def
+        shown = showingEveryNetwork newConfig
         onBothTestnets = do
           portfolio <- testPortfolio
           (testnet3Id, _) <- accountOf portfolio btcTestnet3 Bip44
@@ -1625,15 +1625,15 @@ sharedKeySpec =
     it "names its row on the one network hw shows that has it, without --network, though a hidden network has it too" $
       inDatabaseE $ do
         (_, testnet4Id) <- onBothTestnets
-        (taken <$> walletCoin def {configShownNetworks = [btc, bch, btcTest4]} Nothing firstCoin) `dbShouldBeE` ("btctest4", testnet4Id)
+        (taken <$> walletCoin (showingNetworks [btc, bch, btcTest4] newConfig) Nothing firstCoin) `dbShouldBeE` ("btctest4", testnet4Id)
 
-    -- The default configuration shows btc and bch
+    -- The configuration shows btc and bch
     it "is refused when the networks that have it are all hidden, naming them, with the command that shows one" $
       inDatabaseE $ do
         _ <- onBothTestnets
         lift $
-          dbShouldFailWith "The coin 0000000000000000000000000000000000000000000000000000000000000001:0 is on btctest and btctest4, which are hidden. To show one of them, run for instance: hw setconfig --show-network btctest" $
-            walletCoin def Nothing firstCoin
+          dbShouldFailWith "The coin 0000000000000000000000000000000000000000000000000000000000000001:0 is on btctest and btctest4, which are hidden. To show one of them, such as btctest, run this command, with the address of its haskoin-store for URL, or offline to work on it without a server:\n  hw setconfig --host btctest=URL" $
+            walletCoin newConfig Nothing firstCoin
 
     it "is locked by the user on the network named alone" $
       inDatabaseE $ do

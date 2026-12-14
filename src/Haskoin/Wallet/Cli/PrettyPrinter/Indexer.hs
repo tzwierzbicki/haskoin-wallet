@@ -20,7 +20,7 @@ import Haskoin.Wallet.Cli.Layout (columns, prose, proseIn, spaced)
 import Haskoin.Wallet.Cli.PrettyPrinter.Base (field, styled, text)
 import Haskoin.Wallet.Cli.PrettyPrinter.CommandLine (hwLine, metavarWord, optionWord, shellWord)
 import Haskoin.Wallet.Cli.Style
-import Haskoin.Wallet.Config (Server (..), localHostWord)
+import Haskoin.Wallet.Config (NetworkHost (..), Server (..), localHostWord)
 import Haskoin.Wallet.Indexer.Answer
 import Prettyprinter (Doc, align, annotate, hsep, indent, vcat)
 
@@ -31,7 +31,7 @@ indexerAnswerDoc = \case
     paragraphs $
       [proseIn Good ("The indexer of " <> net.name <> " is set up.") | setUp]
         <> [runnerDoc net runner]
-        <> [switchDoc net asked | asked /= Just LocalIndexer]
+        <> [switchDoc net asked | asked /= ServedBy LocalIndexer]
   IndexerStopped net ->
     proseIn Good ("The indexer of " <> net.name <> " stopped. hw startindexer starts it again.")
   IndexerResync net runner ->
@@ -70,13 +70,13 @@ runnerDoc net = \case
         indent 2 (hsep (styled Command . shellWord . cs <$> command))
       ]
 
--- | How hw comes to ask the indexer about the network, given the server
--- it asks now, another or none
-switchDoc :: Network -> Maybe Server -> Doc Style
+-- | How hw comes to ask the indexer about the network, given the key of
+-- the network now: another server, or none
+switchDoc :: Network -> NetworkHost -> Doc Style
 switchDoc net asked =
   vcat
     [ prose $ case asked of
-        Just (ServerAt address) -> "hw asks " <> cs address <> " about " <> net.name <> " until you switch to the indexer, best once its first sync ends:"
+        ServedBy (ServerAt address) -> "hw asks " <> cs address <> " about " <> net.name <> " until you switch to the indexer, best once its first sync ends:"
         _ -> "hw asks no server about " <> net.name <> " until you switch to the indexer, best once its first sync ends:",
       indent 2 (hwLine "setconfig" [optionWord "--host", text (net.name <> "=" <> cs localHostWord)])
     ]
@@ -106,9 +106,9 @@ statusDoc status =
       Right [] -> proseIn Good "follows the chain"
       Right failing -> vcat (proseIn Waiting . cs <$> failing)
     askedDoc = case status.asked of
-      Just LocalIndexer -> text "hw asks this indexer"
-      Just (ServerAt address) -> prose ("hw asks " <> cs address <> ", not this indexer")
-      Nothing -> prose ("no server, so hw does not sync " <> status.network.name)
+      ServedBy LocalIndexer -> text "hw asks this indexer"
+      ServedBy (ServerAt address) -> prose ("hw asks " <> cs address <> ", not this indexer")
+      _ -> prose ("no server, so hw does not sync " <> status.network.name)
 
 -- | How far the sync of the index is: a bar in the colour of its state,
 -- then the state in words. Red when no sync runs that hw can see: the

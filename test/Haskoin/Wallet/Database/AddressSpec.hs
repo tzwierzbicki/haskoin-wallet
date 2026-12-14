@@ -103,7 +103,7 @@ changeGap = "The last 20 change addresses of btc bip44 are held by pending trans
 receivingSpec :: Spec
 receivingSpec =
   describe "Receiving addresses" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
     it "gives the addresses of the external chain in order, with their labels" $
       inDatabaseE $ do
         accId <- account
@@ -242,7 +242,7 @@ receivingSpec =
 changeSpec :: Spec
 changeSpec =
   describe "Change addresses" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
     it "gives the first change address when there is none, and the same one while nothing uses it" $
       inDatabaseE $ do
         accId <- account
@@ -320,7 +320,7 @@ changeSpec =
 restoringSpec :: Spec
 restoringSpec =
   describe "Generating the addresses a scan found used" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
     it "generates the addresses of a chain up to an index, whatever the gap" $
       inDatabaseE $ do
         accId <- account
@@ -373,7 +373,7 @@ restoringSpec =
 databaseSpec :: Spec
 databaseSpec =
   describe "Addresses in the database" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
     it "stores the balances the store reports, address by address" $
       inDatabaseE $ do
         accId <- account
@@ -561,7 +561,7 @@ databaseSpec =
 poolSpec :: Spec
 poolSpec =
   describe "The addresses of a pool" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
         bothAccounts = do
           portfolio <- testPortfolio
           (legacyId, _) <- testNewAcc
@@ -654,7 +654,7 @@ typedSpec :: Spec
 typedSpec =
   describe "An address the user types that two test networks share" $ do
     -- hw shows every network here, but for the tests of the hidden ones
-    let cfg = showingEveryNetwork def
+    let cfg = showingEveryNetwork newConfig
         onBothTestnets = do
           portfolio <- testPortfolio
           (testnet3Id, _) <- accountOf portfolio btcTestnet3 Bip44
@@ -723,16 +723,16 @@ typedSpec =
     it "names its row on the one network hw shows that has it, without --network, though a hidden network has it too" $
       inDatabaseE $ do
         (_, onTestnet4) <- onBothTestnets
-        (rowOf <$> addressByText def {configShownNetworks = [btc, bch, btcTest4]} Nothing "mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih")
+        (rowOf <$> addressByText (showingNetworks [btc, bch, btcTest4] newConfig) Nothing "mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih")
           `dbShouldBeE` onTestnet4
 
-    -- The default configuration shows btc and bch
+    -- The configuration shows btc and bch
     it "is refused when the networks that have it are all hidden, naming them, with the command that shows one" $
       inDatabaseE $ do
         _ <- onBothTestnets
         lift $
-          dbShouldFailWith "The address mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih is on btctest and btctest4, which are hidden. To show one of them, run for instance: hw setconfig --show-network btctest" $
-            addressByText def Nothing "mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih"
+          dbShouldFailWith "The address mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih is on btctest and btctest4, which are hidden. To show one of them, such as btctest, run this command, with the address of its haskoin-store for URL, or offline to work on it without a server:\n  hw setconfig --host btctest=URL" $
+            addressByText newConfig Nothing "mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih"
 
     -- addresses --after and balances --after: each section of the listing
     -- is given with its network and the row the address has in it

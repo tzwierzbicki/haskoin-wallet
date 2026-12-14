@@ -61,8 +61,9 @@
 -- with ('Haskoin.Wallet.Cli.Question.Settings.hostEntry'). The setup is
 -- where hw proposes the public server, for the networks it has: Enter
 -- takes it, and the setup writes the address in the file, where the user
--- can see which server hw asks. A network the user did not choose is not
--- asked about, and has no server.
+-- can see which server hw asks. The word offline shows the network
+-- without a server, as on a computer that signs offline. A network the
+-- user did not choose is not asked about, and gets no key: it is hidden.
 --
 -- So the number of questions follows the networks chosen: five, and one
 -- for each network asked about. A script knows that number, since it
@@ -74,11 +75,11 @@
 -- and writes the network as the default in the file, as it writes every
 -- answer ('Haskoin.Wallet.Cli.Question.askOneIfSeveral').
 --
--- A chosen network may end without a server: one the public server does
--- not have, a regtest chain for instance, when the user pressed Enter.
--- hw then asks no server about it, and the user would learn it at the
--- first sync. So the steps then name the command that gives the network
--- its server.
+-- A chosen network may end without a server, offline: one the public
+-- server does not have, a regtest chain for instance, when the user
+-- pressed Enter. hw then asks no server about it, and the user would
+-- learn it at the first sync. So the steps then name the command that
+-- gives the network its server.
 module Haskoin.Wallet.Cli.Setup
   ( -- * Running the setup
     needsSetup,
@@ -95,11 +96,11 @@ module Haskoin.Wallet.Cli.Setup
   )
 where
 
-import Control.Monad (join, zipWithM)
+import Control.Monad (zipWithM)
 import Control.Monad.Except (ExceptT, runExceptT)
 import Control.Monad.IO.Class (liftIO)
 import Data.Default (def)
-import Data.Maybe (maybeToList)
+import Data.Maybe (fromMaybe, maybeToList)
 import Data.Text (Text)
 import qualified Data.Text as Text
 import Haskoin (Network)
@@ -169,8 +170,8 @@ setupMain = do
 -- when a network chosen has the indexer of hw: the indexer takes every
 -- network it runs on. The server of each other network chosen is asked
 -- last, in the order of the networks. Its question starts on the public
--- server of the network, which Enter takes, or on no server for a
--- network the public server does not have.
+-- server of the network, which Enter takes, or on offline for a network
+-- the public server does not have.
 askChoices :: Asking -> ExceptT String IO Choices
 askChoices asking = do
   say asking introDoc
@@ -185,11 +186,11 @@ askChoices asking = do
     sized : _ -> (,6) <$> askOne asking 5 (serverSourceQuestion sized)
   let local = [net | source == IndexerHere, net <- shown, runsIndexer net]
       asked = filter (`notElem` local) shown
-  named <- zipWithM (\number net -> (,) net <$> askEntry asking number (hostEntry net (ServerAt <$> publicHost net))) [firstServer ..] asked
+  named <- zipWithM (\number net -> (,) net <$> askEntry asking number (hostEntry net (maybe OfflineNetwork (ServedBy . ServerAt) (publicHost net)))) [firstServer ..] asked
   -- A line between the last answer and what the setup wrote
   say asking mempty
-  let hosts = [(net, if net `elem` local then Just LocalIndexer else join (lookup net named)) | net <- shown]
-  return (Choices shown defaultNetwork defaultType journal hosts)
+  let hosts = [(net, if net `elem` local then ServedBy LocalIndexer else fromMaybe OfflineNetwork (lookup net named)) | net <- shown]
+  return (Choices defaultNetwork defaultType journal hosts)
 
 -- | What the setup says before its first question
 introDoc :: Doc Style
@@ -203,30 +204,28 @@ introDoc =
 
 -- | What the user chose in the setup
 data Choices = Choices
-  { -- | The networks hw shows, in the order of the networks of a
-    -- portfolio
-    chosenShown :: ![Network],
-    -- | The default network, one of those shown
+  { -- | The default network, one of those shown
     chosenNetwork :: !Network,
     -- | The default type of address
     chosenType :: !AccountKind,
     -- | Whether hw keeps a journal for ledger
     chosenJournal :: !Bool,
-    -- | The server of each network shown, in their order: its address,
-    -- the indexer of hw, or Nothing for a network the user gave no server
-    chosenHosts :: ![(Network, Maybe Server)]
+    -- | The key of each network the user chose to show, in the order of
+    -- the networks of a portfolio: the address of its server, the indexer
+    -- of hw, or offline for a network the user gave no server
+    chosenHosts :: ![(Network, NetworkHost)]
   }
   deriving (Eq, Show)
 
 -- | The keys of the configuration file the choices set, with their
 -- values, in the order the file shows them. Every answer is written, the
--- one that is the default of hw too: no journal, and no server for a
--- network. The file then says what the user answered.
+-- one that is the default of hw too: no journal. The file then says what
+-- the user answered. A network the user did not choose gets no key, which
+-- hides it.
 choiceKeys :: Choices -> [(Text, Toml.Value)]
 choiceKeys choices =
   [(hostKey net, Toml.Text (hostText host)) | (net, host) <- choices.chosenHosts]
     <> [ (defaultNetworkKey, Toml.Text (networkName choices.chosenNetwork)),
-         (shownNetworksKey, Toml.List (Toml.Text . networkName <$> choices.chosenShown)),
          (defaultTypeKey, Toml.Text (kindName choices.chosenType)),
          (journalKey, Toml.Bool choices.chosenJournal)
        ]
@@ -235,8 +234,7 @@ choiceKeys choices =
 -- of the file with its value, as setconfig and showconfig show them
 choiceRows :: Choices -> [(Text, Text)]
 choiceRows choices =
-  [ (shownNetworksKey, Text.intercalate ", " (networkName <$> choices.chosenShown)),
-    (defaultNetworkKey, networkName choices.chosenNetwork),
+  [ (defaultNetworkKey, networkName choices.chosenNetwork),
     (defaultTypeKey, kindName choices.chosenType),
     (journalKey, tomlValue (Toml.Bool choices.chosenJournal))
   ]
@@ -267,7 +265,7 @@ doneDoc file journal choices =
                <> plain "or edit that file. It lists every setting of hw, with its default.",
            mempty
          ]
-      <> maybeToList (stepsPrinter (nextSteps [net | (net, Just LocalIndexer) <- choices.chosenHosts] [net | (net, Nothing) <- choices.chosenHosts]))
+      <> maybeToList (stepsPrinter (nextSteps [net | (net, ServedBy LocalIndexer) <- choices.chosenHosts] [net | (net, OfflineNetwork) <- choices.chosenHosts]))
   where
     -- The words of a sentence, which the line breaks between
     plain :: Text -> [Doc Style]

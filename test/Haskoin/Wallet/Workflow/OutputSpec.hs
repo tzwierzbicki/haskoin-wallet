@@ -3298,7 +3298,7 @@ keptJournalSpec =
         _ <- answer home ["receive", "--network", "bch"] []
         _ <- answer home ["sync"] []
         earlier <- entryNamesOf (keptJournalOf home)
-        _ <- answer home ["setconfig", "--hide-network", "bch"] []
+        _ <- answer home ["setconfig", "--host", "bch=none"] []
         later <- entryNamesOf (keptJournalOf home)
         (earlier, later) `shouldBe` (["Payment received"], [])
 

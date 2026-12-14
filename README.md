@@ -245,7 +245,9 @@ id the network knows it by.
 The three steps can run on two computers, so that the mnemonic never touches
 the online one.
 
-1. On the offline computer, create the wallet and export its public keys:
+1. On the offline computer, create the wallet and export its public keys. In
+   its setup, answer `servers`, then `offline` for the server of each network:
+   the offline computer asks no server.
 
    ```console
    hw newportfolio --dice

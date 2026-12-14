@@ -54,6 +54,11 @@ newFileSpec =
     it "sets nothing but its version, so it reads as the default configuration, without a key hw does not know" $
       configOfText newFile `shouldBe` Right (def, [])
 
+    -- hw refuses it until the setup, or the user, names a network
+    it "shows no network, so that hw refuses it as the file it runs on" $
+      configOfFile newFile
+        `shouldBe` Left "since it shows no network: no key such as \"host-btc\" names a server, \"local\" or \"offline\". Add a line for each network you work with, as in:\n  host-btc = \"offline\""
+
     -- A server sees the addresses hw asks it about. The file proposes the
     -- public server on four lines, and each is a comment.
     it "names no server that hw asks: no network has a server until the user gives it one" $
@@ -69,14 +74,14 @@ newFileSpec =
         `shouldBe` Right
           ( def
               { configHosts =
-                  [ (btc, Just (ServerAt "https://api.haskoin.com/btc/")),
-                    (bch, Just (ServerAt "https://api.haskoin.com/bch/")),
-                    (btcTestnet3, Nothing),
-                    (btcTest4, Just (ServerAt "https://api.haskoin.com/btctest4/")),
-                    (btcRegTest, Nothing),
-                    (bchTest3, Nothing),
-                    (bchTest4, Just (ServerAt "https://api.haskoin.com/bchtest4/")),
-                    (bchRegTest, Nothing)
+                  [ (btc, ServedBy (ServerAt "https://api.haskoin.com/btc/")),
+                    (bch, ServedBy (ServerAt "https://api.haskoin.com/bch/")),
+                    (btcTestnet3, HiddenNetwork),
+                    (btcTest4, ServedBy (ServerAt "https://api.haskoin.com/btctest4/")),
+                    (btcRegTest, HiddenNetwork),
+                    (bchTest3, HiddenNetwork),
+                    (bchTest4, ServedBy (ServerAt "https://api.haskoin.com/bchtest4/")),
+                    (bchRegTest, HiddenNetwork)
                   ]
               },
             []
@@ -130,16 +135,16 @@ keySpec =
 
     it "cannot be an address of the server that is not a text" $
       decodeConfig "host-btc = 3000"
-        `shouldBe` Left "at line 1: the key \"host-btc\" must be the address of a server, which starts with http:// or https://, \"local\" for the indexer of hw, or \"none\" for no server"
+        `shouldBe` Left "at line 1: the key \"host-btc\" must be the address of a server, which starts with http:// or https://, \"local\" for the indexer of hw, \"offline\" to show the network without a server, or \"none\" to hide it"
 
     it "names no indexer of hw in its refusal on testnet3, where the indexer does not run" $
       decodeConfig "host-btctest = 3000"
-        `shouldBe` Left "at line 1: the key \"host-btctest\" must be the address of a server, which starts with http:// or https://, or \"none\" for no server"
+        `shouldBe` Left "at line 1: the key \"host-btctest\" must be the address of a server, which starts with http:// or https://, \"offline\" to show the network without a server, or \"none\" to hide it"
 
     -- hw can send a request to a web address only
     it "cannot be an address of the server without http:// or https://" $
       decodeConfig "gap = 20\nhost-bch = \"localhost:3000\""
-        `shouldBe` Left "at line 2: the key \"host-bch\" must be the address of a server, which starts with http:// or https://, \"local\" for the indexer of hw, or \"none\" for no server"
+        `shouldBe` Left "at line 2: the key \"host-bch\" must be the address of a server, which starts with http:// or https://, \"local\" for the indexer of hw, \"offline\" to show the network without a server, or \"none\" to hide it"
 
     -- The key of every network, before each network had a server of its own
     it "leaves aside the key host without a network, as a key hw does not know" $
@@ -372,83 +377,81 @@ defaultsSpec =
     it "is on the default network without --network" $
       commandNetwork (configWith "default-network = \"bch\"") Nothing `shouldBe` bch
 
--- | The key that lists the networks hw shows. The others are hidden: left
--- out of every answer, while sync and recover still work on them.
+-- | The networks hw shows: those whose key names a server, the indexer of
+-- hw or offline. The others are hidden: left out of every answer, and no
+-- server is asked about them.
 shownNetworksSpec :: Spec
 shownNetworksSpec =
   describe "The networks hw shows" $ do
-    it "are btc and bch in a file without the key shown-networks" $
-      configShownNetworks <$> decodeConfig "" `shouldBe` Right [btc, bch]
+    it "are none in a file without a key for a network" $
+      shownNetworks <$> decodeConfig "" `shouldBe` Right []
 
-    it "are those the key lists" $
-      configShownNetworks <$> decodeConfig "shown-networks = [\"btc\", \"btctest4\"]" `shouldBe` Right [btc, btcTest4]
+    it "are those whose key names a server, the indexer of hw or offline" $
+      shownNetworks <$> decodeConfig "host-btc = \"https://api.haskoin.com/btc/\"\nhost-bch = \"local\"\nhost-btctest4 = \"offline\""
+        `shouldBe` Right [btc, bch, btcTest4]
 
-    it "may be listed on several lines, with a comment after one of them" $
-      configShownNetworks <$> decodeConfig "shown-networks = [\n  \"btc\",\n  \"btctest4\", # where I try things\n]\n"
-        `shouldBe` Right [btc, btcTest4]
+    it "leave out a network whose key is none, as one without a key" $
+      shownNetworks <$> decodeConfig "host-btc = \"offline\"\nhost-bch = \"none\"" `shouldBe` Right [btc]
 
-    -- btc comes before btctest4 in a portfolio, and is listed twice
-    it "are kept in the order of the networks of a portfolio, each once, whatever the order of the file" $
-      configShownNetworks <$> decodeConfig "shown-networks = [\"btctest4\", \"btc\", \"btc\"]" `shouldBe` Right [btc, btcTest4]
+    -- The computer that signs offline shows its networks
+    it "include a network whose key is the word offline, in any case" $
+      ((`hostOf` btc) <$> decodeConfig "host-btc = \"offline\"", (`hostOf` bch) <$> decodeConfig "host-bch = \"Offline\"")
+        `shouldBe` (Right OfflineNetwork, Right OfflineNetwork)
 
-    it "cannot be none: hw would show nothing" $
-      decodeConfig "shown-networks = []"
-        `shouldBe` Left "at line 1: the key \"shown-networks\" must list at least one network: \"btc\", \"bch\", \"btctest\", \"btctest4\", \"btcreg\", \"bchtest3\", \"bchtest4\", \"bchreg\""
+    it "ask no server about a network whose key is offline" $
+      (`networkHost` btc) <$> decodeConfig "host-btc = \"offline\"" `shouldBe` Right Nothing
 
-    -- A mistyped network would otherwise stay hidden without a word
-    it "cannot include a network hw does not know, which is named with the networks it knows" $
-      decodeConfig "shown-networks = [\"btc\", \"doge\"]"
-        `shouldBe` Left "at line 1: the key \"shown-networks\" lists \"doge\", which is no network. The networks are: \"btc\", \"bch\", \"btctest\", \"btctest4\", \"btcreg\", \"bchtest3\", \"bchtest4\", \"bchreg\""
-
-    it "cannot include a network of haskoin-core that a portfolio does not have" $
-      decodeConfig "shown-networks = [\"btc\", \"bchchip\"]"
-        `shouldBe` Left "at line 1: the key \"shown-networks\" lists \"bchchip\", which is no network. The networks are: \"btc\", \"bch\", \"btctest\", \"btctest4\", \"btcreg\", \"bchtest3\", \"bchtest4\", \"bchreg\""
-
-    it "must be a list, even of one network, and the refusal shows how a list is written" $
-      decodeConfig "shown-networks = \"btc\""
-        `shouldBe` Left "at line 1: the key \"shown-networks\" must be a list of networks, as in [\"btc\", \"bch\"]. The networks are: \"btc\", \"bch\", \"btctest\", \"btctest4\", \"btcreg\", \"bchtest3\", \"bchtest4\", \"bchreg\""
+    -- An empty file shows no network too
+    it "cannot be none in the file hw runs on, which is refused with a line to add" $
+      configOfFile "gap = 30"
+        `shouldBe` Left "since it shows no network: no key such as \"host-btc\" names a server, \"local\" or \"offline\". Add a line for each network you work with, as in:\n  host-btc = \"offline\""
 
     -- A command without --network works on the default network
     it "must include the default network: a file that hides it is refused, with both ways out" $
-      decodeConfig "default-network = \"btctest4\""
-        `shouldBe` Left "at line 1: the key \"default-network\" names btctest4, which the key \"shown-networks\" does not list. Add \"btctest4\" to \"shown-networks\", or set \"default-network\" to \"btc\" or \"bch\""
+      configOfFile "host-btc = \"offline\"\nhost-bch = \"offline\"\ndefault-network = \"btctest4\""
+        `shouldBe` Left "at line 3: the key \"default-network\" names btctest4, which is hidden, since the file has no key \"host-btctest4\". Set \"host-btctest4\" to a server, \"local\" or \"offline\", or set \"default-network\" to \"btc\" or \"bch\""
 
-    -- The default network is btc when no key names it. The file has no
-    -- key default-network, so the refusal is about the list that leaves
-    -- btc out, on its line, and says where btc comes from.
-    it "must include btc when no key names another default network: the refusal is about the list, and says that btc is the default" $
-      decodeConfig "gap = 30\nshown-networks = [\"bch\"]\n"
-        `shouldBe` Left "at line 2: the key \"shown-networks\" does not list btc, the default network when the key \"default-network\" is not set. Add \"btc\" to \"shown-networks\", or set \"default-network\" to \"bch\""
+    -- The default network is btc when no key names it. The refusal is on
+    -- the line of the key that hides btc, and says where btc comes from.
+    it "must include btc when no key names another default network: the refusal says that btc is the default" $
+      configOfFile "host-bch = \"offline\"\nhost-btc = \"none\"\n"
+        `shouldBe` Left "at line 2: btc, the default network when the key \"default-network\" is not set, is hidden, since the key \"host-btc\" is \"none\". Set \"host-btc\" to a server, \"local\" or \"offline\", or set \"default-network\" to \"bch\""
+
+    -- The indexer of hw does not run on testnet3
+    it "say how to show a hidden default network of testnet3 without the indexer of hw" $
+      configOfFile "host-btc = \"offline\"\ndefault-network = \"btctest\""
+        `shouldBe` Left "at line 2: the key \"default-network\" names btctest, which is hidden, since the file has no key \"host-btctest\". Set \"host-btctest\" to a server or \"offline\", or set \"default-network\" to \"btc\""
 
     it "may leave out btc, when the default network is another one they include" $
-      decodeConfig "default-network = \"bch\"\nshown-networks = [\"bch\"]\n"
-        `shouldBe` Right def {configDefaultNetwork = bch, configShownNetworks = [bch]}
+      fst <$> configOfFile "default-network = \"bch\"\nhost-bch = \"offline\"\n"
+        `shouldBe` Right (withNetworkHost bch OfflineNetwork def) {configDefaultNetwork = bch}
 
-    it "include a network the key lists, and no other" $ do
-      let cfg = configWith "shown-networks = [\"btc\", \"btctest4\"]"
+    it "include a network whose key shows it, and no other" $ do
+      let cfg = configWith "host-btc = \"offline\"\nhost-btctest4 = \"offline\""
       (isShown cfg <$> [btc, bch, btcTestnet3, btcTest4]) `shouldBe` [True, False, False, True]
 
     -- Each element is given with its network: a number here
     it "keep what is on one of them, in its order, and leave out the rest" $ do
-      let cfg = configWith "shown-networks = [\"btc\", \"btctest4\"]"
+      let cfg = configWith "host-btc = \"offline\"\nhost-btctest4 = \"offline\""
       onShownNetworks cfg snd [(1 :: Int, btcTest4), (2, bch), (3, btc), (4, btcTestnet3)] `shouldBe` [(1, btcTest4), (3, btc)]
 
-    it "are written in the order of the networks of a portfolio, each once" $
+    it "are named in the order of the networks of a portfolio, each once" $
       inPortfolioOrder [btcRegTest, bchTest3, btc, btcTest4, btc] `shouldBe` [btc, btcTest4, btcRegTest, bchTest3]
 
     it "do not include a hidden network named with --network, which is refused with the networks shown and the command that shows it" $
-      hiddenNetworkRefusal def btcTest4
-        `shouldBe` "The network btctest4 is hidden. hw shows btc and bch. To show btctest4 too, run: hw setconfig --show-network btctest4"
+      hiddenNetworkRefusal (configWith "host-btc = \"offline\"\nhost-bch = \"offline\"") btcTest4
+        `shouldBe` "The network btctest4 is hidden. hw shows btc and bch. To show btctest4 too, run this command, with the address of its haskoin-store for URL, local for the indexer of hw, or offline to work on it without a server:\n  hw setconfig --host btctest4=URL"
 
     it "do not include what the wallet has on one hidden network, which is refused with the command that shows the network" $
       onHiddenNetworks "The coin a1075db5:1" [btcTest4]
-        `shouldBe` "The coin a1075db5:1 is on btctest4, which is hidden. To show btctest4, run: hw setconfig --show-network btctest4"
+        `shouldBe` "The coin a1075db5:1 is on btctest4, which is hidden. To show btctest4, run this command, with the address of its haskoin-store for URL, local for the indexer of hw, or offline to work on it without a server:\n  hw setconfig --host btctest4=URL"
 
     -- The test networks share their keys: one address is on several. The
-    -- first in the order of a portfolio is the one offered.
+    -- first in the order of a portfolio is the one offered. The indexer of
+    -- hw does not run on btctest.
     it "do not include what the wallet has on several hidden networks, which are all named" $
       onHiddenNetworks "The address mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih" [btcTest4, btcTestnet3]
-        `shouldBe` "The address mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih is on btctest and btctest4, which are hidden. To show one of them, run for instance: hw setconfig --show-network btctest"
+        `shouldBe` "The address mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih is on btctest and btctest4, which are hidden. To show one of them, such as btctest, run this command, with the address of its haskoin-store for URL, or offline to work on it without a server:\n  hw setconfig --host btctest=URL"
 
     it "are named as a sentence names them" $ do
       networksText [btc] `shouldBe` "btc"
@@ -564,7 +567,7 @@ directorySpec =
     -- of UTF-8, EF BB BF, which no one sees
     it "reads a configuration file that starts with a byte order mark" $
       inScratchDirectory $ \dir -> do
-        BS.writeFile (configFile dir) "\xef\xbb\xbfgap = 30\n"
+        BS.writeFile (configFile dir) "\xef\xbb\xbfgap = 30\nhost-btc = \"offline\"\n"
         cfg <- runExceptT $ readConfig dir
         configGap . fst <$> cfg `shouldBe` Right 30
 
@@ -575,22 +578,29 @@ directorySpec =
         cfg `shouldBe` Left ("The configuration file " <> configFile dir <> " could not be read, at line 1: the key \"gap\" must be a whole number from 1 to 1000")
 
     -- The configuration read works on the directory it was read from
-    it "reads the defaults from an empty configuration file, without a warning" $
+    it "reads the defaults from a configuration file that only shows networks, without a warning" $
       inScratchDirectory $ \dir -> do
-        Text.IO.writeFile (configFile dir) ""
+        Text.IO.writeFile (configFile dir) btcAndBchShown
         cfg <- runExceptT $ readConfig dir
         cfg `shouldBe` Right (configIn dir, [])
 
+    -- An empty file shows no network: no command could work
+    it "refuses an empty configuration file, naming it, with the line to add" $
+      inScratchDirectory $ \dir -> do
+        Text.IO.writeFile (configFile dir) ""
+        cfg <- runExceptT $ readConfig dir
+        cfg `shouldBe` Left ("The configuration file " <> configFile dir <> " could not be read, since it shows no network: no key such as \"host-btc\" names a server, \"local\" or \"offline\". Add a line for each network you work with, as in:\n  host-btc = \"offline\"")
+
     it "warns about a mistyped key, whose setting would otherwise keep its default without a word" $
       inScratchDirectory $ \dir -> do
-        Text.IO.writeFile (configFile dir) "gaps = 30\n"
+        Text.IO.writeFile (configFile dir) (btcAndBchShown <> "gaps = 30\n")
         cfg <- runExceptT $ readConfig dir
         cfg `shouldBe` Right (configIn dir, ["The configuration file " <> configFile dir <> " has keys hw does not know, left aside: gaps"])
 
     -- The pager is no key of the file: HW_PAGER names it
     it "warns once about all the keys it does not know, in the order of the alphabet, and reads the others" $
       inScratchDirectory $ \dir -> do
-        Text.IO.writeFile (configFile dir) "pager = \"less\"\ngap = 30\ngaps = 5\n"
+        Text.IO.writeFile (configFile dir) (btcAndBchShown <> "pager = \"less\"\ngap = 30\ngaps = 5\n")
         cfg <- runExceptT $ readConfig dir
         cfg `shouldBe` Right ((configIn dir) {configGap = 30}, ["The configuration file " <> configFile dir <> " has keys hw does not know, left aside: gaps, pager"])
 
@@ -599,7 +609,7 @@ directorySpec =
     -- at the top of the file, which gives no tag an account.
     it "warns that the header [journal-accounts] is still a comment when a line for a tag is under it, and says to remove the #" $
       inScratchDirectory $ \dir -> do
-        Text.IO.writeFile (configFile dir) "journal = true\n\n# Default: no tag\n# [journal-accounts]\nfaucet = \"Income:Faucet\"\n"
+        Text.IO.writeFile (configFile dir) (btcAndBchShown <> "journal = true\n\n# Default: no tag\n# [journal-accounts]\nfaucet = \"Income:Faucet\"\n")
         cfg <- runExceptT $ readConfig dir
         cfg
           `shouldBe` Right
@@ -612,7 +622,7 @@ directorySpec =
 
     it "names every line under the commented header [journal-accounts], in the order of the file" $
       inScratchDirectory $ \dir -> do
-        Text.IO.writeFile (configFile dir) "#[journal-accounts]\nsalary = \"Income:Salary\"\nfaucet = \"Income:Faucet\"\n"
+        Text.IO.writeFile (configFile dir) (btcAndBchShown <> "#[journal-accounts]\nsalary = \"Income:Salary\"\nfaucet = \"Income:Faucet\"\n")
         warnings <- fmap snd <$> runExceptT (readConfig dir)
         warnings
           `shouldBe` Right
@@ -625,7 +635,7 @@ directorySpec =
     -- other
     it "keeps the warning about a mistyped key apart from the one about the commented header" $
       inScratchDirectory $ \dir -> do
-        Text.IO.writeFile (configFile dir) "gaps = 5\n# [journal-accounts]\nfaucet = \"Income:Faucet\"\n"
+        Text.IO.writeFile (configFile dir) (btcAndBchShown <> "gaps = 5\n# [journal-accounts]\nfaucet = \"Income:Faucet\"\n")
         warnings <- fmap snd <$> runExceptT (readConfig dir)
         warnings
           `shouldBe` Right
@@ -637,7 +647,7 @@ directorySpec =
 
     it "reads the line of a tag without a warning once the # before the header is removed" $
       inScratchDirectory $ \dir -> do
-        Text.IO.writeFile (configFile dir) "[journal-accounts]\nfaucet = \"Income:Faucet\"\n"
+        Text.IO.writeFile (configFile dir) (btcAndBchShown <> "[journal-accounts]\nfaucet = \"Income:Faucet\"\n")
         warnings <- fmap snd <$> runExceptT (readConfig dir)
         warnings `shouldBe` Right []
 
@@ -702,7 +712,7 @@ firstFileSpec =
   describe "The first configuration file of a data directory" $ do
     it "reads as the configuration the user chose" $
       (configOfText =<< newConfigFileWith chosenKeys)
-        `shouldBe` Right (def {configShownNetworks = [btc, btcTest4], configDefaultNetwork = btcTest4, configDefaultType = Bip84}, [])
+        `shouldBe` Right ((withNetworkHost btc OfflineNetwork (withNetworkHost btcTest4 OfflineNetwork def)) {configDefaultNetwork = btcTest4, configDefaultType = Bip84}, [])
 
     it "sets each choice on a line below the comment that shows the default of its key" $
       (Text.lines <$> newConfigFileWith [("default-type", "bip84")])
@@ -737,10 +747,11 @@ firstFileSpec =
         written <- runExceptT $ writeFirstConfig dir chosenKeys
         written `shouldBe` Left ("The file " <> configFile dir <> " could not be written: is a directory")
   where
-    -- btc and btctest4 shown, btctest4 the default network, bip84 the
-    -- default type
+    -- btc and btctest4 shown without a server, btctest4 the default
+    -- network, bip84 the default type
     chosenKeys =
-      [ ("shown-networks", Toml.List ["btc", "btctest4"]),
+      [ ("host-btc", "offline"),
+        ("host-btctest4", "offline"),
         ("default-network", "btctest4"),
         ("default-type", "bip84")
       ]
@@ -756,8 +767,8 @@ changeSpec =
     it "names the keys of the unit, of the view of the listings and of their reverse order as the file writes them" $
       [unitKey, listingViewKey, listingReverseKey] `shouldBe` ["unit", "listing-view", "listing-reverse"]
 
-    it "names the key of the networks hw shows as the file writes it" $
-      shownNetworksKey `shouldBe` "shown-networks"
+    it "names the key of a network as the file writes it" $
+      hostKey btcTest4 `shouldBe` "host-btctest4"
 
     it "names the key of the journal hw keeps as the file writes it" $
       journalKey `shouldBe` "journal"
@@ -770,7 +781,7 @@ changeSpec =
     it "adds a key above the table of the file hw writes, below the comment that shows its default, and the table keeps its lines" $
       inScratchDirectory $ \dir -> do
         Text.IO.writeFile (configFile dir) (Text.replace "# [journal-accounts]\n" "[journal-accounts]\nrent = \"Expenses:Housing:Rent\"\n" newFile)
-        changed <- runExceptT $ setConfigKeys dir [("unit", "sat")]
+        changed <- runExceptT $ setConfigKeys dir (btcAndBchKeys <> [("unit", "sat")])
         changed `shouldBe` Right ()
         cfg <- runExceptT $ readConfig dir
         cfg `shouldBe` Right ((configIn dir) {configUnit = UnitSatoshi, configJournalAccounts = Map.fromList [(rentTag, "Expenses:Housing:Rent")]}, [])
@@ -778,7 +789,7 @@ changeSpec =
     it "changes the keys given, which the configuration then reads" $
       inScratchDirectory $ \dir -> do
         Text.IO.writeFile (configFile dir) newFile
-        changed <- runExceptT $ setConfigKeys dir [("default-type", "bip84"), ("default-network", "bch")]
+        changed <- runExceptT $ setConfigKeys dir (btcAndBchKeys <> [("default-type", "bip84"), ("default-network", "bch")])
         changed `shouldBe` Right ()
         cfg <- runExceptT $ readConfig dir
         cfg `shouldBe` Right ((configIn dir) {configDefaultType = Bip84, configDefaultNetwork = bch}, [])
@@ -816,15 +827,14 @@ changeSpec =
         changed `shouldBe` Right ()
         Text.IO.readFile (configFile dir) `shouldReturn` twoRequestsFile
 
-    -- The gap could be set, but the new list would replace the comment
-    -- inside the old one
+    -- The unit could be set, but the file has a table named gap
     it "writes none of the keys when one of them cannot be written, and gives the line to write by hand" $
       inScratchDirectory $ \dir -> do
-        let file = "gap = 30\nshown-networks = [\n  \"btc\", # the one I use\n]\n"
+        let file = "unit = \"btc\"\n[gap]\nmine = 30\n"
         Text.IO.writeFile (configFile dir) file
-        changed <- runExceptT $ setConfigKeys dir [("gap", Toml.Integer 40), ("shown-networks", Toml.List ["btc", "bch"])]
+        changed <- runExceptT $ setConfigKeys dir [("unit", "sat"), ("gap", Toml.Integer 40)]
         changed
-          `shouldBe` Left ("The configuration file " <> configFile dir <> " has a comment inside the value of \"shown-networks\", at line 2, which the change would remove. hw left it as it is. Change it by hand, with this line: shown-networks = [\"btc\", \"bch\"]")
+          `shouldBe` Left ("The configuration file " <> configFile dir <> " has a table named \"gap\". hw left it as it is. Change it by hand, with this line: gap = 40")
         Text.IO.readFile (configFile dir) `shouldReturn` file
 
     -- The file of a user who wrote the table of the manual by hand: a
@@ -856,19 +866,22 @@ newFile =
 # The version of the format of this file. Leave it as it is.
 version = 1
 
-# The haskoin-store server that hw asks about the chain of each network: a key
-# for each network, with the full address of its server. hw asks that address
-# as it is, and adds nothing to it. A server sees the addresses hw asks it
-# about. So a network has no server until a line here names one: sync and
-# recover leave it alone. "local" names the indexer that hw runs on this
-# computer, which hw startindexer starts, on every network but btctest and
-# bchtest3. "none" says the same as no line. hw setconfig --host NETWORK=URL
-# sets one.
-# Accepted: an address that starts with http:// or https://, "local" or "none"
-# Default: no server for any network. The lines below are not defaults: those
-# of btc, bch, btctest4 and bchtest4 propose the public server, which has
-# these networks. hw asks it about a network only once the line of that
-# network has no # before it.
+# The networks hw shows, and the haskoin-store server that hw asks about the
+# chain of each: a key for each network. hw shows a network whose line names
+# its server, "local" or "offline". A server is its full address: hw asks that
+# address as it is, and adds nothing to it. A server sees the addresses hw
+# asks it about, so hw asks none that no line here names. "local" names the
+# indexer that hw runs on this computer, which hw startindexer starts, on
+# every network but btctest and bchtest3. "offline" shows the network without
+# a server, as on a computer that signs offline: sync leaves it alone. "none",
+# or no line, hides the network: hw leaves it out of every answer, and no
+# command can name it. hw setconfig --host NETWORK=URL sets one.
+# Accepted: an address that starts with http:// or https://, "local",
+# "offline" or "none"
+# Default: none for every network: hw shows no network until a line here names
+# one. The lines below are not defaults: those of btc, bch, btctest4 and
+# bchtest4 propose the public server, which has these networks. hw asks it
+# about a network only once the line of that network has no # before it.
 # host-btc = "https://api.haskoin.com/btc/"
 # host-bch = "https://api.haskoin.com/bch/"
 # host-btctest = "none"
@@ -878,20 +891,12 @@ version = 1
 # host-bchtest4 = "https://api.haskoin.com/bchtest4/"
 # host-bchreg = "none"
 
-# The network of a command given no --network. It must be one of
-# shown-networks. hw setconfig --network sets it.
+# The network of a command given no --network. It must be a network hw shows:
+# its key above must not be "none". hw setconfig --network sets it.
 # Accepted: "btc", "bch", "btctest", "btctest4", "btcreg", "bchtest3",
 # "bchtest4", "bchreg"
 # Default: "btc"
 # default-network = "btc"
-
-# The networks hw shows. The others are hidden: left out of every answer, and
-# refused as a --network, while sync and recover still work on them. hw
-# setconfig --show-network and --hide-network change it.
-# Accepted: a list of one or more of "btc", "bch", "btctest", "btctest4",
-# "btcreg", "bchtest3", "bchtest4", "bchreg"
-# Default: ["btc", "bch"]
-# shown-networks = ["btc", "bch"]
 
 # The type of address of a command given no --type. The networks of Bitcoin
 # Cash take bip44 whatever it says. hw setconfig --type sets it.
@@ -979,7 +984,6 @@ host-bchtest3 = "none"
 host-bchtest4 = "https://api.haskoin.com/bchtest4/"
 host-bchreg = "none"
 default-network = "btc"
-shown-networks = ["btc", "bch"]
 default-type = "bip44"
 unit = "btc"
 listing-view = "compact"
@@ -994,4 +998,13 @@ journal = false
 
 -- | A file asking for two requests at a time, with a comment
 twoRequestsFile :: Text
-twoRequestsFile = "# My own store takes two requests at once\nparallel-requests = 2\n"
+twoRequestsFile = "host-btc = \"http://localhost:3000/\"\n# My own store takes two requests at once\nparallel-requests = 2\n"
+
+-- | The lines that show btc and bch without a server, as 'configIn' does:
+-- the least a file has, since hw refuses one that shows no network
+btcAndBchShown :: Text
+btcAndBchShown = "host-btc = \"offline\"\nhost-bch = \"offline\"\n"
+
+-- | The keys of these lines, for 'setConfigKeys'
+btcAndBchKeys :: [(Text, Toml.Value)]
+btcAndBchKeys = [("host-btc", "offline"), ("host-bch", "offline")]

@@ -44,11 +44,11 @@ import Haskoin.Wallet.Cli.PrettyPrinter.Base (orList)
 import Haskoin.Wallet.Cli.Prompt
 import Haskoin.Wallet.Cli.Response
 import Haskoin.Wallet.Cli.Wrap (warn)
-import Haskoin.Wallet.Commands.Answer (viewOfPortfolio, walletHiddenUse)
+import Haskoin.Wallet.Commands.Answer (viewOfPortfolio)
 import Haskoin.Wallet.Commands.Backup (backUpBeforeLosing)
 import Haskoin.Wallet.Commands.Deletion (confirmDeletion, deletePortfolioNotice, deleteWalletNotice)
 import Haskoin.Wallet.Commands.Run (runDBResponse, runResponse)
-import Haskoin.Wallet.Commands.Sync (shownSyncs, terminalWatcher)
+import Haskoin.Wallet.Commands.Sync (terminalWatcher)
 import Haskoin.Wallet.Config
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Account
@@ -275,24 +275,11 @@ unmatchedRefusal secret = ofNoWallet secret <> ": nothing was created. Without -
 
 -- | Recover the portfolios of a seed that were paid, from its mnemonic or
 -- the shares of its backup: see "Haskoin.Wallet.Sync". The search covers
--- every network of a portfolio, the test networks included, and the
--- hidden ones: a portfolio paid on a hidden network alone is still found
--- and created, and its network is up to date the day the user shows it.
--- The status line names each network as it is searched. The answer keeps
--- to the networks hw shows ('onShownNetworks'): it names no hidden network
--- as searched or left out, and gives none of the syncs or of the funds
--- found there. A store that fails on a hidden network alone does not make
--- the command exit with an error.
---
--- One thing is told of the hidden networks: which of them each portfolio
--- of the wallet is used on ('walletHiddenUse'), with the command that
--- shows them. recover runs once, and its answer is where the user learns
--- what the mnemonic holds. Without it, a portfolio that was paid on a
--- hidden network alone is recovered, has nothing on any network of the
--- answer, and the funds stay unseen, on Bitcoin Cash for the user who
--- hid it. In a database without any portfolio,
--- the first one created becomes the active one, and the answer says which
--- portfolio is active.
+-- every network hw shows, the test networks among them. A hidden network
+-- has no server, so it is not searched, and the answer does not name it.
+-- The status line names each network as it is searched. In a database
+-- without any portfolio, the first one created becomes the active one,
+-- and the answer says which portfolio is active.
 --
 -- The store of each network is asked whether it is up before the mnemonic
 -- is typed, which the line tells. Once a server could not be reached, the
@@ -318,9 +305,8 @@ cmdRecover cfg opts =
       storeOn <- liftIO $ webStores cfg
       let watch = terminalWatcher line
       -- An offline computer hears it before the mnemonic is typed
-      served <- liftIO $ servedNetworks (networkHost cfg) (checkingHealth (watch.status "recover") storeOn) portfolioNetworks
-      -- With no network to search, the refusal names the shown ones
-      liftEither $ requireSomeNetwork served {servedNot = onShownNetworks cfg id (servedNot served)}
+      served <- liftIO $ servedNetworks (networkHost cfg) (checkingHealth (watch.status "recover") storeOn) (shownNetworks cfg)
+      liftEither $ requireSomeNetwork served
       -- The question for the mnemonic starts on a clean line
       liftIO $ eraseStatus line
       let searched = servedUp served
@@ -338,21 +324,18 @@ cmdRecover cfg opts =
       let elsewhere = concat [funds | Right funds <- fundsSearched]
           failed = failedInRecovery <> [(net, failure) | (net, Left failure) <- zip (upAfter failedInRecovery) fundsSearched]
       active <- activeAfterFrom activeBefore
-      usedOnHidden <- maybe (return []) (walletHiddenUse cfg) (recoveredWallet recovered)
-      -- The answer keeps to the networks hw shows
       return $
         ResponseRecover
-          (onShownNetworks cfg id (upAfter failed))
+          (upAfter failed)
           opts.portfolioGap
           (recoveredWallet recovered)
           (recoveredPortfolios recovered)
-          (shownSyncs cfg (recoveredSyncs recovered))
-          (onShownNetworks cfg fst elsewhere)
-          (onShownNetworks cfg id (servedNot served))
-          [(net, cs failure) | (net, failure) <- onShownNetworks cfg fst (servedDown served <> failed)]
+          (recoveredSyncs recovered)
+          elsewhere
+          (servedNot served)
+          [(net, cs failure) | (net, failure) <- servedDown served <> failed]
           active
           (if isNothing (recoveredWallet recovered) && null elsewhere then passphraseHint secret else Nothing)
-          usedOnHidden
 
 -- | What recover adds when it found nothing of a secret that takes a
 -- passphrase: no portfolio, and no funds at the paths hw does not hold.

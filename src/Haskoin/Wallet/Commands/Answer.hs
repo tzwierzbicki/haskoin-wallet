@@ -13,7 +13,6 @@
 -- another one ("Haskoin.Wallet.Cli.Response").
 module Haskoin.Wallet.Commands.Answer
   ( viewOfPortfolio,
-    walletHiddenUse,
     fundsAt,
     addressAnswer,
     retaggedAnswer,
@@ -50,7 +49,6 @@ import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.Tag
 import Haskoin.Wallet.Database.TxInfo
 import Haskoin.Wallet.Tags (ShownTag (..))
-import Numeric.Natural (Natural)
 
 -- | A portfolio as the answers show it, with what its coins are worth
 -- and what it can spend now on each network hw shows. Its hidden
@@ -67,17 +65,11 @@ viewOfPortfolio cfg portfolio = do
       }
 
 -- | The hidden networks a portfolio is used on, given its view on every
--- network: those where it has addresses or coins ('networkInUse')
+-- network: those where it has addresses or coins ('networkInUse'). Its
+-- database may hold them from the days the network was shown, or from a
+-- wallet file.
 hiddenUse :: Config -> PortfolioView -> [Network]
 hiddenUse cfg view = [networkViewNetwork net | net <- viewNetworks view, not (isShown cfg (networkViewNetwork net)), networkInUse net]
-
--- | The portfolios of a wallet that are used on hidden networks, each
--- with those networks: what recover tells of them
-walletHiddenUse :: Config -> Natural -> ExceptT String (DB IO) [(PortfolioRef, [Network])]
-walletHiddenUse cfg wallet = do
-  portfolios <- lift . walletPortfolios =<< walletNamed wallet
-  used <- forM portfolios $ \portfolio -> (portfolioRef portfolio,) . hiddenUse cfg <$> portfolioView portfolio coinTotals
-  return [use | use@(_, _ : _) <- used]
 
 -- | What hw knows of the funds of an address of a pool, given whether
 -- the pool was ever synced and the totals of the coins read for its

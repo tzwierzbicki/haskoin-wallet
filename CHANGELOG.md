@@ -45,14 +45,14 @@ commands and options have new names, so read
   of the network to it.
 - **`hw` asks no server that the configuration file does not name.** The
   public server is no longer a default. The setup proposes the indexer of
-  `hw`, or the public server for the networks you choose. A network without a key has no server, and `sync` and
+  `hw`, or the public server for the networks you choose. A network without a key is hidden, and `sync` and
   `recover` leave it alone.
 - **A server of your own must be Haskoin Store 3.** `hw` 0.10 works with no
   older haskoin-store. Haskoin Store 3 reads the chain from a node of your
   own, over its RPC, so a server that only connected to the peers of the
   network must be set up again.
-- **The test networks are hidden.** Show one before you use it, as in
-  `hw setconfig --show-network btctest4`.
+- **The test networks are hidden.** Show one before you use it: give it a
+  server, as in `hw setconfig --host btctest4=URL`.
 - **A passphrase with accents is now normalized**, as BIP39 asks. A wallet
   that an earlier version made from such a passphrase has other keys. Move
   its funds with `hw` 0.9.
@@ -80,9 +80,11 @@ Wallets and portfolios:
   transaction, a coin or an address finds its portfolio by itself. A payment
   between two portfolios names the address of the other one by its path, as
   in `bip84/0/5 of portfolio1`.
-- **Shown and hidden networks.** `hw` shows `btc` and `bch`, and leaves the
-  six test networks out of every answer. `setconfig --show-network` and
-  `--hide-network` change the list.
+- **Shown and hidden networks.** The key of each network in the
+  configuration file says whether `hw` shows it, and which server it asks: an
+  address, `local` for the indexer, `offline` for no server, or `none` to
+  hide the network. The setup shows `btc` and `bch` unless you choose others,
+  and leaves the six test networks out of every answer.
 - **Native SegWit addresses**, as BIP84 derives them, with
   `receive --type bip84`. Their payments pay about 40% less in fees. Bitcoin
   Cash keeps `bip44` addresses only.

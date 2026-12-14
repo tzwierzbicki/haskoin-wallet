@@ -1,8 +1,18 @@
 # Hidden networks
 
-What `hw` does with a network that the key `shown-networks` leaves out: the
-answers, the refusals, `recover` and `verifymsg`. The memory `hidden-networks`
-has the decisions of the maintainer.
+What `hw` does with a network whose key `host-NET` is `none` or missing: the
+answers, the refusals and `verifymsg`. The memory `hidden-networks` has the
+decisions of the maintainer.
+
+## The key of a network
+
+- One key says both: `NetworkHost` (`Config.hs`) is `HiddenNetwork`,
+  `OfflineNetwork` or `ServedBy`. `hostOf`, `isShown`, `shownNetworks`;
+  `networkServer` gives a server for `ServedBy` alone. `def` hides every
+  network: a test that needs btc and bch shown takes `newConfig`.
+- `configOfText` reads the keys one by one. `configOfFile` adds the checks of
+  several keys: no network shown, a hidden default network. `readConfig` and
+  the reader of completion call `configOfFile`; a test of one key, the other.
 
 ## Where a hidden network is left out
 
@@ -16,10 +26,8 @@ has the decisions of the maintainer.
 - An address typed that no wallet has: `readingNetworks` (`Commands/Contact.hs`)
   gives the networks that read it. `notGeneratedOrKept`, `contactNetwork` and
   `signerAddress` branch on it.
-
-- `sync` and `recover` work on a hidden network only when it has a server
-  (`claude-notes/servers.md`). The setup gives one to the networks chosen
-  alone: a network hidden from the start is not searched, and nothing says so.
+- `sync` and `recover` start from `shownNetworks cfg`: a hidden network is
+  never asked about, and is not named.
 
 ## Where a hidden network is told
 
@@ -27,16 +35,13 @@ has the decisions of the maintainer.
   networks of `portfolioView` and sets `viewUsedOnHidden`. `compactPortfolioDoc`
   writes "nothing on the shown networks" from it. `portfolioView` alone leaves
   it false.
-- `recover`: `walletHiddenUse` gives the last field of `ResponseRecover`.
-  `usedOnHiddenDoc` prints it, and `showNetworksStep` is its next step.
 
 ## Tests
 
 - `Workflow/HiddenNetworksSpec.hs`. The home of a workflow test shows every
-  network: `setShownNetworks home [...]` hides the others. A unit test takes
-  `showingEveryNetwork` (`TestUtils.hs`).
-- A portfolio used on a hidden network alone: `withChain (confirmedChain
-  cashCoinTx)`, `setShownNetworks home ["btc"]`, then `recover` with `seedOnce`.
+  network: `setShownNetworks home [...]` writes `none` for the others. A
+  network shown again gets the store of the home back (`storeUrlFile`). A
+  unit test takes `showingEveryNetwork` or `showingNetworks` (`TestUtils.hs`).
 - A field added to `ResponseRecover` is positional in some 25 places:
   `Cli/Response.hs`, `Cli/PrettyPrinter.hs` and its `NextSteps.hs`,
   `Commands/Portfolio.hs`, `Commands/Backup.hs`, `Arbitrary.hs`,

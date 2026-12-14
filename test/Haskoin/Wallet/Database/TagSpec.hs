@@ -13,14 +13,12 @@ module Haskoin.Wallet.Database.TagSpec (spec) where
 import Control.Monad (void)
 import Control.Monad.Except (ExceptT)
 import Control.Monad.Trans (lift)
-import Data.Default (def)
 import Data.List (sort)
 import qualified Data.Map.Strict as Map
 import Data.Text (Text)
 import qualified Database.Persist as P
 import Haskoin
 import qualified Haskoin.Store.Data as Store
-import Haskoin.Wallet.Config (Config (..))
 import Haskoin.Wallet.Contacts (Contact (..))
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Account (deletePortfolio)
@@ -65,7 +63,7 @@ namesOf = map (tagText . shownTag)
 receivingAddresses :: Int -> ExceptT String (DB IO) (DBAccountId, [DBAddress])
 receivingAddresses count = do
   (accId, _) <- testNewAcc
-  rows <- mapM (const (genExtAddress (def :: Config) accId "")) [1 .. count]
+  rows <- mapM (const (genExtAddress newConfig accId "")) [1 .. count]
   return (accId, rows)
 
 {- The payments of the story -}
@@ -501,7 +499,7 @@ lockingTagSpec =
     it "leaves a coin the user locks as well to lockcoin, which a payment that names the tag does not open" $
       inDatabaseE $ do
         (pool, _, _) <- kycLocksFirst
-        _ <- lockCoin =<< walletCoin def Nothing fiftyCoin
+        _ <- lockCoin =<< walletCoin newConfig Nothing fiftyCoin
         (map (.outpoint) <$> spendableCoinsOpening [kycTag] pool 1) `dbShouldBeE` [thirtyCoin]
         (map (\(coin, lock) -> (coin.outpoint, lock)) <$> unspendableCoins pool 1) `dbShouldBeE` [(fiftyCoin, Locked LockedByUser)]
 
@@ -510,7 +508,7 @@ lockingTagSpec =
         _ <- kycLocksFirst
         lift $
           dbShouldFailWith "The coin is locked by a tag of its address, not by lockcoin. hw tags shows the tags that lock their coins: hw tag TAG --unlock-coins unlocks them, and --spend-from-tag TAG spends them" $
-            unlockCoin =<< walletCoin def Nothing fiftyCoin
+            unlockCoin =<< walletCoin newConfig Nothing fiftyCoin
 
 addressTagsSpec :: Spec
 addressTagsSpec =
@@ -558,7 +556,7 @@ addressTagsSpec =
     it "go on a change address too" $
       inDatabaseE $ do
         (accId, _) <- testNewAcc
-        change <- nextChangeAddress (def :: Config) accId []
+        change <- nextChangeAddress newConfig accId []
         lift $ tagAddress change [kycTag]
         lift $ (namesOf <$> addressTags change) `dbShouldBe` ["kyc"]
 
@@ -718,7 +716,7 @@ addressListingSpec =
     it "leave out the tagged addresses of the other chain" $
       inDatabaseE $ do
         (accId, [first]) <- receivingAddresses 1
-        change <- nextChangeAddress (def :: Config) accId []
+        change <- nextChangeAddress newConfig accId []
         lift $ tagAddress first [kycTag]
         lift $ tagAddress change [kycTag]
         lift $

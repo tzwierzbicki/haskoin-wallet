@@ -8,18 +8,18 @@
 -- account ('configDefaultNetwork' and 'configDefaultType'). Three more say
 -- how the answers look: the unit of the amounts, the view of the listings
 -- and their order ('configUnit', 'configListingView' and
--- 'configListingReverse'). One says which networks hw shows
--- ('configShownNetworks'), and one whether hw keeps a journal of the
+-- 'configListingReverse'). One says whether hw keeps a journal of the
 -- transactions for ledger ('configJournal'). An option of setconfig
--- changes each of these seven in the file ('setConfigKeys'), and
+-- changes each of these six in the file ('setConfigKeys'), and
 -- showconfig shows them. Two say whether hw
 -- copies the database and its labels by itself after the commands that
 -- change them ('configAutoBackupDatabase' and 'configAutoBackupLabels').
 -- Two are about the requests to the servers and the scan for addresses
 -- ('configParallelRequests' and 'configGap'). One more has a key for each
--- network: the server hw asks about that network ('configHosts'). The
--- module header says below why each network has a server of its own.
--- setconfig without an option asks about all of these, and writes each
+-- network: whether hw shows that network, and the server it asks about
+-- it ('configHosts'). The module header says below why each network has
+-- a key of its own. setconfig changes these keys with --host, and
+-- without an option asks about all of these settings, and writes each
 -- answer the file does not hold yet ("Haskoin.Wallet.Cli.SetConfig").
 -- One is a table, which gives tags an account of that journal
 -- ('configJournalAccounts'). The user writes it by hand.
@@ -28,19 +28,22 @@
 -- ('Haskoin.Wallet.Database.Backup.autoBackupRetention').
 --
 -- A portfolio has accounts on eight networks, and most users work on two
--- of them. So the file lists the networks hw shows, btc and bch unless
--- the user chose others, and the others are hidden. A hidden network is
--- not disabled. sync and recover still work on it, so that showing it
--- later needs no catching up. It is left out of every answer, and a
--- command cannot name it ('isShown', 'hiddenNetworkRefusal'). Two
--- answers still say that a portfolio is used on one, since saying that
--- the portfolio is unused would be untrue: portfolios, without its name,
--- and recover, with its name and the command that shows it. One command
--- reads an address there: verifymsg, which reads nothing of the wallet.
--- The key
--- lists the networks to show, not those to hide. A network a later hw
--- adds then stays hidden until the user asks for it, and the file says
--- what the user sees.
+-- of them. So hw shows the networks whose key names how hw learns about
+-- their chain: a server, the indexer of hw, or offline, for a network hw
+-- works on without a server ('NetworkHost'). The others are hidden: a
+-- network without a key, or whose key says none. A hidden network is
+-- left out of every answer, a command cannot name it ('isShown',
+-- 'hiddenNetworkRefusal'), and no server is asked about it. One answer
+-- still says that a portfolio is used on one, since saying that the
+-- portfolio is unused would be untrue: portfolios, without its name. One
+-- command reads an address there: verifymsg, which reads nothing of the
+-- wallet.
+--
+-- The file had a list of the networks to show before, apart from their
+-- servers. A user then set two things to work on a network, and a hidden
+-- network with a server was still synced, which surprised more than it
+-- helped. One key for each network says both, and a network without a
+-- key, as one a later hw adds, stays hidden until the user names it.
 --
 -- The portfolio a command works in is no key of the file: it is the
 -- active portfolio, which the database keeps and switch changes
@@ -61,8 +64,8 @@
 -- one table need none of that.
 --
 -- The file hw writes sets its version and what the user chose in the
--- setup: the networks to show, the default network, the default type and
--- whether hw keeps a journal ('newConfigFileWith'). Every setting is in it as a comment, with what
+-- setup: the key of each network to show, the default network, the
+-- default type and whether hw keeps a journal ('newConfigFileWith'). Every setting is in it as a comment, with what
 -- it is for, the values it takes and its default ('newConfigFile'). A
 -- setting takes its default until the user sets it.
 -- hw can then change a default in a later version, and the users who
@@ -120,20 +123,29 @@
 -- commented line of each of its four networks ('newConfigFile'). Nothing
 -- else does: what the file does not say is not asked.
 --
--- A network without a server is left alone: sync and recover do not look
--- at it, and a command that needs its chain is refused with the command
--- that sets a server ('noServer'). The word none in place of an address
--- says the same as no key at all ('noHostWord'). It is what setconfig
--- writes to take a server away, and what a user writes to say so in the
--- file.
+-- The word offline in place of an address shows the network without a
+-- server ('offlineHostWord'). The computer that signs offline has no
+-- server, and still works on its networks: it shows its portfolios,
+-- gives out addresses and signs. So does a user who keeps the history
+-- of a network without telling a server their addresses. sync and
+-- recover leave such a network alone, and a command that needs its chain
+-- is refused with the command that sets a server ('noServer'). The word
+-- none says the same as no key at all, and hides the network
+-- ('noHostWord'). It is what setconfig writes to hide a network, and
+-- what a user writes to say so in the file.
 --
 -- The word local in place of an address names the indexer that hw runs
 -- on this computer ('LocalIndexer', "Haskoin.Wallet.Indexer.Address").
--- It is a value of the key of the network, as none is, and no setting of
--- its own: the key then says which server hw asks about each network,
--- whatever it is, and a network can move between the indexer and a
--- server with one change. The indexer does not run on the two networks
--- of testnet3, so their keys refuse the word.
+-- It is a value of the key of the network, as none and offline are, and
+-- no setting of its own: the key then says which server hw asks about
+-- each network, whatever it is, and a network can move between the
+-- indexer and a server with one change. The indexer does not run on the
+-- two networks of testnet3, so their keys refuse the word.
+--
+-- A file that shows no network is refused, an empty one too
+-- ('checkNetworksShown'). hw would show nothing, and refuse every
+-- --network. The refusal gives a line to add, with offline: the one
+-- value that tells no server the addresses of the wallet.
 --
 -- = One table
 --
@@ -185,7 +197,7 @@
 module Haskoin.Wallet.Config where
 
 import Control.Applicative ((<|>))
-import Control.Monad (foldM, join, unless, when)
+import Control.Monad (foldM, unless, when)
 import Control.Monad.Except (ExceptT, liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bifunctor (first)
@@ -328,13 +340,12 @@ data Config = Config
     -- command. It is here because every command that shows a view
     -- before it asks has the configuration at hand.
     configNoPager :: Bool,
-    -- | The server of each network of a portfolio, in their order: the
-    -- haskoin-store that hw asks about the chain of that network, or the
-    -- indexer hw runs on this computer, or Nothing for a network without
-    -- a server ('networkServer'). hw asks the address of a store as it is
-    -- written, with a slash at its end or without one
-    -- ('Haskoin.Wallet.Store.storeClient').
-    configHosts :: [(Network, Maybe Server)],
+    -- | What the key of each network of a portfolio says, in their order:
+    -- whether hw shows the network, and the server it asks about its
+    -- chain ('NetworkHost'). A network without a key is hidden. hw asks
+    -- the address of a store as it is written, with a slash at its end or
+    -- without one ('Haskoin.Wallet.Store.storeClient').
+    configHosts :: [(Network, NetworkHost)],
     -- | The gap of BIP44: how many unused addresses hw generates past the
     -- last used one of a chain, and looks at for payments on a sync
     configGap :: Natural,
@@ -347,19 +358,10 @@ data Config = Config
     -- | The network of a command that needs one when --network is not
     -- given: btc unless the user chose another. A sweep that pays no
     -- portfolio does not take it: it needs its --network. sync and
-    -- recover do not take it either: they go over every network.
+    -- recover do not take it either: they go over every network shown.
+    -- It is always a network hw shows: a file where it is hidden is
+    -- refused ('checkDefaultShown').
     configDefaultNetwork :: Network,
-    -- | The networks hw shows: btc and bch unless the user chose others.
-    -- The other networks of a portfolio are hidden. Every answer leaves
-    -- them out, and a command that names one is refused, with the way to
-    -- show it. sync and recover still work on them, so that the wallet is
-    -- up to date on a network the day the user shows it. Only the status
-    -- line of the two names a hidden network, since it says what the user
-    -- is waiting for. The default network is always one of these: a file
-    -- where it is not is refused ('checkDefaultShown'). They are kept in
-    -- the order of the networks of a portfolio, each once
-    -- ('inPortfolioOrder').
-    configShownNetworks :: [Network],
     -- | The type of account a command takes when --type is not given:
     -- bip44 unless the user chose another. receive gives out an address
     -- of that type, and a payment that spends coins of both types sends
@@ -512,19 +514,14 @@ configSettings :: [Setting]
 configSettings =
   [ Setting
       hostStem
-      "The haskoin-store server that hw asks about the chain of each network: a key for each network, with the full address of its server. hw asks that address as it is, and adds nothing to it. A server sees the addresses hw asks it about. So a network has no server until a line here names one: sync and recover leave it alone. \"local\" names the indexer that hw runs on this computer, which hw startindexer starts, on every network but btctest and bchtest3. \"none\" says the same as no line. hw setconfig --host NETWORK=URL sets one."
-      (Just ("an address that starts with http:// or https://, " <> Text.pack (show localHostWord) <> " or " <> Text.pack (show noHostWord)))
-      (ProposedOfNetwork ("no server for any network. The lines below are not defaults: those of " <> Text.pack (networksText publicNetworks) <> " propose the public server, which has these networks. hw asks it about a network only once the line of that network has no # before it.") (Toml.Text . hostText . fmap ServerAt . publicHost)),
+      "The networks hw shows, and the haskoin-store server that hw asks about the chain of each: a key for each network. hw shows a network whose line names its server, \"local\" or \"offline\". A server is its full address: hw asks that address as it is, and adds nothing to it. A server sees the addresses hw asks it about, so hw asks none that no line here names. \"local\" names the indexer that hw runs on this computer, which hw startindexer starts, on every network but btctest and bchtest3. \"offline\" shows the network without a server, as on a computer that signs offline: sync leaves it alone. \"none\", or no line, hides the network: hw leaves it out of every answer, and no command can name it. hw setconfig --host NETWORK=URL sets one."
+      (Just ("an address that starts with http:// or https://, " <> Text.pack (show localHostWord) <> ", " <> Text.pack (show offlineHostWord) <> " or " <> Text.pack (show noHostWord)))
+      (ProposedOfNetwork ("none for every network: hw shows no network until a line here names one. The lines below are not defaults: those of " <> Text.pack (networksText publicNetworks) <> " propose the public server, which has these networks. hw asks it about a network only once the line of that network has no # before it.") (Toml.Text . hostText . maybe HiddenNetwork (ServedBy . ServerAt) . publicHost)),
     Setting
       defaultNetworkKey
-      "The network of a command given no --network. It must be one of shown-networks. hw setconfig --network sets it."
+      "The network of a command given no --network. It must be a network hw shows: its key above must not be \"none\". hw setconfig --network sets it."
       (Just (quotedNames networkNames))
       (DefaultValue (Toml.Text (networkName (configDefaultNetwork def)))),
-    Setting
-      shownNetworksKey
-      "The networks hw shows. The others are hidden: left out of every answer, and refused as a --network, while sync and recover still work on them. hw setconfig --show-network and --hide-network change it."
-      (Just ("a list of one or more of " <> quotedNames networkNames))
-      (DefaultValue (Toml.List (Toml.Text . networkName <$> configShownNetworks def))),
     Setting
       defaultTypeKey
       "The type of address of a command given no --type. The networks of Bitcoin Cash take bip44 whatever it says. hw setconfig --type sets it."
@@ -685,9 +682,27 @@ commentLines text = ("# " <>) <$> filled (Text.words text)
 
 {- Reading the text of the file -}
 
+-- | The configuration of the text of a configuration file, as hw runs on
+-- it: the one 'configOfText' reads, refused when it shows no network
+-- ('checkNetworksShown') or hides its default network
+-- ('checkDefaultShown'). These two refusals are about several keys
+-- together, and come once every key is read.
+configOfFile :: Text -> Either String (Config, [Text])
+configOfFile text = do
+  readKeys@(cfg, _) <- configOfText text
+  keys <- tomlKeys <$> readToml text
+  checkNetworksShown cfg
+  -- The refusal of a hidden default network is about two keys. It gives
+  -- the line of the first of them the file has.
+  let lineOfKey name = posLine . fst <$> Map.lookup name keys
+      lineOfDefault = fromMaybe 1 (lineOfKey defaultNetworkKey <|> lineOfKey (hostKey (configDefaultNetwork cfg)))
+  first (atLine lineOfDefault) (checkDefaultShown (`Map.member` keys) cfg)
+  return readKeys
+
 -- | The configuration the text of a configuration file gives, with the
 -- keys of the text hw does not know. Or why the text is refused, with the
--- line it is refused at, as in "at line 12: the key ...".
+-- line it is refused at, as in "at line 12: the key ...". Each key is read
+-- alone: 'configOfFile' then checks them together.
 --
 -- A key the text does not have takes its default. The data directory is
 -- no key: 'readConfig' sets it.
@@ -699,13 +714,12 @@ configOfText text = do
   keys <- tomlKeys <$> readToml text
   let key name field reader = maybe (Right (field def)) (valueOf name reader) (Map.lookup name keys)
   _ <- maybe (Right ()) (valueOf versionKey versionRead) (Map.lookup versionKey keys)
-  hosts <- mapM (\net -> (,) net <$> key (hostKey net) (`networkServer` net) (hostRead net)) portfolioNetworks
+  hosts <- mapM (\net -> (,) net <$> key (hostKey net) (`hostOf` net) (hostRead net)) portfolioNetworks
   cfg <-
     Config (configDataDirectory def) (configNoPager def) hosts
       <$> key gapKey configGap (countUpTo mostGap)
       <*> key parallelRequestsKey configParallelRequests (countUpTo mostParallelRequests)
       <*> key defaultNetworkKey configDefaultNetwork networkRead
-      <*> key shownNetworksKey configShownNetworks shownNetworksRead
       <*> key defaultTypeKey configDefaultType (nameRead "a type of address" kindNames kindNamed)
       <*> key unitKey configUnit (nameRead "a unit" unitNames readUnit)
       <*> key listingViewKey configListingView (nameRead "a view" viewNames readView)
@@ -714,11 +728,6 @@ configOfText text = do
       <*> key autoBackupLabelsKey configAutoBackupLabels switchRead
       <*> key journalKey configJournal switchRead
       <*> maybe (Right (configJournalAccounts def)) (journalAccountsRead . snd) (Map.lookup journalAccountsKey keys)
-  -- The refusal of a hidden default network is about two keys. It gives
-  -- the line of the first of them the file has.
-  let lineOfKey name = posLine . fst <$> Map.lookup name keys
-      lineOfDefault = fromMaybe 1 (lineOfKey defaultNetworkKey <|> lineOfKey shownNetworksKey)
-  first (atLine lineOfDefault) (checkDefaultShown (Map.member defaultNetworkKey keys) cfg)
   return (cfg, [name | name <- Map.keys keys, name `notElem` knownKeys])
   where
     -- The value of a key as its reader takes it, or the refusal of the
@@ -740,20 +749,20 @@ versionRead value = case value of
         Left ("is " <> show version <> ", the format of a later hw. This hw reads version " <> show configVersion <> ".")
   _ -> Left ("must be " <> show configVersion)
 
--- | The server of a network: its address, the word for the indexer of
--- hw, or the word that says the network has none ('hostOfText'). An
--- address hw could send no request to is refused here, with its line,
--- rather than at the next sync, and so is the indexer on a network it
--- does not run on ('localRefusal').
-hostRead :: Network -> ValueReader (Maybe Server)
+-- | The key of a network: the address of its server, or one of the words
+-- for the indexer of hw, for no server and for a hidden network
+-- ('hostOfText'). An address hw could send no request to is refused
+-- here, with its line, rather than at the next sync, and so is the
+-- indexer on a network it does not run on ('localRefusal').
+hostRead :: Network -> ValueReader NetworkHost
 hostRead net value = case value of
   Text' _ written
     | Just host <- hostOfText written -> maybe (Right host) (Left . ("is " <>) . (show localHostWord <>) . (", but " <>)) (localRefusal net host)
-  _ -> Left ("must be the address of a server, which starts with http:// or https://, " <> localWords <> show noHostWord <> " for no server")
+  _ -> Left ("must be the address of a server, which starts with http:// or https://, " <> localWords <> show offlineHostWord <> " to show the network without a server, or " <> show noHostWord <> " to hide it")
   where
     localWords
-      | runsIndexer net = show localHostWord <> " for the indexer of hw, or "
-      | otherwise = "or "
+      | runsIndexer net = show localHostWord <> " for the indexer of hw, "
+      | otherwise = ""
 
 -- | A count from one to the largest the key takes. It cannot be zero: a
 -- gap of zero would refuse every new address, and zero requests at a time
@@ -788,23 +797,6 @@ nameRead what names readName value = case value of
 -- | The default network, by its name
 networkRead :: ValueReader Network
 networkRead = nameRead "a network" networkNames (networkNamed . cs)
-
--- | The networks the key shown-networks lists by their names, in the
--- order of the networks of a portfolio. A name hw does not know is
--- refused, rather than left aside: the user who mistyped a network would
--- wonder why it stays hidden. An empty list is refused too, since hw
--- would then show nothing.
-shownNetworksRead :: ValueReader [Network]
-shownNetworksRead value = case value of
-  List' _ [] -> Left ("must list at least one network: " <> known)
-  List' _ names -> inPortfolioOrder <$> mapM network names
-  _ -> Left ("must be a list of networks, as in [\"btc\", \"bch\"]. The networks are: " <> known)
-  where
-    known = cs (quotedNames networkNames)
-    network element = case element of
-      Text' _ name | Just net <- networkNamed (cs name) -> Right net
-      Text' _ name -> Left ("lists " <> show name <> ", which is no network. The networks are: " <> known)
-      _ -> Left ("must list networks by their names, in quotes: " <> known)
 
 -- | The accounts the table journal-accounts gives to tags, or why the
 -- table is refused, with the line it is refused at. It is told apart
@@ -882,34 +874,68 @@ journalAccountsRead value = case value of
     noAccount word name reason =
       "the tag " <> quoted word <> " of " <> table <> " has " <> quoted name <> ", which is no account of a journal: " <> reason
 
+-- | Refuse a configuration that shows no network, as the one of an empty
+-- file: no key names a server, the indexer of hw or offline. hw would
+-- show nothing, and refuse every --network. The refusal gives a line to
+-- add. It shows btc offline: the line tells no server the addresses of
+-- the wallet, and a command that needs a server then says how to set
+-- one ('noServer').
+checkNetworksShown :: Config -> Either String ()
+checkNetworksShown cfg
+  | null (shownNetworks cfg) =
+      Left $
+        "since it shows no network: no key such as "
+          <> show (hostKey btc)
+          <> " names a server, "
+          <> show localHostWord
+          <> " or "
+          <> show offlineHostWord
+          <> ". Add a line for each network you work with, as in:\n  "
+          <> cs (tomlLine (hostKey btc) (Toml.Text offlineHostWord))
+  | otherwise = Right ()
+
 -- | Refuse a configuration whose default network is hidden. A command
 -- without --network works on the default network, so it would work on a
--- network hw shows nothing of. The refusal names both ways out.
+-- network hw shows nothing of. The refusal names both ways out. It comes
+-- after 'checkNetworksShown', so some network is shown.
 --
--- The first argument says whether the file has the key default-network.
--- When it does not, the default network is the default of the key, and
--- the refusal says so: it is then about the list of shown networks, the
--- one key of the two that the user wrote, on the line the refusal gives.
-checkDefaultShown :: Bool -> Config -> Either String ()
-checkDefaultShown defaultIsSet cfg
-  | isShown cfg (configDefaultNetwork cfg) = Right ()
-  | otherwise = Left (fault <> ". Add " <> show name <> " to \"shown-networks\", or set \"default-network\" to " <> intercalate " or " (show . (.name) <$> configShownNetworks cfg))
+-- The first argument says which keys the file has. When it has no key
+-- default-network, the default network is the default of the key, and
+-- the refusal says so. The key of the network is either missing or
+-- none, and the refusal says which.
+checkDefaultShown :: (Text -> Bool) -> Config -> Either String ()
+checkDefaultShown inFile cfg
+  | isShown cfg net = Right ()
+  | otherwise =
+      Left $
+        fault
+          <> ", since "
+          <> hiddenBy
+          <> ". Set "
+          <> show key
+          <> " to "
+          <> showingValues net
+          <> ", or set \"default-network\" to "
+          <> intercalate " or " (show . (.name) <$> shownNetworks cfg)
   where
-    name = (configDefaultNetwork cfg).name
+    net = configDefaultNetwork cfg
+    key = hostKey net
     fault
-      | defaultIsSet = "the key \"default-network\" names " <> name <> ", which the key \"shown-networks\" does not list"
-      | otherwise = "the key \"shown-networks\" does not list " <> name <> ", the default network when the key \"default-network\" is not set"
+      | inFile defaultNetworkKey = "the key \"default-network\" names " <> net.name <> ", which is hidden"
+      | otherwise = net.name <> ", the default network when the key \"default-network\" is not set, is hidden"
+    hiddenBy
+      | inFile key = "the key " <> show key <> " is " <> show noHostWord
+      | otherwise = "the file has no key " <> show key
 
 instance Default Config where
   def =
     Config
       { configDataDirectory = "",
         configNoPager = False,
-        configHosts = [(net, Nothing) | net <- portfolioNetworks],
+        configHosts = [(net, HiddenNetwork) | net <- portfolioNetworks],
         configGap = 20,
         configParallelRequests = 1,
         configDefaultNetwork = btc,
-        configShownNetworks = [btc, bch],
         configDefaultType = Bip44,
         configUnit = UnitBitcoin,
         configListingView = Compact,
@@ -944,10 +970,31 @@ data Server
     ServerAt !Text
   deriving (Eq, Show)
 
+-- | What the key of a network says: whether hw shows the network, and
+-- the server it asks about its chain. One key says both, so that a user
+-- sets one thing to work on a network, and a network hw asks no server
+-- about can still be shown (the module header says why).
+data NetworkHost
+  = -- | The word none, or no key: hw hides the network, and asks no
+    -- server about it
+    HiddenNetwork
+  | -- | The word offline: hw shows the network, and asks no server about
+    -- it, as on a computer that signs offline
+    OfflineNetwork
+  | -- | hw shows the network, and asks this server about it
+    ServedBy !Server
+  deriving (Eq, Show)
+
+-- | What the key of a network says in the configuration
+hostOf :: Config -> Network -> NetworkHost
+hostOf cfg net = fromMaybe HiddenNetwork (lookup net (configHosts cfg))
+
 -- | The server hw asks about a network, or Nothing when the network has
--- none
+-- none: a network hidden or offline
 networkServer :: Config -> Network -> Maybe Server
-networkServer cfg net = join (lookup net (configHosts cfg))
+networkServer cfg net = case hostOf cfg net of
+  ServedBy server -> Just server
+  _ -> Nothing
 
 -- | The address hw asks about a network, or Nothing when the network has
 -- no server. The indexer of hw is asked at the address of its network.
@@ -962,8 +1009,8 @@ serverAddress net server = case server of
   LocalIndexer -> indexerAddress net
   ServerAt address -> Just address
 
--- | The configuration, with the server of a network set, or taken away
-withNetworkHost :: Network -> Maybe Server -> Config -> Config
+-- | The configuration, with the key of a network set
+withNetworkHost :: Network -> NetworkHost -> Config -> Config
 withNetworkHost net host cfg =
   cfg {configHosts = [(other, if other == net then host else held) | (other, held) <- configHosts cfg]}
 
@@ -982,51 +1029,66 @@ publicHost net
   | net `elem` publicNetworks = Just ("https://api.haskoin.com/" <> networkName net <> "/")
   | otherwise = Nothing
 
--- | The word that stands for no server, in the file, after --host and in
--- the answers
+-- | The word that hides a network, in the file, after --host and in the
+-- answers
 noHostWord :: Text
 noHostWord = "none"
+
+-- | The word that shows a network without a server, in the file, after
+-- --host and in the answers
+offlineHostWord :: Text
+offlineHostWord = "offline"
 
 -- | The word that stands for the indexer hw runs on this computer, in the
 -- file, after --host and in the answers
 localHostWord :: Text
 localHostWord = "local"
 
--- | The server of a network as the file writes it and as the answers
--- show it: its address, the word for the indexer of hw, or the word for
--- none
-hostText :: Maybe Server -> Text
+-- | The key of a network as the file writes it and as the answers show
+-- it: the address of its server, or the word for the indexer of hw, for
+-- no server or for a hidden network
+hostText :: NetworkHost -> Text
 hostText host = case host of
-  Nothing -> noHostWord
-  Just LocalIndexer -> localHostWord
-  Just (ServerAt address) -> address
+  HiddenNetwork -> noHostWord
+  OfflineNetwork -> offlineHostWord
+  ServedBy LocalIndexer -> localHostWord
+  ServedBy (ServerAt address) -> address
 
--- | The server a text names: an address, the word for the indexer of hw
--- ('localHostWord'), the word for no server ('noHostWord'), each word in
--- capitals too, or Nothing when the text is none of these. An address is
--- a web address: it starts with http:\/\/ or https:\/\/, goes on after
--- that, and has no space. hw can send a request to no other address, so a
--- name alone, as in localhost:3000, is not one. The file, the option
--- --host and the questions of setconfig all read a server this way.
-hostOfText :: Text -> Maybe (Maybe Server)
+-- | What a text says of a network: an address, the word for the indexer
+-- of hw ('localHostWord'), the word for no server ('offlineHostWord'),
+-- the word for a hidden network ('noHostWord'), each word in capitals
+-- too, or Nothing when the text is none of these. An address is a web
+-- address: it starts with http:\/\/ or https:\/\/, goes on after that,
+-- and has no space. hw can send a request to no other address, so a name
+-- alone, as in localhost:3000, is not one. The file, the option --host
+-- and the questions of setconfig all read a key this way.
+hostOfText :: Text -> Maybe NetworkHost
 hostOfText written
-  | Text.toLower written == noHostWord = Just Nothing
-  | Text.toLower written == localHostWord = Just (Just LocalIndexer)
+  | Text.toLower written == noHostWord = Just HiddenNetwork
+  | Text.toLower written == offlineHostWord = Just OfflineNetwork
+  | Text.toLower written == localHostWord = Just (ServedBy LocalIndexer)
   | Text.any (== ' ') written = Nothing
-  | any (\scheme -> scheme `Text.isPrefixOf` written && written /= scheme) ["http://", "https://"] = Just (Just (ServerAt written))
+  | any (\scheme -> scheme `Text.isPrefixOf` written && written /= scheme) ["http://", "https://"] = Just (ServedBy (ServerAt written))
   | otherwise = Nothing
 
--- | Why a server cannot be the server of a network, or Nothing when it
--- can: the indexer of hw does not run on the networks of testnet3, which
--- no node of haskoin-indexer serves. The file, --host and the questions
--- of setconfig refuse it there, so that no configuration names a server
+-- | Why a value cannot be the key of a network, or Nothing when it can:
+-- the indexer of hw does not run on the networks of testnet3, which no
+-- node of haskoin-indexer serves. The file, --host and the questions of
+-- setconfig refuse it there, so that no configuration names a server
 -- that hw cannot ask. The sentence follows the word refused.
-localRefusal :: Network -> Maybe Server -> Maybe String
+localRefusal :: Network -> NetworkHost -> Maybe String
 localRefusal net host = case host of
-  Just LocalIndexer
+  ServedBy LocalIndexer
     | not (runsIndexer net) ->
         Just ("the indexer of hw does not run on " <> net.name <> ". It runs on " <> networksText indexerNetworks <> ".")
   _ -> Nothing
+
+-- | The values of the key of a network that show it, as a sentence of a
+-- refusal names them: local where the indexer of hw runs
+showingValues :: Network -> String
+showingValues net
+  | runsIndexer net = "a server, " <> show localHostWord <> " or " <> show offlineHostWord
+  | otherwise = "a server or " <> show offlineHostWord
 
 -- | The command that sets the server of a network, as a refusal gives it
 -- to the user to complete and run: a line of its own, which the screen
@@ -1042,10 +1104,14 @@ noServer net =
 
 {- The networks hw shows -}
 
--- | Whether hw shows the network: it is one of those the key
--- shown-networks lists
+-- | Whether hw shows the network: its key names a server, the indexer of
+-- hw or offline
 isShown :: Config -> Network -> Bool
-isShown cfg net = net `elem` configShownNetworks cfg
+isShown cfg net = hostOf cfg net /= HiddenNetwork
+
+-- | The networks hw shows, in the order of the networks of a portfolio
+shownNetworks :: Config -> [Network]
+shownNetworks cfg = filter (isShown cfg) portfolioNetworks
 
 -- | Those of the elements that are on a network hw shows, given the
 -- network of each. Every answer goes through this, and so does every
@@ -1055,49 +1121,65 @@ onShownNetworks :: Config -> (a -> Network) -> [a] -> [a]
 onShownNetworks cfg networkOf = filter (isShown cfg . networkOf)
 
 -- | The networks given, each once, in the order of the networks of a
--- portfolio: how the configuration keeps the networks it shows, and how
--- setconfig writes them, whatever the order they were typed in. Every
--- network hw reads by its name is one of a portfolio ('networkNamed').
+-- portfolio, whatever the order they were found in. Every network hw
+-- reads by its name is one of a portfolio ('networkNamed').
 inPortfolioOrder :: [Network] -> [Network]
 inPortfolioOrder networks = [net | net <- portfolioNetworks, net `elem` networks]
 
--- | The command that shows a hidden network, as a refusal gives it to the
--- user to run
-showNetworkCommand :: Network -> String
-showNetworkCommand net = "hw setconfig --show-network " <> net.name
+-- | How to show a hidden network, as a refusal says it after "To show
+-- it": what to give in place of URL, then the command that sets its key,
+-- on a line of its own ('setHostCommand')
+showNetworkHow :: Network -> String
+showNetworkHow net = hostValuesSentence net <> setHostCommand net
+
+-- | What to give the command that sets the key of a network in place of
+-- URL to show the network, as a refusal says it before the command
+hostValuesSentence :: Network -> String
+hostValuesSentence net =
+  "run this command, with the address of its haskoin-store for URL, "
+    <> localWords
+    <> "or "
+    <> cs offlineHostWord
+    <> " to work on it without a server:"
+  where
+    localWords
+      | runsIndexer net = cs localHostWord <> " for the indexer of hw, "
+      | otherwise = ""
 
 -- | The refusal of a --network that names a hidden network. It says which
--- networks hw shows, and gives the command that shows this one too. hw
--- does not show the network for the one command instead. A user who hid
--- a network asked not to see it, and a typo such as btctest for btc would
--- otherwise work on a network the user does not watch.
+-- networks hw shows, and how to show this one too. hw does not show the
+-- network for the one command instead. A user who hid a network asked
+-- not to see it, and a typo such as btctest for btc would otherwise work
+-- on a network the user does not watch.
 hiddenNetworkRefusal :: Config -> Network -> String
 hiddenNetworkRefusal cfg net =
   "The network "
     <> net.name
     <> " is hidden. hw shows "
-    <> networksText (configShownNetworks cfg)
+    <> networksText (shownNetworks cfg)
     <> ". To show "
     <> net.name
-    <> " too, run: "
-    <> showNetworkCommand net
+    <> " too, "
+    <> showNetworkHow net
 
 -- | The refusal of what the user named, an address or a transaction for
 -- instance, that the wallet has on hidden networks alone. Saying that the
 -- wallet does not have it would be untrue, and showing it would show a
--- hidden network. So the refusal names the networks, and gives the command
--- that shows the first of them. The first text says what was named, as in
--- "The address tb1q...".
+-- hidden network. So the refusal names the networks, and says how to show
+-- the first of them. The first text says what was named, as in "The
+-- address tb1q...".
 onHiddenNetworks :: String -> [Network] -> String
 onHiddenNetworks what networks = case inPortfolioOrder networks of
   [] -> what <> " is on a hidden network"
-  [only] -> what <> " is on " <> only.name <> ", which is hidden. To show " <> only.name <> ", run: " <> showNetworkCommand only
+  [only] -> what <> " is on " <> only.name <> ", which is hidden. To show " <> only.name <> ", " <> showNetworkHow only
   several@(lowest : _) ->
     what
       <> " is on "
       <> networksText several
-      <> ", which are hidden. To show one of them, run for instance: "
-      <> showNetworkCommand lowest
+      <> ", which are hidden. To show one of them, such as "
+      <> lowest.name
+      <> ", "
+      <> showNetworkHow lowest
 
 -- | The networks of a text, as a sentence names them: "btc", "btc and
 -- bch", "btc, bch and btctest"
@@ -1125,7 +1207,7 @@ readConfig dir = do
   exists <- liftIO $ hasConfigFile dir
   unless exists $ throwError (notSetUp file)
   text <- liftEither =<< liftIO (readConfigText file)
-  (cfg, unknown) <- liftEither $ first (configNotRead file) (configOfText text)
+  (cfg, unknown) <- liftEither $ first (configNotRead file) (configOfFile text)
   return (cfg {configDataDirectory = dir}, unknownKeysWarning file text unknown)
 
 -- | The text of a configuration file, without the byte order mark of
@@ -1275,7 +1357,7 @@ configAsItIs dir = do
   exists <- D.doesFileExist file
   parsed <-
     if exists
-      then either (const Nothing) (Just . fst) . (>>= configOfText) <$> readConfigText file
+      then either (const Nothing) (Just . fst) . (>>= configOfFile) <$> readConfigText file
       else return (Just def)
   return $ (\cfg -> cfg {configDataDirectory = dir}) <$> parsed
 
@@ -1344,10 +1426,6 @@ gapKey = "gap"
 autoBackupDatabaseKey, autoBackupLabelsKey :: Text
 autoBackupDatabaseKey = "autobackup-database"
 autoBackupLabelsKey = "autobackup-labels"
-
--- | The name of the key that lists the networks hw shows
-shownNetworksKey :: Text
-shownNetworksKey = "shown-networks"
 
 -- | The name of the key that says whether hw keeps a journal for ledger
 journalKey :: Text

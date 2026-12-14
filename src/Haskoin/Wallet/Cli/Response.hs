@@ -480,11 +480,9 @@ data Response
     -- accounts hw does not hold, each with its network; the networks
     -- without a server; the networks left out, each with the failure
     -- of its store; the active portfolio after it, if the database has
-    -- one; what to check when nothing at all was found of a secret
-    -- that takes a passphrase; and the portfolios of the wallet that are
-    -- used on hidden networks, each with those networks. They are the
-    -- one thing the answer tells of a hidden network.
-    ResponseRecover ![Network] !Natural !(Maybe Natural) ![Natural] ![SyncRes] ![(Network, ForeignFunds)] ![Network] ![(Network, Text)] !(Maybe ActiveAfter) !(Maybe Text) ![(PortfolioRef, [Network])]
+    -- one; and what to check when nothing at all was found of a secret
+    -- that takes a passphrase.
+    ResponseRecover ![Network] !Natural !(Maybe Natural) ![Natural] ![SyncRes] ![(Network, ForeignFunds)] ![Network] ![(Network, Text)] !(Maybe ActiveAfter) !(Maybe Text)
   | -- | The fee rates recent blocks paid, on the network asked
     ResponseFees !Network !FeeRates
   | -- | Tags of the database, each with its colour and with how many
@@ -742,7 +740,7 @@ instance ToJSON Response where
           "contactsheld" .= [contactGroupJson (net, [(contact, Just holder) | (contact, holder) <- contacts]) | (net, contacts) <- held],
           "activeportfolio" .= activeM
         ]
-    ResponseRecover searched gap walletM created results elsewhere notServed notSearched active hintM usedOnHidden ->
+    ResponseRecover searched gap walletM created results elsewhere notServed notSearched active hintM ->
       typed
         "recover"
         ( [ "networks" .= ((.name) <$> searched),
@@ -753,8 +751,7 @@ instance ToJSON Response where
             "unspendable" .= (uncurry foreignFundsJson <$> elsewhere),
             "notserved" .= ((.name) <$> notServed),
             "notsearched" .= (failedNetworkJson <$> notSearched),
-            "activeportfolio" .= active,
-            "usedonhidden" .= [object (portfolioRefPairs ref <> ["networks" .= ((.name) <$> nets)]) | (ref, nets) <- usedOnHidden]
+            "activeportfolio" .= active
           ]
             <> ["hint" .= hint | Just hint <- [hintM]]
         )
@@ -854,7 +851,6 @@ instance FromJSON Response where
           <*> (mapM parseFailedNetwork =<< o .: "notsearched")
           <*> o .:? "activeportfolio"
           <*> o .:? "hint"
-          <*> (mapM (\used -> (,) <$> parsePortfolioRef used <*> (mapM networkNamed =<< used .: "networks")) =<< o .: "usedonhidden")
       "fees" -> ResponseFees <$> network o <*> o .: "feerates"
       "tags" -> ResponseTags <$> o .: "tags"
       "tagrenamed" -> ResponseTagRenamed <$> o .: "from" <*> o .: "tag"
@@ -1066,5 +1062,5 @@ responseFailed (ResponseError _) = True
 responseFailed (ResponseVerifyMsg _ _ _ valid) = not valid
 responseFailed (ResponseChecked _ matched _ _) = not matched
 responseFailed (ResponseSync _ _ notSynced _ _) = not (null notSynced)
-responseFailed (ResponseRecover _ _ _ _ _ _ _ notSearched _ _ _) = not (null notSearched)
+responseFailed (ResponseRecover _ _ _ _ _ _ _ notSearched _ _) = not (null notSearched)
 responseFailed _ = False

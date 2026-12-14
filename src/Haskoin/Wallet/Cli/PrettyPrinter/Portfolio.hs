@@ -24,7 +24,6 @@ module Haskoin.Wallet.Cli.PrettyPrinter.Portfolio
     newPortfolioDoc,
     activeDoc,
     recoveredDoc,
-    usedOnHiddenDoc,
   )
 where
 
@@ -43,7 +42,7 @@ import Haskoin.Wallet.Amounts
 import Haskoin.Wallet.Cli.Command (WordsLayout (..))
 import Haskoin.Wallet.Cli.PrettyPrinter.Balance (heldAmountCell, notSyncedWords, shortBalanceFigures, waitingAmount, waitingAmountCell)
 import Haskoin.Wallet.Cli.PrettyPrinter.Base (amountPrinter, andList, andListWords, block, cellsLine, columns, commaList, countPrinter, counted, dayText, field, flow, goingOn, labelWord, leftCell, orList, prose, proseIn, rblock, secondText, sentence, styled, text, withStyle, wordsOf)
-import Haskoin.Wallet.Cli.PrettyPrinter.Place (portfolioWords, refText)
+import Haskoin.Wallet.Cli.PrettyPrinter.Place (refText)
 import Haskoin.Wallet.Cli.PrettyPrinter.Table (Column (..), Side (..), amountColumn, column, tableLine, widestCell)
 import Haskoin.Wallet.Cli.Response
 import Haskoin.Wallet.Cli.Style
@@ -470,19 +469,3 @@ recoveredDoc searched gap walletM created =
       _ -> flow [styled Good "Recovered", proseIn Account (andList (cs . portfolioName <$> created)), "of", pretty (walletName wallet)]
   where
     ended = "The search ended after " <> counted gap "portfolio" "portfolios in a row" <> " without a payment."
-
--- | The portfolios recover found used on hidden networks, a line for
--- each with those networks, under the syncs, which leave the hidden
--- networks out. A portfolio that was paid on a hidden network alone
--- would otherwise be recovered with nothing to show for it. The command
--- that shows the networks is the next step (@showNetworksStep@ of
--- "Haskoin.Wallet.Cli.PrettyPrinter.NextSteps").
-usedOnHiddenDoc :: WalletNaming -> [(PortfolioRef, [Network])] -> Doc Style
-usedOnHiddenDoc naming used =
-  vcat
-    [ columns [text (portfolioWords naming ref) `withStyle` Account, prose ("used on " <> andList ((.name) <$> nets) <> hidden nets)]
-    | (ref, nets) <- used
-    ]
-  where
-    hidden [_] = ", which is hidden"
-    hidden _ = ", which are hidden"

@@ -28,7 +28,7 @@ import Data.Word (Word32)
 import Haskoin
 import Haskoin.Wallet.Amounts (AmountUnit)
 import Haskoin.Wallet.Cli.Listing (ListingOrder (..), Paging (..))
-import Haskoin.Wallet.Config (Server)
+import Haskoin.Wallet.Config (NetworkHost)
 import Haskoin.Wallet.Config.View (View (..))
 import Haskoin.Wallet.Database.Address (AddrType, AddressNamed, readAddressNamed, readTypedChainPath)
 import Haskoin.Wallet.Database.Tag (TagFilter (..), TxTagFilter (..), isTagFiltered)
@@ -337,7 +337,7 @@ namesFirstStep = \case
 -- option and the user gave it. Every command but setconfig is refused a
 -- hidden network there, before it runs, with the way to show the network
 -- ('Haskoin.Wallet.Config.hiddenNetworkRefusal'). setconfig is not asked:
--- its --network is checked against the networks it writes, so that one
+-- its --network is checked against the keys it writes, so that one
 -- command shows a network and makes it the default. verifymsg is not
 -- asked either: its --network says how to read the address of somebody
 -- else, and the command reads nothing of the wallet.
@@ -572,9 +572,10 @@ newtype CheckMnemonic = CheckMnemonic
 --
 -- setconfig given no option at all ('noSettings') asks its user about
 -- every setting instead, and is then run as the setconfig of the answers
--- that change something ("Haskoin.Wallet.Cli.SetConfig"). The last five
--- fields are settings that only these questions set: no command takes
--- them as an option for one run, so no option of setconfig names them.
+-- that change something ("Haskoin.Wallet.Cli.SetConfig"). Four fields
+-- are settings that only these questions set: the two automatic backups,
+-- the requests at once and the gap. No command takes them as an option
+-- for one run, so no option of setconfig names them.
 data SetConfig = SetConfig
   { network :: !(Maybe Network),
     kind :: !(Maybe AccountKind),
@@ -588,11 +589,6 @@ data SetConfig = SetConfig
     -- | The order of the listings on the screen, from --reverse or
     -- --no-reverse
     listingOrder :: !(Maybe ListingOrder),
-    -- | The hidden networks to show from now on, one for each
-    -- --show-network
-    showNetworks :: ![Network],
-    -- | The networks to hide from now on, one for each --hide-network
-    hideNetworks :: ![Network],
     -- | Whether hw keeps a journal for ledger next to the database from
     -- now on, from --journal or --no-journal
     journal :: !(Maybe Bool),
@@ -600,11 +596,10 @@ data SetConfig = SetConfig
     autoBackupDatabase :: !(Maybe Bool),
     -- | Whether hw copies the labels by itself from now on
     autoBackupLabels :: !(Maybe Bool),
-    -- | The servers to set, one for each --host: a network with the
-    -- server hw asks about its chain from now on, a store at an address
-    -- or the indexer of hw, or Nothing for a network that has no server
-    -- from now on
-    hosts :: ![(Network, Maybe Server)],
+    -- | The keys of networks to set, one for each --host: a network with
+    -- whether hw shows it from now on, and the server it asks about its
+    -- chain
+    hosts :: ![(Network, NetworkHost)],
     -- | How many requests go to a server at once
     parallelRequests :: !(Maybe Natural),
     -- | The gap of BIP44
@@ -622,8 +617,6 @@ noSettings =
       unit = Nothing,
       view = Nothing,
       listingOrder = Nothing,
-      showNetworks = [],
-      hideNetworks = [],
       journal = Nothing,
       autoBackupDatabase = Nothing,
       autoBackupLabels = Nothing,
@@ -637,8 +630,7 @@ noSettings =
 -- that set them, so that a user types the same word to set a default and
 -- to see it: --network, --type and --unit. The view of the listings,
 -- which setconfig sets with --compact, --verbose or --tabular, is asked
--- with --view, and the networks hw shows with --shown-networks, the name
--- of their key. --reverse asks whether the listings are reversed, which
+-- with --view. --reverse asks whether the listings are reversed, which
 -- setconfig sets with --reverse or --no-reverse. --journal asks whether
 -- hw keeps a journal for ledger, which setconfig sets with --journal or
 -- --no-journal. --host asks for the server of each network hw shows,
@@ -657,7 +649,6 @@ data ShowConfig = ShowConfig
     askedUnit :: !Bool,
     askedView :: !Bool,
     askedReverse :: !Bool,
-    askedShownNetworks :: !Bool,
     askedJournal :: !Bool,
     -- | The server of each network hw shows
     askedHosts :: !Bool,
@@ -672,7 +663,7 @@ data ShowConfig = ShowConfig
 -- and the active portfolio
 showsEverything :: ShowConfig -> Bool
 showsEverything opts =
-  not (or [opts.askedNetwork, opts.askedType, opts.askedUnit, opts.askedView, opts.askedReverse, opts.askedShownNetworks, opts.askedJournal, opts.askedHosts, opts.askedPortfolio, opts.askedWallet])
+  not (or [opts.askedNetwork, opts.askedType, opts.askedUnit, opts.askedView, opts.askedReverse, opts.askedJournal, opts.askedHosts, opts.askedPortfolio, opts.askedWallet])
 
 -- | The options of receive
 data Receive = Receive

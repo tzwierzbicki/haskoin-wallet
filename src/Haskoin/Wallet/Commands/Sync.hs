@@ -9,7 +9,6 @@
 module Haskoin.Wallet.Commands.Sync
   ( terminalWatcher,
     cmdSync,
-    shownSyncs,
   )
 where
 
@@ -69,13 +68,9 @@ terminalWatcher line = Watcher {question = scanQuestion line, status = showStep 
 -- | Sync every portfolio, on every network it has an account on, or on the
 -- --network alone. A sync covers every portfolio, the active one or not:
 -- a user of several wallets wants them all synced, and syncing one too
--- many does no harm. It covers the networks the configuration hides too,
--- which the status line names as they are synced: a hidden network is up
--- to date the day the user shows it. The answer keeps to the networks hw
--- shows ('shownSyncs'). It gives no sync of a hidden network, and names
--- none as without a server or not synced, so a store that fails on a
--- hidden network alone does not make the command exit with an error. A
--- network without a server is named and left out. So is one whose store is
+-- many does no harm. It covers the networks hw shows: a hidden network
+-- has no server, and the answer does not name it. A network without a
+-- server is named and left out. So is one whose store is
 -- down, or fails during the sync of one of its pools, which also makes
 -- the command exit with an error once the others are synced: the sync of
 -- that pool is undone, and the syncs of the other networks are kept
@@ -95,18 +90,17 @@ cmdSync cfg netM mode =
       portfolios <- lift getAllPortfolios
       when (null portfolios) $ throwError noWallets
       pools <- concat <$> mapM (lift . portfolioPools . (.portfolioId)) portfolios
-      let chosen = [pool | pool <- pools, maybe True (== pool.poolNetwork) netM]
+      let chosen = [pool | pool <- pools, isShown cfg pool.poolNetwork, maybe True (== pool.poolNetwork) netM]
       storeOn <- liftIO $ webStores cfg
       synced <- syncPools cfg storeOn chosen mode (terminalWatcher line)
       -- The steps after the sync work in the active portfolio
       activeM <- activePortfolioRef
       held <- lift $ shownHeldContacts cfg netM
-      -- The answer keeps to the networks hw shows
       return $
         ResponseSync
-          (shownSyncs cfg (syncedPools synced))
-          (onShownNetworks cfg id (syncedNotServed synced))
-          [(net, cs failure) | (net, failure) <- onShownNetworks cfg fst (syncedDown synced)]
+          (syncedPools synced)
+          (syncedNotServed synced)
+          [(net, cs failure) | (net, failure) <- syncedDown synced]
           held
           activeM
 
@@ -129,9 +123,3 @@ shownHeldContacts :: Config -> Maybe Network -> DB IO [(Network, [(Contact, Hold
 shownHeldContacts cfg netM =
   fmap (filter (not . null . snd)) . forM [net | net <- portfolioNetworks, isShown cfg net, maybe True (== net) netM] $ \net ->
     (,) net <$> heldContacts net
-
--- | The syncs an answer gives, among those sync or recover did: those of
--- the networks hw shows. The syncs of the hidden networks were done all
--- the same, and are kept in the database.
-shownSyncs :: Config -> [SyncRes] -> [SyncRes]
-shownSyncs cfg = onShownNetworks cfg (placeNetwork . syncResPlace)

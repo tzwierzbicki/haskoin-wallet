@@ -50,7 +50,6 @@ module Haskoin.Wallet.Cli.Completion
     portfolioIndexes,
     shownNetworkNames,
     indexerNetworkNames,
-    hiddenNetworkNames,
     hashesToSign,
     idsToSend,
     pendingHashes,
@@ -246,10 +245,8 @@ accountsTyped cfg looked typed = do
 
 {- The networks -}
 
--- | The networks hw shows, for --network and the --hide-network of
--- setconfig: the commands refuse the others. Without a configuration
--- file they are those of a new one. A file that does not read offers
--- nothing.
+-- | The networks hw shows, for --network: the commands refuse the others.
+-- Without a configuration file, or with one that does not read, none.
 shownNetworkNames :: IO [String]
 shownNetworkNames = networkNamesWhere isShown
 
@@ -257,10 +254,6 @@ shownNetworkNames = networkNamesWhere isShown
 -- --network of its commands: they refuse the others
 indexerNetworkNames :: IO [String]
 indexerNetworkNames = networkNamesWhere (\cfg net -> isShown cfg net && runsIndexer net)
-
--- | The hidden networks, for the --show-network of setconfig
-hiddenNetworkNames :: IO [String]
-hiddenNetworkNames = networkNamesWhere (\cfg -> not . isShown cfg)
 
 -- | The names of the networks of a portfolio that pass the test of the
 -- configuration, in their order. The configuration is read as it is: a

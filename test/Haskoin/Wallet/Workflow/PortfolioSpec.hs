@@ -1875,8 +1875,7 @@ descriptionSpec = do
 setConfigSpec :: Spec
 setConfigSpec =
   describe "The settings setconfig writes" $ do
-    let everyNetworkShown = Toml.List ["btc", "bch", "btctest", "btctest4", "btcreg", "bchtest3", "bchtest4", "bchreg"]
-        -- The keys given, with those the file of a test home has for the
+    let -- The keys given, with those the file of a test home has for the
         -- server of each network: the store of the tests, which has each
         -- network under its name
         withStoresOfHome keys =
@@ -1899,8 +1898,7 @@ setConfigSpec =
         config
           `shouldBe` withStoresOfHome
             [ ("default-network", "bch"),
-              ("default-type", "bip84"),
-              ("shown-networks", everyNetworkShown)
+              ("default-type", "bip84")
             ]
 
     it "leave the other keys of the file as they were" $
@@ -1913,7 +1911,6 @@ setConfigSpec =
           `shouldBe` withStoresOfHome
             [ ("default-network", "btc"),
               ("default-type", "bip84"),
-              ("shown-networks", everyNetworkShown),
               ("unit", "sat")
             ]
 
@@ -1961,17 +1958,6 @@ setConfigSpec =
         readFile (configOf home)
           `shouldReturn` "host-btc = \"http://127.0.0.1:1/btc/\"\njournal = true\n\n[journal-accounts]\nrent = \"Expenses:Housing:Rent\"\n"
 
-    -- The list of the networks is on several lines, with a comment after
-    -- btc, which a new list would replace
-    it "are not written when a comment of the file would be lost: the file is left as it was, and the answer gives the line to write by hand" $
-      withHome $ \home -> do
-        newTestPortfolio home
-        let file = "host-btc = \"http://127.0.0.1:1/btc/\"\nshown-networks = [\n  \"btc\", # the one I use\n  \"bch\",\n]\n"
-        writeFile (configOf home) file
-        (errorOf <$> hwJson home ["setconfig", "--show-network", "btctest4"] [])
-          `shouldReturn` Right ("The configuration file " <> Text.pack (configOf home) <> " has a comment inside the value of \"shown-networks\", at line 2, which the change would remove. hw left it as it is. Change it by hand, with this line: shown-networks = [\"btc\", \"bch\", \"btctest4\"]")
-        readFile (configOf home) `shouldReturn` file
-
     it "are said in the answer, key by key, with the file they were written to" $
       withHome $ \home -> do
         threePortfolios home
@@ -1984,8 +1970,7 @@ setConfigSpec =
         _ <- answer home ["setconfig", "--type", "bip84"] []
         receiveWith home [] `shouldReturn` Text.unpack (segwitExternalAddrsText !! 0)
 
-    -- The file of a test home names the fake store, the network btc, and
-    -- every network as shown
+    -- The file of a test home names the fake store and the network btc
     it "include the unit of --unit, written to the key unit" $
       withHome $ \home -> do
         newTestPortfolio home
@@ -1994,7 +1979,6 @@ setConfigSpec =
         config
           `shouldBe` withStoresOfHome
             [ ("default-network", "btc"),
-              ("shown-networks", everyNetworkShown),
               ("unit", "sat")
             ]
 
@@ -2007,7 +1991,6 @@ setConfigSpec =
         config
           `shouldBe` withStoresOfHome
             [ ("default-network", "btc"),
-              ("shown-networks", everyNetworkShown),
               ("unit", "sat")
             ]
 
@@ -2021,7 +2004,6 @@ setConfigSpec =
         config
           `shouldBe` withStoresOfHome
             [ ("default-network", "btc"),
-              ("shown-networks", everyNetworkShown),
               ("unit", "bit")
             ]
 
@@ -2041,8 +2023,7 @@ setConfigSpec =
           config
             `shouldBe` withStoresOfHome
               [ ("default-network", "btc"),
-                ("listing-view", Toml.Text view),
-                ("shown-networks", everyNetworkShown)
+                ("listing-view", Toml.Text view)
               ]
 
     -- The table of portfolios starts with its headings, which no other
@@ -2063,8 +2044,7 @@ setConfigSpec =
           config
             `shouldBe` withStoresOfHome
               [ ("default-network", "btc"),
-                ("listing-reverse", Toml.Bool reversed),
-                ("shown-networks", everyNetworkShown)
+                ("listing-reverse", Toml.Bool reversed)
               ]
 
     it "say whether the listings are reversed in the answer, as the file writes it" $
@@ -2112,20 +2092,19 @@ setConfigSpec =
         (,) <$> configKeyOf home "host-btcreg" <*> configKeyOf home "host-bchreg"
           `shouldReturn` (Just "http://localhost:3000/", Just "http://localhost:3001/")
 
-    it "take the server of a network away with none, written as the word" $
+    it "hide a network with none, written as the word" $
       withHome $ \home -> do
         newTestPortfolio home
         run <- hw home ["setconfig", "--host", "bch=none"] []
         runOut run `shouldBe` "host-bch: none\nWritten to " <> Text.pack (home </> ".hw" </> "config.toml") <> "\n"
         configKeyOf home "host-bch" `shouldReturn` Just "none"
 
-    -- sync works on a hidden network too, so it has a server to set
-    it "include the server of a hidden network" $
+    it "take the server of a network away with offline, written as the word" $
       withHome $ \home -> do
         newTestPortfolio home
-        setShownNetworks home ["btc", "bch"]
-        _ <- answer home ["setconfig", "--host", "btcreg=http://localhost:3000/"] []
-        configKeyOf home "host-btcreg" `shouldReturn` Just "http://localhost:3000/"
+        run <- hw home ["setconfig", "--host", "bch=offline"] []
+        runOut run `shouldBe` "host-bch: offline\nWritten to " <> Text.pack (home </> ".hw" </> "config.toml") <> "\n"
+        configKeyOf home "host-bch" `shouldReturn` Just "offline"
 
     it "are refused two servers for one network, and the file is left as it was" $
       withHome $ \home -> do
@@ -2141,13 +2120,13 @@ setConfigSpec =
         newTestPortfolio home
         run <- hw home ["setconfig", "--host", "btcreg=localhost:3000"] []
         runExit run `shouldBe` ExitFailure 1
-        unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "\"localhost:3000\" is no address of a server: it must start with http:// or https://, as in http://localhost:3000/. Give local for the indexer of hw, or none for no server."
+        unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "\"localhost:3000\" is no address of a server: it must start with http:// or https://, as in http://localhost:3000/. Give local for the indexer of hw, offline for no server, or none to hide the network."
 
     it "are refused such a server on testnet3 without the word for the indexer of hw, which does not run there" $
       withHome $ \home -> do
         newTestPortfolio home
         run <- hw home ["setconfig", "--host", "btctest=localhost:3000"] []
-        unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "\"localhost:3000\" is no address of a server: it must start with http:// or https://, as in http://localhost:3000/. Give none for no server."
+        unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "\"localhost:3000\" is no address of a server: it must start with http:// or https://, as in http://localhost:3000/. Give offline for no server, or none to hide the network."
 
     -- The indexer of hw answers at a port of this computer
     it "include the indexer of hw as the server of a network, written as the word local" $
@@ -2187,19 +2166,17 @@ setConfigSpec =
 
 {- Showing the defaults -}
 
--- The file of a test home names the server of each network, the default
--- network, btc, and shown-networks, with every network. The other
--- defaults are the values hw takes without their keys: bip44, btc,
+-- The file of a test home names the server of each network and the
+-- default network, btc. The other defaults are the values hw takes without their keys: bip44, btc,
 -- compact, listings that are not reversed, and no journal kept.
 showConfigSpec :: Spec
 showConfigSpec =
   describe "The settings showconfig shows" $ do
     let readFrom home = "Read from " <> Text.pack (configOf home)
-        everyNetworkShown = "btc, bch, btctest, btctest4, btcreg, bchtest3, bchtest4, bchreg" :: Text
 
     -- The keys are padded to the longest, autobackup-database, of 19
-    -- letters. The file of the home names the server, the default network
-    -- and the networks shown: the nine other values are those of hw. The
+    -- letters. The file of the home names the server of each network and
+    -- the default network: the nine other values are those of hw. The
     -- database has one wallet, and the sentence names it.
     it "are every setting, with the server of each network shown, then the active portfolio with its wallet, when no option is given" $
       withHome $ \home -> do
@@ -2212,7 +2189,6 @@ showConfigSpec =
               "unit               : btc",
               "listing-view       : compact",
               "listing-reverse    : false",
-              "shown-networks     : " <> everyNetworkShown,
               "journal            : false",
               "autobackup-database: true",
               "autobackup-labels  : true",
@@ -2237,7 +2213,7 @@ showConfigSpec =
       withHome $ \home -> do
         newTestPortfolio home
         setShownNetworks home ["btc", "bch", "btctest"]
-        _ <- answer home ["setconfig", "--network", "bch", "--type", "bip84", "--unit", "sat", "--tabular", "--reverse", "--hide-network", "btctest", "--host", "bch=none"] []
+        _ <- answer home ["setconfig", "--network", "bch", "--type", "bip84", "--unit", "sat", "--tabular", "--reverse", "--host", "btctest=none", "--host", "bch=offline"] []
         hwJson home ["showconfig"] []
           `shouldReturn` ResponseShowConfig
             [ ("default-network", Toml.Text "bch"),
@@ -2245,12 +2221,11 @@ showConfigSpec =
               ("unit", Toml.Text "sat"),
               ("listing-view", Toml.Text "tabular"),
               ("listing-reverse", Toml.Bool True),
-              ("shown-networks", Toml.List [Toml.Text "btc", Toml.Text "bch"]),
               ("journal", Toml.Bool False),
               ("autobackup-database", Toml.Bool True),
               ("autobackup-labels", Toml.Bool True),
               ("host-btc", Toml.Text "http://127.0.0.1:1/btc/"),
-              ("host-bch", Toml.Text "none"),
+              ("host-bch", Toml.Text "offline"),
               ("parallel-requests", Toml.Integer 1),
               ("gap", Toml.Integer 20)
             ]
@@ -2258,17 +2233,17 @@ showConfigSpec =
             (ActivePortfolioShown (Just (PortfolioRef 0 0)))
 
     -- A script reads each value in the type its key has in config.toml:
-    -- a boolean, a list of networks, a number
+    -- a boolean, a text
     it "are given in JSON in the type their keys have in the file" $
       withHome $ \home -> do
         newTestPortfolio home
-        setShownNetworks home ["btc", "bch"]
-        hwJsonValue home ["showconfig", "--reverse", "--shown-networks"] []
+        setShownNetworks home ["btc"]
+        hwJsonValue home ["showconfig", "--reverse", "--host"] []
           `shouldReturn` Json.object
             [ "type" Json..= ("showconfig" :: Text),
               "settings"
                 Json..= [ Json.object ["key" Json..= ("listing-reverse" :: Text), "value" Json..= False],
-                          Json.object ["key" Json..= ("shown-networks" :: Text), "value" Json..= (["btc", "bch"] :: [Text])]
+                          Json.object ["key" Json..= ("host-btc" :: Text), "value" Json..= ("http://127.0.0.1:1/btc/" :: Text)]
                         ],
               "file" Json..= configOf home
             ]
@@ -2302,7 +2277,6 @@ showConfigSpec =
         setUnit home "sat"
         setListingView home "verbose"
         setListingReverse home True
-        setShownNetworks home ["btc", "btctest4"]
         setConfigKey home "journal" (Toml.Bool True)
         let keysByOption =
               [ ("--network", ("default-network", Toml.Text "btc")),
@@ -2310,36 +2284,36 @@ showConfigSpec =
                 ("--unit", ("unit", Toml.Text "sat")),
                 ("--view", ("listing-view", Toml.Text "verbose")),
                 ("--reverse", ("listing-reverse", Toml.Bool True)),
-                ("--shown-networks", ("shown-networks", Toml.List [Toml.Text "btc", Toml.Text "btctest4"])),
                 ("--journal", ("journal", Toml.Bool True))
               ]
         forM_ keysByOption $ \(option, keyValue) ->
           hwJson home ["showconfig", option] [] `shouldReturn` ResponseShowConfig [keyValue] (configOf home) ActiveNotAsked
 
-    -- btc and btctest4 are shown. The store of the tests has each network
-    -- under its name, and btctest4 was given no server.
-    it "are the server of each network hw shows for --host, none for a network without a server" $
+    -- btc and btctest4 are shown, and the six others hidden. The store of
+    -- the tests has each network under its name, and btctest4 was given
+    -- no server.
+    it "are the key of each network hw shows for --host, offline for a network without a server" $
       withHome $ \home -> do
         newTestPortfolio home
         setShownNetworks home ["btc", "btctest4"]
-        _ <- answer home ["setconfig", "--host", "btctest4=none"] []
+        _ <- answer home ["setconfig", "--host", "btctest4=offline"] []
         run <- hw home ["showconfig", "--host"] []
         runOut run
           `shouldBe` Text.unlines
             [ "host-btc     : http://127.0.0.1:1/btc/",
-              "host-btctest4: none",
+              "host-btctest4: offline",
               readFrom home
             ]
 
     it "come in one order, whatever the order of the options" $
       withHome $ \home -> do
         newTestPortfolio home
-        run <- hw home ["showconfig", "--shown-networks", "--unit", "--network"] []
+        run <- hw home ["showconfig", "--journal", "--unit", "--network"] []
         runOut run
           `shouldBe` Text.unlines
             [ "default-network: btc",
               "unit           : btc",
-              "shown-networks : " <> everyNetworkShown,
+              "journal        : false",
               readFrom home
             ]
 
@@ -4067,13 +4041,15 @@ syncSpec =
 
     -- A server sees the addresses hw asks it about. A user who removes
     -- the line of bch from the file means to ask no server about bch, so
-    -- hw must not go on asking one.
-    it "has no server for a network whose key was removed from the configuration file" $
+    -- hw must not go on asking one: bch is hidden, and sync says nothing
+    -- of it.
+    it "asks no server about a network whose key was removed from the configuration file" $
       withChain paidChain $ \home _ -> do
         newTestPortfolio home
         removeConfigKey home "host-bch"
         answered <- hwJson home ["sync"] []
-        notServedOf answered `shouldBe` Right ["bch"]
+        (elem "bch" . map ((.name) . placeNetwork . fst) <$> syncedOf answered) `shouldBe` Right False
+        notServedOf answered `shouldBe` Right []
         notSyncedOf answered `shouldBe` Right []
 
     -- The public server has btc, bch, btctest4 and bchtest4 only, and the
@@ -4116,7 +4092,7 @@ syncSpec =
         run `shouldSatisfy` printed "btcreg  not synced: There is no haskoin-store at http://127.0.0.1:"
         run `shouldSatisfy` printed "/btcreg/: the server answered its health check with 404 Not Found. Check the key host-btcreg of the configuration file. To leave btcreg without a server:"
         -- The command to copy is on a line of its own
-        run `shouldSatisfy` printed "\n  hw setconfig --host btcreg=none\n"
+        run `shouldSatisfy` printed "\n  hw setconfig --host btcreg=offline\n"
 
     it "still syncs the other networks when the address of one has no store behind it" $
       withChainMissing [btcRegTest] paidChain $ \home _ -> do

@@ -14,9 +14,8 @@ The settings of `config.toml` are:
 
 | Key | Default | What it sets |
 |---|---|---|
-| `host-btc`, `host-bch` and one such key for each network | `"none"`: no server | The [server of each network](#a-server-for-each-network): the full address of the haskoin-store of that network, or `"none"` for no server. `hw` asks a server only when its key names it. The setup proposes the public server for the networks you choose. |
-| `default-network` | `btc` | The network that a command uses when you give no `--network`. It must be one of `shown-networks`. |
-| `shown-networks` | `["btc", "bch"]` | The [networks `hw` shows](wallets-and-portfolios.md#shown-and-hidden-networks). `hw` hides the others: it leaves them out of every answer, and refuses them as a `--network`. `sync` and `recover` still work on those that have a server. |
+| `host-btc`, `host-bch` and one such key for each network | `"none"`: hidden | Whether `hw` shows the network, and the [server it asks about it](#a-server-for-each-network): the full address of the haskoin-store of that network, `"local"` for the [indexer](indexer.md#the-indexer) of `hw`, `"offline"` to show the network without a server, or `"none"` to [hide it](wallets-and-portfolios.md#shown-and-hidden-networks). `hw` asks a server only when its key names it. The setup writes the key of each network you choose. |
+| `default-network` | `btc` | The network that a command uses when you give no `--network`. It must be a network that `hw` shows: its key `host-` must not be `"none"`. |
 | `default-type` | `bip44` | The type of address that a command uses when you give no `--type`: `bip44` or `bip84`. The networks of Bitcoin Cash use `bip44` whatever this key says. |
 | `unit` | `btc` | The unit of the amounts when you give no `--unit`: `btc`, `bch`, `bit` or `sat`. `btc` and `bch` both stand for [whole coins](command-line.md#amounts), on every network. |
 | `listing-view` | `compact` | The [view of a listing](listings.md#listings) when you give no `--compact`, `--verbose` or `--tabular`: `compact`, `verbose` or `tabular` |
@@ -38,10 +37,9 @@ have an option of
 - `default-network` and `default-type` say which account of the portfolio a
   command uses when no option says it.
 - `unit`, `listing-view` and `listing-reverse` say how the answers look.
-- `shown-networks` says which networks the answers show.
 - `journal` says whether `hw` keeps a journal for ledger.
-- The keys that start with `host-` say which server `hw` asks about each
-  network.
+- The keys that start with `host-` say which networks `hw` shows, and which
+  server it asks about each of them.
 
 `setconfig` is the only command that changes the file.
 [`showconfig`](wallets-and-portfolios.md#hw-showconfig) shows these keys, with the server of each
@@ -55,26 +53,32 @@ The file does not say which portfolio a command works in. That is the
 [`switch`](wallets-and-portfolios.md#hw-switch) changes it.
 
 The default network and the default type do not apply everywhere. `sync` and
-`recover` cover every network, the hidden ones too. The listings `addresses`,
+`recover` cover every network that `hw` shows. The listings `addresses`,
 `balances`, `coins` and `txs` show the whole portfolio on the shown networks,
 and `pendingtxs` shows every portfolio. A sweep that pays no portfolio has no
 default network: give it `--network`.
 
 The networks are `btc`, `bch`, `btctest`, `btctest4`, `btcreg`, `bchtest3`,
-`bchtest4` and `bchreg`. `shown-networks` lists at least one of them, and
-`hw` keeps them in the order above. `hw` runs no command with a file whose
-`default-network` is not in `shown-networks`, or whose `shown-networks` names
-no network or a network that `hw` does not know. It says which key to change:
+`bchtest4` and `bchreg`. `hw` shows those whose key `host-` is set, and not to
+`"none"`, in the order above. It runs no command with a file that shows no
+network, as an empty file does, or that hides the default network. It says
+which line to add, or which key to change:
+
+```console
+$ hw portfolios
+The configuration file /home/you/.hw/config.toml could not be read, since it
+shows no network: no key such as "host-btc" names a server, "local" or
+"offline". Add a line for each network you work with, as in:
+  host-btc = "offline"
+```
 
 ```console
 $ hw portfolios
 The configuration file /home/you/.hw/config.toml could not be read, at line 4:
-the key "default-network" names btctest4, which the key "shown-networks" does
-not list. Add "btctest4" to "shown-networks", or set "default-network" to "btc"
-or "bch"
+the key "default-network" names btctest4, which is hidden, since the file has no
+key "host-btctest4". Set "host-btctest4" to a server, "local" or "offline", or
+set "default-network" to "btc" or "bch"
 ```
-
-With a file that has no key `shown-networks`, `hw` shows `btc` and `bch`.
 
 ## The setup
 
@@ -91,12 +95,12 @@ It does not write a file of defaults without telling you.
 
 | Question | Key it sets | What you choose |
 |---|---|---|
-| Which networks do you work with? | `shown-networks` | One network or more, among the eight. `btc` and `bch` start checked. |
+| Which networks do you work with? | The key `host-` of each network you choose | One network or more, among the eight. `btc` and `bch` start checked. The networks you leave out are hidden: the setup writes no key for them. |
 | Which network is the default? | `default-network` | One of the networks you just chose. The default is the first of them. Not asked when you chose one network: that network is the default, and the setup says so. |
 | Which type of address is the default? | `default-type` | `bip44` or `bip84`. The default is `bip44`. |
 | Should `hw` keep a journal for ledger, the accounting program? | `journal` | `no` or `yes`. The default is `no`. |
 | Where does `hw` learn about the chain? | `host-btc`, and the key of each network you chose | `indexer` or `servers`. The default is `indexer`, which writes `local` for each network that the [indexer](indexer.md#the-indexer) runs on. Not asked when the indexer runs on none of the networks you chose. |
-| Which server does `hw` ask about `btc`? Then the same for each other network you chose, in their order. Asked after `servers`, and after `indexer` for `btctest` and `bchtest3`. | The key of that network | The address of a haskoin-store, `local`, or `none`. The default is the public server for `btc`, `bch`, `btctest4` and `bchtest4`, and `none` for the other networks. |
+| Which server does `hw` ask about `btc`? Then the same for each other network you chose, in their order. Asked after `servers`, and after `indexer` for `btctest` and `bchtest3`. | The key of that network | The address of a haskoin-store, `local`, or `offline` for no server. The default is the public server for `btc`, `bch`, `btctest4` and `bchtest4`, and `offline` for the other networks. `none` is refused here: to hide a network, leave it out of the first question. |
 
 **The fifth question is asked because a server sees your addresses.** `hw`
 asks which transactions paid your addresses. So who learns them is your
@@ -109,7 +113,8 @@ setup writes the configuration only, and starts no indexer: an indexer
 follows the accounts of your wallets, which you create next. With
 `servers`, the setup proposes the public server for each network you chose.
 Press Enter to take it, type the address of your own haskoin-store, or type
-`none`. The other networks get no server, so `hw` asks nothing about them.
+`offline` for no server, as on a computer that signs offline. The networks
+you did not choose are hidden, so `hw` asks nothing about them.
 [A server for each network](#a-server-for-each-network) tells the rest.
 
 **On a terminal, each of the first five questions is a menu.** The `>` starts
@@ -143,8 +148,8 @@ The chain from: indexer or servers [indexer]
 With `servers`, a line follows for each network you chose:
 
 ```console
-Server of btc, local or none [https://api.haskoin.com/btc/] 
-Server of bch, local or none [https://api.haskoin.com/bch/] 
+Server of btc, local or offline [https://api.haskoin.com/btc/] 
+Server of bch, local or offline [https://api.haskoin.com/bch/] 
 ```
 
 An empty line takes the default. When you chose one network, the line of the
@@ -154,9 +159,9 @@ accept an answer, it asks the question again, three times at most. After the
 third answer it cannot accept, the setup stops and says that nothing was
 written. [Scripts](scripts.md#scripts) shows how a script answers.
 
-**What the setup writes.** The setup writes `~/.hw/config.toml` with the four
-keys set and the key of the server of each network you chose, `local` for the
-indexer, and every other setting as a comment, as
+**What the setup writes.** The setup writes `~/.hw/config.toml` with three
+keys set, the key of each network you chose, with its server, `local` for the
+indexer or `offline`, and every other setting as a comment, as
 [The configuration file](#the-configuration-file) explains. It creates
 `~/.hw` when needed, and it writes nothing else. If you asked for a journal,
 your next command writes it, whatever the command. If you leave the setup, if
@@ -199,8 +204,8 @@ Then start the indexer of btc, which downloads its chain:
 When a network you chose ends the setup without a server, the setup gives
 one more command to run, which names
 [a server for that network](#a-server-for-each-network). That happens when
-you answer `none`, or press Enter for a network that the public server does
-not have:
+you answer `offline`, or press Enter for a network that the public server
+does not have:
 
 ```console
 btcreg has no server. To sync it, name its haskoin-store:
@@ -219,12 +224,12 @@ btcreg has no server. To sync it, name its haskoin-store:
 > - **`hw --help` and `hw --version` need no setup.** Neither does the Tab
 >   key.
 > - **A file you write yourself sets `hw` up too.** `hw` only checks that
->   `~/.hw/config.toml` exists, not that the setup ran. An empty file takes
->   every default. No network then has a server, so `hw` asks no server
->   until the file names one.
-> - **A network you did not choose has no server.** `hw` asks nothing about
->   it, and [`recover`](wallets-and-portfolios.md#hw-recover) does not look for funds there. When you
->   show it later, give it a server with
+>   `~/.hw/config.toml` exists, not that the setup ran. The file must show a
+>   network: `hw` refuses an empty file, and says which line to add. The
+>   smallest file it takes is the line `host-btc = "offline"`.
+> - **A network you did not choose is hidden.** `hw` asks no server about
+>   it, and [`recover`](wallets-and-portfolios.md#hw-recover) does not look for funds there. To show it
+>   later, give it a server, `local` or `offline` with
 >   [`setconfig --host`](wallets-and-portfolios.md#hw-setconfig).
 > - **The answers stay on this computer.** They are settings of the
 >   configuration file. An offline and an online computer each run their own
@@ -234,7 +239,7 @@ btcreg has no server. To sync it, name its haskoin-store:
 
 `~/.hw/config.toml` is a [TOML](https://toml.io/) file. Each setting is a line
 with a key, an equals sign and a value. A text goes in quotes. A number, `true`
-and `false` do not. A list goes in square brackets. What follows a `#` is a
+and `false` do not. What follows a `#` is a
 comment, which `hw` does not read, so you can note why a setting is what it is:
 
 ```toml
@@ -243,7 +248,7 @@ host-btc = "http://localhost:3000/"
 parallel-requests = 4
 
 gap = 50  # the old wallet gave out many addresses in a row
-shown-networks = ["btc", "bch", "btctest4"]
+host-btctest4 = "offline"
 ```
 
 **The file `hw` writes sets only what you chose.** The [setup](#the-setup)
@@ -277,25 +282,26 @@ file, and a later default does not replace it. To follow the defaults of `hw`
 for a key again, remove its line.
 
 **The servers are the one setting whose lines are not all defaults.** No
-network has a server by default: `hw` asks a server only when the file names
-it. The comment of the servers has a line for each network, and the lines of
-four networks propose the public server. A proposed line is a comment, so
-`hw` does not ask that server. Here the setup wrote the server of `btc`, and
-`btctest4` has none:
+network is shown by default, and none has a server: `hw` asks a server only
+when the file names it. The comment of the servers has a line for each
+network, and the lines of four networks propose the public server. A proposed
+line is a comment, so `hw` does not ask that server. Here the setup wrote the
+server of `btc`, and `btctest4` is hidden:
 
 ```toml
-# Default: no server for any network. The lines below are not defaults: those
-# of btc, bch, btctest4 and bchtest4 propose the public server, which has
-# these networks. hw asks it about a network only once the line of that
-# network has no # before it.
+# Default: none for every network: hw shows no network until a line here names
+# one. The lines below are not defaults: those of btc, bch, btctest4 and
+# bchtest4 propose the public server, which has these networks. hw asks it
+# about a network only once the line of that network has no # before it.
 # host-btc = "https://api.haskoin.com/btc/"
 host-btc = "https://api.haskoin.com/btc/"
 # host-btctest = "none"
 # host-btctest4 = "https://api.haskoin.com/btctest4/"
 ```
 
-To stop asking a server about a network, put the `#` back before its line,
-remove the line, or set the key to `"none"`. The three do the same.
+To hide a network, put the `#` back before its line, remove the line, or set
+the key to `"none"`. The three do the same. To show it and ask no server about
+it, set the key to `"offline"`.
 
 **`setconfig` keeps your comments.** It changes the value of a key where it
 is, and leaves every other character of the file as it is. For a key that the
@@ -388,10 +394,6 @@ aside: gaps
 >
 > - **A text needs its quotes.** `unit = sat` is not TOML, and `hw` says so,
 >   with the line and the column. Write `unit = "sat"`.
-> - **A list may take several lines**, with a comma after each element.
->   `setconfig` does not change such a list when it has a comment inside it,
->   since the new value would replace the comment. `hw` then leaves the whole
->   file as it is, and gives you the line to write by hand.
 > - **No other setting is in a table.** A line such as `[backups]` starts a
 >   table in TOML, and every key below it belongs to the table. `hw` reads the
 >   table `journal-accounts` and no other. It warns about another table as it
@@ -412,14 +414,16 @@ your transactions through that server. A haskoin-store has the chain of one
 network. So each network has a key of its own in the configuration file, with
 the address of the haskoin-store of that network: `host-btc`, `host-bch`,
 `host-btctest`, `host-btctest4`, `host-btcreg`, `host-bchtest3`,
-`host-bchtest4` and `host-bchreg`.
+`host-bchtest4` and `host-bchreg`. The same key says whether `hw`
+[shows the network](wallets-and-portfolios.md#shown-and-hidden-networks), so
+one setting covers both.
 
 **A network has no server until you give it one.** A server sees the
 addresses that `hw` asks it about. So `hw` asks a server about a network only
 when the key of that network names it. A network whose key is not in the
-file has no server, and `hw` asks nothing about it. `hw` falls back on no
-server of its own choice. To stop asking a server about a network, remove
-its key from the file, or set it to `none`: both do the same.
+file is hidden, and `hw` asks nothing about it. `hw` falls back on no server
+of its own choice. To stop asking a server about a network, set its key to
+`offline`, which keeps the network shown, or to `none`, which hides it.
 
 The public server has four of the eight networks, at these addresses:
 
@@ -445,10 +449,6 @@ The public server is a private project. Nothing guarantees that it stays up,
 or that it keeps a test network. To depend on no one, run a haskoin-store of
 your own and give `hw` its address.
 
-`sync` asks about every network that has a server, the
-[hidden ones](wallets-and-portfolios.md#shown-and-hidden-networks) too. A network that you hide keeps
-its server. To stop asking that server, give the network `none`.
-
 `hw` asks the address as it is, and adds nothing to it. So the address is the
 one where the haskoin-store answers. A haskoin-store that runs on the same
 computer answers at an address such as `http://localhost:3000/`. The public
@@ -456,8 +456,9 @@ server has each of its stores under the name of the network, so that name is
 part of the address there. A slash at the end changes nothing.
 
 [`setconfig --host`](wallets-and-portfolios.md#hw-setconfig) sets the server of a network, by the name
-of the network, an equals sign and the address. Without options, `setconfig`
-asks for the server of each network that `hw` shows.
+of the network, an equals sign and the address. A hidden network is then
+shown. Without options, `setconfig` asks for the server of each network that
+`hw` shows.
 [`showconfig --host`](wallets-and-portfolios.md#hw-showconfig) shows them:
 
 ```console
@@ -478,13 +479,14 @@ host-btc: local
 Written to /home/you/.hw/config.toml
 ```
 
-**A network without a server.** The word `none` in place of the address
-takes the server of a network away: `hw setconfig --host bch=none`.
-[`sync`](wallets-and-portfolios.md#hw-sync) and [`recover`](wallets-and-portfolios.md#hw-recover) leave a network without a
-server alone. They name it in one line when `hw` shows it, with no error,
-and work on the others. A
-command that needs the chain of that one network is refused, and says how to
-give the network a server:
+**A network without a server.** The word `offline` in place of the address
+shows a network and asks no server about it: `hw setconfig --host
+bch=offline`. That is the setting of a computer that signs offline: it shows
+its networks, and asks nothing. [`sync`](wallets-and-portfolios.md#hw-sync) and
+[`recover`](wallets-and-portfolios.md#hw-recover) leave a network without a server alone. They name
+it in one line, with no error, and work on the others. A command that needs
+the chain of that one network is refused, and says how to give the network a
+server:
 
 ```console
 $ hw fees --network btcreg
@@ -517,13 +519,14 @@ btctest4  not synced: There is no haskoin-store at
 https://api.haskoin.com/btctest4/: the server answered its health check with 404
 Not Found. Check the key host-btctest4 of the configuration file. To leave
 btctest4 without a server:
-  hw setconfig --host btctest4=none
+  hw setconfig --host btctest4=offline
 ```
 
 Both are failures of that network alone: `sync` still syncs the others, and
 exits with an error. A command on that one network, such as `fees` or a
-payment that reads a fee rate, stops with the same sentence. For a [hidden network](wallets-and-portfolios.md#shown-and-hidden-networks),
-`sync` says nothing of them, as of any failure of its server.
+payment that reads a fee rate, stops with the same sentence. A
+[hidden network](wallets-and-portfolios.md#shown-and-hidden-networks) has no such failure: `hw` asks
+no server about it.
 
 **What a server answers.** `hw` talks to a server in JSON. It needs
 Haskoin Store 3, and supports no older server.

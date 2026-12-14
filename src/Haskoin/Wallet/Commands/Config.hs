@@ -9,8 +9,9 @@
 -- transaction, as its last step (@writeSettings@): when the file cannot
 -- be written, the database is left as it was, so that the two never
 -- disagree. Its options write the network, the type, the unit, the view
--- of the listings, their order, the networks hw shows, whether hw keeps
--- a journal, and the server of a network. Given no option, it asks its user about every setting
+-- of the listings, their order, whether hw keeps a journal, and the key
+-- of a network, which says whether hw shows it and which server it asks
+-- about it. Given no option, it asks its user about every setting
 -- first, and runs with the answers ('setConfigAsked'). The active
 -- portfolio is no key of the file: it is in the database, and switch
 -- changes it ("Haskoin.Wallet.Commands.Portfolio"). showconfig reads
@@ -25,6 +26,7 @@ where
 import Control.Monad.Except (ExceptT (..), liftEither, runExceptT)
 import Control.Monad.IO.Class (liftIO)
 import Data.Maybe (catMaybes, listToMaybe)
+import Data.String.Conversions (cs)
 import Data.Text (Text)
 import Haskoin
 import Haskoin.Wallet.Amounts (unitName)
@@ -78,20 +80,17 @@ setConfigAsked cfg = \case
 -- is, or that it goes (@journalSwitch@). The portfolio the commands
 -- work in is no default of the file: switch makes another one active.
 --
--- --show-network and --hide-network change the networks hw shows
--- (@shownAfter@). The default network, the one --network names or the
--- one the file has, must be among them once the command is done
--- (@checkDefaultStaysShown@). So one command shows a network and makes it
--- the default, or hides the default network and names another. The
--- networks are written whole, in the order of the networks of a
--- portfolio, and the answer lists them.
+-- --host sets the key of a network, which shows or hides it. The
+-- default network, the one --network names or the one the file has, must
+-- be shown once the command is done (@checkDefaultStaysShown@). So one
+-- command shows a network and makes it the default, or hides the default
+-- network and names another.
 cmdSetConfig :: Config -> SetConfig -> IO Response
 cmdSetConfig cfg opts =
   runDBResponse cfg $ do
     liftEither $ checkOneHostEach opts.hosts
-    shown <- liftEither $ shownAfter cfg opts.showNetworks opts.hideNetworks
-    liftEither $ checkDefaultStaysShown cfg opts.network shown
-    let changes = settingChanges opts shown
+    liftEither $ checkDefaultStaysShown cfg opts.network (foldr (uncurry withNetworkHost) cfg opts.hosts)
+    let changes = settingChanges opts
         file = configFile (configDataDirectory cfg)
     writeSettings cfg changes
     return $ ResponseSetConfig changes file (journalSwitch cfg opts.journal)
@@ -112,11 +111,9 @@ journalSwitch cfg written = case written of
   _ -> Nothing
 
 -- | The keys of the configuration file that the options of setconfig
--- write, each with its value, in the order the answer shows them. The
--- networks hw shows once the command is done are given: their key is
--- written whole, when an option shows or hides a network.
-settingChanges :: SetConfig -> [Network] -> [(Text, Toml.Value)]
-settingChanges opts shown =
+-- write, each with its value, in the order the answer shows them
+settingChanges :: SetConfig -> [(Text, Toml.Value)]
+settingChanges opts =
   catMaybes
     [ (defaultNetworkKey,) . Toml.Text . networkName <$> opts.network,
       (defaultTypeKey,) . Toml.Text . kindName <$> opts.kind,
@@ -124,9 +121,6 @@ settingChanges opts shown =
       (listingViewKey,) . Toml.Text . viewName <$> opts.view,
       (listingReverseKey,) . Toml.Bool . (== ReverseOrder) <$> opts.listingOrder,
       (journalKey,) . Toml.Bool <$> opts.journal,
-      if null opts.showNetworks && null opts.hideNetworks
-        then Nothing
-        else Just (shownNetworksKey, Toml.List (Toml.Text . networkName <$> shown)),
       (autoBackupDatabaseKey,) . Toml.Bool <$> opts.autoBackupDatabase,
       (autoBackupLabelsKey,) . Toml.Bool <$> opts.autoBackupLabels
     ]
@@ -154,9 +148,9 @@ checkOneHostEach hosts = case [net | (net, _) <- hosts, length (filter ((== net)
 -- option there, and show only then. The keys come in the order of the
 -- questions of setconfig.
 --
--- --host shows the server of each network hw shows, a key for each
--- (@hostRows@). A hidden network is left out, as of every answer: its
--- server is in the file.
+-- --host shows the key of each network hw shows (@hostRows@): its server,
+-- local or offline. A hidden network is left out, as of every answer: the
+-- networks shown are the ones listed.
 --
 -- A key the file does not have shows the value hw takes without it: the
 -- value the commands work with, which is what the user wants to know.
@@ -182,7 +176,6 @@ cmdShowConfig cfg opts =
         <> [(unitKey, Toml.Text (unitName (configUnit cfg))) | included opts.askedUnit]
         <> [(listingViewKey, Toml.Text (viewName (configListingView cfg))) | included opts.askedView]
         <> [(listingReverseKey, Toml.Bool (configListingReverse cfg)) | included opts.askedReverse]
-        <> [(shownNetworksKey, Toml.List (Toml.Text . networkName <$> configShownNetworks cfg)) | included opts.askedShownNetworks]
         <> [(journalKey, Toml.Bool (configJournal cfg)) | included opts.askedJournal]
         <> [row | showsEverything opts, row <- backupRows]
         <> [row | included opts.askedHosts, row <- hostRows]
@@ -191,7 +184,7 @@ cmdShowConfig cfg opts =
       [ (autoBackupDatabaseKey, Toml.Bool (configAutoBackupDatabase cfg)),
         (autoBackupLabelsKey, Toml.Bool (configAutoBackupLabels cfg))
       ]
-    hostRows = [(hostKey net, Toml.Text (hostText (networkServer cfg net))) | net <- configShownNetworks cfg]
+    hostRows = [(hostKey net, Toml.Text (hostText (hostOf cfg net))) | net <- shownNetworks cfg]
     serverRows =
       [ (parallelRequestsKey, Toml.Integer (toInteger (configParallelRequests cfg))),
         (gapKey, Toml.Integer (toInteger (configGap cfg)))
@@ -202,43 +195,31 @@ cmdShowConfig cfg opts =
       | opts.askedWallet = ActiveWalletShown . fmap refWallet <$> activePortfolioRef
       | otherwise = return ActiveNotAsked
 
--- | The networks hw shows once setconfig has shown the first ones given
--- and hidden the second ones: those of the configuration, with the ones
--- to show added and the ones to hide taken out, in the order of the
--- networks of a portfolio. Showing a network hw shows already, or hiding
--- a hidden one, changes nothing and is no error, since the file ends up
--- as asked. A network given to both options is refused: the user cannot
--- mean both.
-shownAfter :: Config -> [Network] -> [Network] -> Either String [Network]
-shownAfter cfg toShow toHide =
-  case [net | net <- toShow, net `elem` toHide] of
-    net : _ -> Left ("The network " <> net.name <> " is given to both --show-network and --hide-network")
-    [] -> Right (inPortfolioOrder [net | net <- configShownNetworks cfg <> toShow, net `notElem` toHide])
-
 -- | Refuse to leave the default network hidden: the one setconfig is
--- given with --network, or else the one of the configuration, must be
--- among the networks hw shows once the command is done. A command without
--- --network works on the default network, and would otherwise work on a
--- network hw shows nothing of. Each refusal gives the command that does
--- what the user meant.
-checkDefaultStaysShown :: Config -> Maybe Network -> [Network] -> Either String ()
-checkDefaultStaysShown cfg givenM shown = case givenM of
+-- given with --network, or else the one of the configuration before the
+-- command, must be shown by the configuration once the command is done,
+-- which is given. A command without --network works on the default
+-- network, and would otherwise work on a network hw shows nothing of.
+-- Each refusal gives the command that does what the user meant.
+checkDefaultStaysShown :: Config -> Maybe Network -> Config -> Either String ()
+checkDefaultStaysShown before givenM after = case givenM of
   Just net
-    | net `notElem` shown ->
+    | not (isShown after net) ->
         Left $
           "The network "
             <> net.name
-            <> " is hidden, and the default network must be one hw shows. To show it and make it the default, run: "
-            <> showNetworkCommand net
+            <> " is hidden, and the default network must be one hw shows. To show it and make it the default, "
+            <> hostValuesSentence net
+            <> setHostCommand net
             <> " --network "
             <> net.name
   Nothing
-    | current `notElem` shown ->
+    | not (isShown after current) ->
         Left $
           "The network "
             <> current.name
             <> " is the default network, which hw always shows. To hide it, name another default in the same command"
-            <> maybe "" (\other -> ", as in: hw setconfig --hide-network " <> current.name <> " --network " <> other.name) (listToMaybe shown)
+            <> maybe "." (\other -> ", as in:\n  hw setconfig --host " <> current.name <> "=" <> cs noHostWord <> " --network " <> other.name) (listToMaybe (shownNetworks after))
   _ -> Right ()
   where
-    current = configDefaultNetwork cfg
+    current = configDefaultNetwork before

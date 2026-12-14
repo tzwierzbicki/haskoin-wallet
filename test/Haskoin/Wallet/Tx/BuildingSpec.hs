@@ -12,7 +12,6 @@ module Haskoin.Wallet.Tx.BuildingSpec where
 
 import Control.Monad.Trans (lift, liftIO)
 import Control.Monad.Trans.Except (ExceptT, runExceptT)
-import Data.Default (def)
 import Data.List (sort, sortOn)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromJust)
@@ -701,7 +700,7 @@ paying cfg pool coinType amount control changeTo =
 databaseSpec :: Spec
 databaseSpec =
   describe "With the database" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
     it "fetches the coins with their paths and the wallet recipients" $
       inDatabaseE $ do
         (pool, fund) <- fundedPool cfg
@@ -782,7 +781,7 @@ databaseSpec =
 coinTypeSpec :: Spec
 coinTypeSpec =
   describe "The coins of one type (--coin-type)" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
         legacyValues = [300000, 100000]
         segwitValues = [200000, 50000]
         funded = fundedBoth cfg legacyValues segwitValues
@@ -878,7 +877,7 @@ coinTypeSpec =
 changeTypeSpec :: Spec
 changeTypeSpec =
   describe "The type of the change of a payment" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
         preferringSegwit = configWith "default-type = \"bip84\""
     -- A bip44 coin of 400000 pays 350000: 10 + 148 + 34 + 31 = 223 bytes,
     -- 2230, and 400000 - 350000 - 2230 = 47770 of change
@@ -966,7 +965,7 @@ notOfThePortfolio = "The change can only go back to an address of the portfolio,
 changeBackSpec :: Spec
 changeBackSpec = do
   describe "The change sent back to an address (--change-back)" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
     -- Fee: 10 + 2 * 148 + 2 * 34 = 374 bytes * 10 = 3740
     -- Change: 30000 + 20000 - 40000 - 3740 = 6260
     it "goes to a receiving address of the bip44 account of the portfolio, with its path" $
@@ -1082,7 +1081,7 @@ changeBackSpec = do
           txSignDataOutputPaths tsd `shouldBe` []
 
   describe "The change sent back to the largest coin spent (--change-back largest)" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
     -- The coin of 20000 is at /0/0 and the one of 30000 at /0/1. Both pay
     -- 40000. Fee: 10 + 2 * 148 + 2 * 34 = 374 bytes * 10 = 3740. Change:
     -- 20000 + 30000 - 40000 - 3740 = 6260.
@@ -1154,7 +1153,7 @@ changeBackSpec = do
         (dBAccountInternal <$> getAccountById segwitId) `dbShouldBeE` 0
 
   describe "The change address of a payment" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
     it "is not taken by a payment without change" $
       inDatabaseE $ do
         (pool, _) <- fundedPool cfg
@@ -1196,7 +1195,7 @@ cashChangeAddr = testAddress "1Eb2U8LPm71fMhgL5EF2fg4UktNkuGY6ia"
 cashSpec :: Spec
 cashSpec =
   describe "The change of a payment on Bitcoin Cash" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
         payingCash config pool changeTo = (.signData) <$> buildTxSignData config (mkStdGen 0) LargestFirst pool Nothing [(otherAddr 0, 350000)] 10 800002 SenderPays 1 [] NoCoinControl changeTo
         paidOnCash tsd = sortOn snd (outputsOn bch (txSignDataTx tsd))
     it "is bip44, at a change address of the bip44 account" $

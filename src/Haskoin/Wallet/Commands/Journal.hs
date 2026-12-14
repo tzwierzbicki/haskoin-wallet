@@ -156,9 +156,9 @@ changesJournal = \case
   CommandDeleteWallet _ _ -> True
   CommandDeletePortfolio _ _ -> True
   CommandRestoreDatabase _ _ -> True
-  -- The networks hw shows, which are those of the journal, and the key
-  -- that turns the journal on
-  CommandSetConfig opts -> isJust opts.journal || not (null opts.showNetworks && null opts.hideNetworks)
+  -- The keys of the networks, which say the networks hw shows and so
+  -- those of the journal, and the key that turns the journal on
+  CommandSetConfig opts -> isJust opts.journal || not (null opts.hosts)
   -- A new portfolio has no transaction, and a new address was never paid
   CommandNewPortfolio _ -> False
   CommandReceive _ -> False

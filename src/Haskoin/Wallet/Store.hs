@@ -415,7 +415,7 @@ noStoreThere host net =
     <> " without a server:\n  hw setconfig --host "
     <> net.name
     <> "="
-    <> cs noHostWord
+    <> cs offlineHostWord
 
 -- | The message of a store that serves another network than the one hw
 -- asks it about, which its health check names. The addresses of two test

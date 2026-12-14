@@ -51,8 +51,7 @@ script finds `hw` by its name, so `hw` must be on your `PATH`.
 
 Tab offers each command the values that it takes from your wallet:
 
-- The networks `hw` shows, after `--network`. `setconfig --show-network`
-  offers the hidden networks, and `setconfig --hide-network` the shown ones.
+- The networks `hw` shows, after `--network`.
 - The indexes of your wallets, after `--wallet` for `switch` and
   `exportwallet`, and after `deletewallet`.
 - The indexes of your portfolios, after `switch` and `deleteportfolio`, and

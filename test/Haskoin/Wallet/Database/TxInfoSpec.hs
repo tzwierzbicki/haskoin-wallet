@@ -35,7 +35,6 @@ import Haskoin
 import qualified Haskoin.Store.Data as Store
 import Haskoin.Util.Arbitrary (IdentityTests (..), JsonBox (..), MarshalJsonBox (..), testIdentity)
 import Haskoin.Wallet.Arbitrary (arbitraryMyInputs, arbitraryMyOutputs, arbitraryTxInfo, arbitraryTxSummary, arbitraryTxType)
-import Haskoin.Wallet.Config
 import Haskoin.Wallet.Contacts (Contact (..))
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Account (poolAccountOf)
@@ -343,7 +342,7 @@ summarySpec =
     it "carries the version of the transaction and the sequence of each input, in their order, as the store reports them" $ do
       let coin n = OutPoint (fakeTxHash 0xee) n
           spending inputSeq n = Store.StoreInput (coin n) inputSeq BS.empty (addressScript (otherAddr 0)) 25500 [] (Just (otherAddr 0))
-          inVersion2 (Store.Transaction b _ l i o d r t x s w f) = Store.Transaction b 2 l i o d r t x s w f
+          inVersion2 (Store.Transaction b _ l i o d rbf t x s w f) = Store.Transaction b 2 l i o d rbf t x s w f
           sent = inVersion2 (storeTx (fakeTxHash 1) (Store.BlockRef 800000 1) [spending 1000 0, spending 0xfffffffd 1] [outputTo (externalAddr 0) 50000] 1000)
       (summaryVersion (summarized sent), summarySequences (summarized sent)) `shouldBe` (2, [1000, 0xfffffffd])
 
@@ -875,7 +874,7 @@ standingSpec =
 listingSpec :: Spec
 listingSpec =
   describe "Listing the transactions" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
         -- Four payments: two in block 800000, one in block 800001, one in
         -- the mempool
         fourPayments pool = do
@@ -1297,7 +1296,7 @@ listingSpec =
 elsewhereSpec :: Spec
 elsewhereSpec =
   describe "The addresses of a transaction that another portfolio holds" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
         -- Portfolio 1 of the test wallet, created after portfolio 0, with
         -- its first receiving address given out under the label
         portfolio1GivesOut label = do
@@ -1786,7 +1785,7 @@ balanceSpec =
 wholeHistorySpec :: Spec
 wholeHistorySpec =
   describe "The whole history of a pool, as the journal reads it" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
         -- The pool with its first receiving address labelled "Rent", the
         -- payment and its spending, the 9000 left as the balance of its
         -- account, and the best block at 800002, as a sync leaves them
@@ -1842,7 +1841,7 @@ wholeHistorySpec =
 historySpec :: Spec
 historySpec =
   describe "The history of a coin" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
     it "shows the payment to a labelled address and its spending, newest first, through a reorganisation" $
       inDatabaseE $ do
         pool <- testPool

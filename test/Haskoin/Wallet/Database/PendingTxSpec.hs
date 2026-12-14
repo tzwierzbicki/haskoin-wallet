@@ -19,7 +19,6 @@ import Control.Monad (forM_)
 import Control.Monad.Except
 import Control.Monad.Trans (lift)
 import qualified Data.ByteString as BS
-import Data.Default (def)
 import Data.Either (isLeft)
 import Data.IORef (IORef, modifyIORef, newIORef, readIORef)
 import qualified Data.Map.Strict as Map
@@ -325,7 +324,7 @@ corePayment = do
 importingSpec :: Spec
 importingSpec =
   describe "Importing a pending transaction" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
     -- The coin of 20000 pays 8000 to another wallet and 11774 of change
     -- to the key of the account at /1/2000000000, where no wallet looks
     it "refuses a transaction whose change lies beyond the index 1000000 of its chain" $
@@ -645,7 +644,7 @@ importingSpec =
       inDatabaseE $ do
         (accId, _) <- testNewAcc
         fundAccount cfg accId
-        _ <- lockCoin =<< walletCoin def Nothing (OutPoint (txHash funding) 0)
+        _ <- lockCoin =<< walletCoin newConfig Nothing (OutPoint (txHash funding) 0)
         let spend = spendingTx [(txHash funding, 0)] [(otherAddr 3, 19000)]
         lift $
           dbShouldFailWith "The transaction spends the coin 14e52a55:0, which is locked by you: unlockcoin 14e52a55:0 unlocks it" $
@@ -654,7 +653,7 @@ importingSpec =
       inDatabaseE $ do
         (accId, _) <- testNewAcc
         fundAccount cfg accId
-        _ <- lockCoin =<< walletCoin def Nothing (OutPoint (txHash funding) 0)
+        _ <- lockCoin =<< walletCoin newConfig Nothing (OutPoint (txHash funding) 0)
         lift $
           dbShouldFailWith "A chosen coin does not exist or is not spendable" $
             payment cfg accId [OutPoint (txHash funding) 0] (otherAddr 0) 8000
@@ -863,7 +862,7 @@ importingSpec =
 listingSpec :: Spec
 listingSpec =
   describe "Listing the pending transactions" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
     it "lists them newest first, and after a given one when asked" $
       inDatabaseE $ do
         (accId, _) <- testNewAcc
@@ -955,7 +954,7 @@ listingSpec =
 namingSpec :: Spec
 namingSpec =
   describe "A pending transaction named by a command" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
     it "is found by its txid once signed" $
       inDatabaseE $ do
         (accId, _) <- testNewAcc
@@ -987,7 +986,7 @@ namingSpec =
 labellingSpec :: Spec
 labellingSpec =
   describe "Labelling a transaction" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
         -- Where the transactions of a labelling answer are, each with the
         -- label of its transaction
         labelsOf answered = [(place, txInfoLabel info) | (place, info) <- answered]
@@ -1046,7 +1045,7 @@ labellingSpec =
 sendingSpec :: Spec
 sendingSpec =
   describe "Sending a pending transaction" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
     it "marks it online once the store took it, and stores its raw transaction" $
       inDatabaseE $ do
         (accId, _) <- testNewAcc
@@ -1191,7 +1190,7 @@ sendingSpec =
 sendingFileSpec :: Spec
 sendingFileSpec =
   describe "Sending a signed transaction from a file" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
     it "sends the signed version of a transaction the wallet holds, and marks it online" $
       inDatabaseE $ do
         (accId, _) <- testNewAcc
@@ -1347,7 +1346,7 @@ sendingFileSpec =
 deletingSpec :: Spec
 deletingSpec =
   describe "Deleting a pending transaction" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
     it "abandons a sent transaction the store does not know, freeing its coin" $
       inDatabaseE $ do
         (accId, _) <- testNewAcc
@@ -1510,7 +1509,7 @@ conflictsSpec =
 droppedSpec :: Spec
 droppedSpec =
   describe "A payment of the pool that the store stopped listing" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
         -- 'funding' as the store reports it, in block 800000: somebody
         -- else paid 20000 to the first receiving address
         listed = storeTx (txHash funding) (Store.BlockRef 800000 1) [inputFrom (fakeTxHash 1, 0) (otherAddr 0) 21000] [outputTo (externalAddr 0) 20000] 1000
@@ -1642,7 +1641,7 @@ droppedSpec =
 fingerprintSpec :: Spec
 fingerprintSpec =
   describe "The seed a signed transaction names" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
         -- The payment of these tests, signed, its file naming the seed
         signedNaming fingerprint accId = do
           unsigned <- unsignedPayment cfg accId
@@ -1765,7 +1764,7 @@ testnetSpend =
 poolOfTxSpec :: Spec
 poolOfTxSpec =
   describe "The pool of a transaction to sign, show or import" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
         found = fmap fst
         -- The pool as the commands look for it, with the active portfolio
         -- of the database
@@ -1967,7 +1966,7 @@ poolOfTxSpec =
       inDatabaseE $ do
         portfolio <- testPortfolio
         activeM <- lift activePortfolioId
-        found (transactionPool cfg {configShownNetworks = [btc, bch, btcTest4]} activeM Nothing testnetSpend)
+        found (transactionPool (showingNetworks [btc, bch, btcTest4] cfg) activeM Nothing testnetSpend)
           `dbShouldBeE` Just (portfolioPool portfolio btcTest4)
 
     -- The default configuration shows btc and bch. Read as a transaction
@@ -1977,7 +1976,7 @@ poolOfTxSpec =
         _ <- testPortfolio
         activeM <- lift activePortfolioId
         lift $
-          dbShouldFailWith "The transaction is on btctest, btctest4, btcreg, bchtest3, bchtest4 and bchreg, which are hidden. To show one of them, run for instance: hw setconfig --show-network btctest" $
+          dbShouldFailWith "The transaction is on btctest, btctest4, btcreg, bchtest3, bchtest4 and bchreg, which are hidden. To show one of them, such as btctest, run this command, with the address of its haskoin-store for URL, or offline to work on it without a server:\n  hw setconfig --host btctest=URL" $
             transactionPool cfg activeM Nothing testnetSpend
 
     it "is refused when the file, or --network, names a hidden network, with the command that shows it" $
@@ -1985,7 +1984,7 @@ poolOfTxSpec =
         _ <- testPortfolio
         activeM <- lift activePortfolioId
         lift $
-          dbShouldFailWith "The transaction is on btctest4, which is hidden. To show btctest4, run: hw setconfig --show-network btctest4" $
+          dbShouldFailWith "The transaction is on btctest4, which is hidden. To show btctest4, run this command, with the address of its haskoin-store for URL, local for the indexer of hw, or offline to work on it without a server:\n  hw setconfig --host btctest4=URL" $
             transactionPool cfg activeM (Just btcTest4) testnetSpend
 
     -- A transaction between addresses of no portfolio stays outside the
@@ -2002,7 +2001,7 @@ poolOfTxSpec =
 rivalsSpec :: Spec
 rivalsSpec =
   describe "The pending transactions that hold a coin of a transaction read from a file" $ do
-    let cfg = def :: Config
+    let cfg = newConfig
         ofFile = TxSignData (spendingTx [(txHash funding, 0)] [(otherAddr 3, 19000)]) [funding] [legacyPath (Deriv :/ idx 0 :/ idx 0)] [] Nothing Nothing [] noLabel
         rivalsOf accId tsd = do
           pool <- poolOf accId

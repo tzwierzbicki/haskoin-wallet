@@ -17,7 +17,7 @@ import Haskoin
 import qualified Haskoin.Store.Data as Store
 import Haskoin.Util.Arbitrary hiding (arbitraryNetwork)
 import Haskoin.Wallet.Cli.Response
-import Haskoin.Wallet.Config (Server (..))
+import Haskoin.Wallet.Config (NetworkHost (..), Server (..))
 import Haskoin.Wallet.Contacts (Contact (..), Holder (..))
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Account
@@ -459,7 +459,7 @@ arbitraryActiveShown =
 arbitraryIndexerAnswer :: Gen IndexerAnswer
 arbitraryIndexerAnswer =
   oneof
-    [ IndexerStarted <$> indexerNetwork <*> arbitrary <*> arbitraryRunner <*> arbitraryServer,
+    [ IndexerStarted <$> indexerNetwork <*> arbitrary <*> arbitraryRunner <*> arbitraryHost,
       IndexerStopped <$> indexerNetwork,
       IndexerResync <$> indexerNetwork <*> arbitraryRunner,
       IndexerDeleted <$> indexerNetwork <*> (cs <$> arbitraryText) <*> (toInteger <$> chooseInt (0, maxBound)) <*> arbitrary,
@@ -468,8 +468,8 @@ arbitraryIndexerAnswer =
   where
     indexerNetwork = elements indexerNetworks
     arbitraryRunner = oneof [pure AsService, ByHand <$> resize 4 (listOf arbitraryText)]
-    -- The server of a network, as the configuration names it
-    arbitraryServer = elements [Nothing, Just LocalIndexer, Just (ServerAt "https://api.haskoin.com/btc/"), Just (ServerAt "http://localhost:3000/")]
+    -- The key of a network hw shows, as the configuration has it
+    arbitraryHost = elements [OfflineNetwork, ServedBy LocalIndexer, ServedBy (ServerAt "https://api.haskoin.com/btc/"), ServedBy (ServerAt "http://localhost:3000/")]
     arbitraryIndexerStatus =
       IndexerStatus
         <$> indexerNetwork
@@ -478,7 +478,7 @@ arbitraryIndexerAnswer =
         -- The states systemctl is-active gives, but for failed, which
         -- comes with the last lines
         <*> oneof [pure NoManager, pure NoUnit, UnitIs <$> elements ["active", "activating", "deactivating", "inactive", "reloading"], UnitFailed <$> resize 5 (listOf arbitraryText)]
-        <*> arbitraryServer
+        <*> arbitraryHost
         <*> oneof [Left <$> arbitraryText, Right <$> resize 3 (listOf arbitraryText)]
         <*> arbitraryMaybe (oneof [SyncRuns <$> arbitraryMaybe arbitrary <*> arbitraryMaybe arbitrary, SyncEnded <$> arbitrary])
         <*> (toInteger <$> chooseInt (0, 1000))
@@ -574,8 +574,7 @@ arbitraryResponse net =
         <*> (resize 3 $ listOf arbitraryNetwork)
         <*> (resize 3 $ listOf arbitraryFailedNetwork)
         <*> arbitraryMaybe arbitraryActiveAfter
-        <*> arbitraryMaybe arbitraryText
-        <*> resize 3 (listOf ((,) <$> arbitraryPortfolioRef <*> resize 2 (listOf1 arbitraryNetwork))),
+        <*> arbitraryMaybe arbitraryText,
       ResponseFees net <$> arbitraryFeeRates
     ]
 

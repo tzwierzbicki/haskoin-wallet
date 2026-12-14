@@ -418,7 +418,7 @@ healthSpec = do
       withServerRefusing 404 [r|{"error":"Not Found"}|] $ \url -> do
         storeOn <- uncheckedWebStores (storesAt (cs url))
         runExceptT (storeHealth (storeOn btc))
-          `shouldReturn` Left (Unhealthy ("There is no haskoin-store at " <> url <> ": the server answered its health check with 404 Not Found. Check the key host-btc of the configuration file. To leave btc without a server:\n  hw setconfig --host btc=none"))
+          `shouldReturn` Left (Unhealthy ("There is no haskoin-store at " <> url <> ": the server answered its health check with 404 Not Found. Check the key host-btc of the configuration file. To leave btc without a server:\n  hw setconfig --host btc=offline"))
 
     -- The same store, whose node does not answer its RPC
     it "of the web store tells a store whose JSON reports that it is not well" $

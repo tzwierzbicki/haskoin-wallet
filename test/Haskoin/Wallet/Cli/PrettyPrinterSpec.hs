@@ -31,7 +31,7 @@ import Haskoin.Wallet.Cli.PrettyPrinter
 import Haskoin.Wallet.Cli.PrettyPrinter.Indexer (indexerAnswerDoc)
 import Haskoin.Wallet.Cli.Response (AccountCounts (..), BackupFiles (..), ChangeFollowed (..), ChangeStop (..), Group (..), JournalSwitch (..), NewSecret (..), Response (..), TxEdit (..))
 import Haskoin.Wallet.Cli.Style (Style, errorDoc, renderPlain)
-import Haskoin.Wallet.Config (Server (..))
+import Haskoin.Wallet.Config (NetworkHost (..), Server (..))
 import Haskoin.Wallet.Config.View (View (..))
 import Haskoin.Wallet.Contacts (Contact (..), Holder (..))
 import Haskoin.Wallet.Database (DBAddress (..))
@@ -2045,15 +2045,15 @@ recoverSpec =
     -- The database had portfolio0 of wallet0, which stays active, and
     -- recover created wallet1
     it "says which portfolio is still active when the portfolios it recovered are not" $
-      take 2 <$> printedLines (ResponseRecover [btc] 10 (Just 1) [0] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing [])
+      take 2 <$> printedLines (ResponseRecover [btc] 10 (Just 1) [0] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing)
         `shouldReturn` ["Recovered portfolio0 of wallet1", "The active portfolio is still portfolio0 of wallet0."]
 
     it "says nothing of the active portfolio when it recovered none" $
-      printedLines (ResponseRecover [btc] 10 (Just 0) [] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing [])
+      printedLines (ResponseRecover [btc] 10 (Just 0) [] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing)
         `shouldReturn` ["No new portfolio of the mnemonic was paid on btc. The search ended after 10 portfolios in a row without a payment."]
 
     it "says what to check, on a line of its own, when it found nothing of a secret that takes a passphrase" $
-      printedLines (ResponseRecover [btc] 10 Nothing [] [] [] [] [] Nothing (Just "If this mnemonic was paid, check the passphrase: another passphrase, or none, gives another wallet.") [])
+      printedLines (ResponseRecover [btc] 10 Nothing [] [] [] [] [] Nothing (Just "If this mnemonic was paid, check the passphrase: another passphrase, or none, gives another wallet."))
         `shouldReturn` [ "No portfolio of the mnemonic was paid on btc. The search ended after 10 portfolios in a row without a payment.",
                          "If this mnemonic was paid, check the passphrase: another passphrase, or none, gives another wallet."
                        ]
@@ -2062,7 +2062,7 @@ recoverSpec =
     -- the syncs after it. The database had no portfolio, and portfolio0
     -- became active.
     it "answers with what it found and the active portfolio, then the syncs, the networks not served, and those left out with why" $
-      printedLines (ResponseRecover [btc] 10 (Just 0) [0] [quietSync] [] [btcTest4] [(bch, downStore)] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing [])
+      printedLines (ResponseRecover [btc] 10 (Just 0) [0] [quietSync] [] [btcTest4] [(bch, downStore)] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing)
         `shouldReturn` [ "Recovered portfolio0 of wallet0",
                          "portfolio0 of wallet0 is the active portfolio: the commands work in it.",
                          "",
@@ -2074,15 +2074,6 @@ recoverSpec =
                          "  hw setconfig --host NETWORK=URL",
                          "",
                          "bch  left out: The store at http://127.0.0.1:1/ did not answer"
-                       ]
-
-    -- portfolio0 holds coins on btc, and both portfolios have addresses
-    -- on networks the syncs leave out
-    it "names under the syncs each portfolio used on hidden networks, with those networks" $
-      drop 6 <$> printedLines (ResponseRecover [btc] 10 (Just 0) [1] [quietSync] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing [(PortfolioRef 0 0, [bch]), (PortfolioRef 0 1, [bch, bchTest4])])
-        `shouldReturn` [ "",
-                         "portfolio0  used on bch, which is hidden",
-                         "portfolio1  used on bch and bchtest4, which are hidden"
                        ]
 
 deletedSpec :: Spec
@@ -2104,7 +2095,7 @@ deletedSpec =
 -- | The state of an indexer of btc that follows the chain, at block
 -- 870000, as systemd runs it and hw asks it
 followingBtc :: IndexerStatus
-followingBtc = IndexerStatus btc "/home/someone/.hw/indexer/btc" IndexReady (UnitIs "active") (Just LocalIndexer) (Right []) (Just (SyncEnded 870000)) 0
+followingBtc = IndexerStatus btc "/home/someone/.hw/indexer/btc" IndexReady (UnitIs "active") (ServedBy LocalIndexer) (Right []) (Just (SyncEnded 870000)) 0
 
 -- | The row of the sync of an indexer of btc, as hw prints it
 syncRowOf :: Maybe SyncShown -> IO [String]
@@ -2126,14 +2117,14 @@ indexerSpec =
 
     -- Each check that fails or is degraded says why on a line of its own
     it "shows each check that does not pass under the one before it, and the server hw asks instead" $
-      drop 5 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {health = Right ["The first sync is at block 120000 of 870000.", "The mempool is not read yet."], asked = Just (ServerAt "https://api.haskoin.com/btc/")}]))
+      drop 5 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {health = Right ["The first sync is at block 120000 of 870000.", "The mempool is not read yet."], asked = ServedBy (ServerAt "https://api.haskoin.com/btc/")}]))
         `shouldReturn` [ "  Health  : The first sync is at block 120000 of 870000.",
                          "            The mempool is not read yet.",
                          "  Asked   : hw asks https://api.haskoin.com/btc/, not this indexer"
                        ]
 
     it "says that hw syncs nothing when the configuration names no server for the network" $
-      drop 6 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {asked = Nothing}]))
+      drop 6 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {asked = OfflineNetwork}]))
         `shouldReturn` ["  Asked   : no server, so hw does not sync btc"]
 
     -- The last lines of the journal say why it failed
@@ -2204,7 +2195,7 @@ indexerSpec =
     -- The first sync runs for hours: hw goes on asking the server the
     -- configuration names, until the user switches
     it "says that the indexer it set up runs as a service, and how to switch to it from the server hw asks" $
-      printedLines (ResponseIndexer (IndexerStarted btc True AsService (Just (ServerAt "https://api.haskoin.com/btc/"))))
+      printedLines (ResponseIndexer (IndexerStarted btc True AsService (ServedBy (ServerAt "https://api.haskoin.com/btc/"))))
         `shouldReturn` [ "The indexer of btc is set up.",
                          "",
                          "The indexer of btc runs in the background, as a service of systemd. Its first sync takes hours, or days. To see how far it is:",
@@ -2215,7 +2206,7 @@ indexerSpec =
                        ]
 
     it "says nothing of a switch when hw asks the indexer already" $
-      printedLines (ResponseIndexer (IndexerStarted btc False AsService (Just LocalIndexer)))
+      printedLines (ResponseIndexer (IndexerStarted btc False AsService (ServedBy LocalIndexer)))
         `shouldReturn` [ "The indexer of btc runs in the background, as a service of systemd. Its first sync takes hours, or days. To see how far it is:",
                          "  hw indexerstatus --network btc"
                        ]
@@ -2223,7 +2214,7 @@ indexerSpec =
     -- A computer without systemd of the user. The path is quoted, since
     -- the shell would split it at its space.
     it "gives the command line that runs the indexer when no service runs it, as the shell reads it" $
-      drop 2 <$> printedLines (ResponseIndexer (IndexerStarted btc True (ByHand ["/home/some one/bin/hw", "runindexer", "--network", "btc"]) (Just LocalIndexer)))
+      drop 2 <$> printedLines (ResponseIndexer (IndexerStarted btc True (ByHand ["/home/some one/bin/hw", "runindexer", "--network", "btc"]) (ServedBy LocalIndexer)))
         `shouldReturn` [ "This computer has no systemd of the user. Run the indexer with this command, in your own way, and keep it running:",
                          "  '/home/some one/bin/hw' runindexer --network btc"
                        ]
@@ -4244,27 +4235,18 @@ nextStepsSpec = do
     -- recover created portfolios 0 and 2 of wallet1, and portfolio0 of
     -- wallet0 stays active
     it "are the switch to the first portfolio recover created, when another one stays active" $
-      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just 1) [0, 2] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing []))
+      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just 1) [0, 2] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing))
         `shouldBe` Just ["To work in portfolio0 of wallet1, make it the active one:", "  hw switch 0 --wallet 1"]
 
     -- A new wallet always gets portfolio0, which becomes the active one
     -- in a database without a portfolio. recover found portfolio3 alone
     -- paid, and the user who lists the active portfolio would see nothing.
     it "are the switch to the portfolio recover found paid, when the empty portfolio0 of its new wallet became the active one" $
-      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just 0) [3] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing []))
+      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just 0) [3] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing))
         `shouldBe` Just ["To work in portfolio3 of wallet0, make it the active one:", "  hw switch 3 --wallet 0"]
 
-    -- Two portfolios are used on bchtest4, and one of them on bch too
-    it "are the one command that shows every hidden network recover found a portfolio used on, each network once" $
-      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just 0) [0] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing [(PortfolioRef 0 0, [bchTest4]), (PortfolioRef 0 1, [bch, bchTest4])]))
-        `shouldBe` Just ["To show bch and bchtest4:", "  hw setconfig --show-network bch --show-network bchtest4"]
-
-    it "are the switch to the portfolio recover found paid, then the command that shows the hidden network it is used on" $
-      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just 0) [3] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing [(PortfolioRef 0 3, [bch])]))
-        `shouldBe` Just ["To work in portfolio3 of wallet0, make it the active one:", "  hw switch 3 --wallet 0", "To show bch:", "  hw setconfig --show-network bch"]
-
     it "are none when recover made a portfolio it created the active one" $
-      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just 0) [0] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing []))
+      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just 0) [0] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing))
         `shouldBe` Nothing
 
     it "are the switch to the first portfolio importwallet created, when another one stays active" $
@@ -5152,7 +5134,7 @@ screenFixtures =
     ("bumpfee children", childrenDoc []),
     ("next steps", maybe mempty id (nextStepsPrinter (CommandImportWallet wholeFile "wallet.jsonl") (ResponseImport ((importedWith [] []) {reportCoinsMissing = 1}) Nothing))),
     ("address with change", maybe mempty id (nextStepsPrinter (CommandSync Nothing Incremental) (ResponseSync [quietSync {syncResTxUpdates = 2}] [] [] [] (Just (PortfolioRef 0 1))))),
-    ("setconfig", PP.vcat (keyRowsDoc [("shown-networks", "btc, bch, btctest4"), ("host-btc", "https://btc.haskoin.com/api")] <> [journalSwitchDoc (JournalSwitch True "/home/someone/.hw/journal.ledger")])),
+    ("setconfig", PP.vcat (keyRowsDoc [("host-btctest4", "offline"), ("host-btc", "https://btc.haskoin.com/api")] <> [journalSwitchDoc (JournalSwitch True "/home/someone/.hw/journal.ledger")])),
     ("recovered", recoveredDoc [btc, bch, btcTest4] 10 (Just 0) [0, 1, 2]),
     ("recovered none", recoveredDoc [btc, bch, btcTest4] 10 Nothing []),
     ("foreign funds", foreignFundsDoc (DefaultUnit UnitBitcoin) [(btc, ForeignFunds Bip49 0 3 70000), (btc, ForeignFunds Bip86 0 1 0)]),

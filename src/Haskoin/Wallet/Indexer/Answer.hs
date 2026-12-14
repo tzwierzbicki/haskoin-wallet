@@ -27,7 +27,7 @@ import Data.Aeson
 import Data.Aeson.Types (Pair, Parser)
 import Data.Text (Text)
 import Haskoin (BlockHeight, Network (..))
-import Haskoin.Wallet.Config (Server, hostOfText, hostText)
+import Haskoin.Wallet.Config (NetworkHost, hostOfText, hostText)
 import Haskoin.Wallet.Keys (networkNamed)
 
 -- | How the indexer of a network runs on this computer
@@ -42,9 +42,9 @@ data Runner
 -- | The answer of a command of the indexer
 data IndexerAnswer
   = -- | What startindexer did on a network: whether it set the index up
-    -- now, how the indexer runs, and the server that hw asks about the
-    -- network, as the configuration names it
-    IndexerStarted !Network !Bool !Runner !(Maybe Server)
+    -- now, how the indexer runs, and the key of the network in the
+    -- configuration: the server that hw asks about it, or offline
+    IndexerStarted !Network !Bool !Runner !NetworkHost
   | -- | stopindexer stopped the service of the indexer of the network
     IndexerStopped !Network
   | -- | resyncindexer asked for a new first sync, which the start of the
@@ -102,9 +102,9 @@ data IndexerStatus = IndexerStatus
     folder :: !FilePath,
     index :: !IndexShown,
     service :: !ServiceShown,
-    -- | the server that hw asks about the network, as the configuration
-    -- names it: this indexer, another server, or none
-    asked :: !(Maybe Server),
+    -- | the key of the network in the configuration: the server that hw
+    -- asks about it, this indexer or another, or offline
+    asked :: !NetworkHost,
     -- | what its health check says: why it does not answer, or the text
     -- of each check that fails or is degraded, none when it follows the
     -- chain

@@ -23,10 +23,9 @@
 -- ('storeFailureApart', 'syncEach'). A failure that is not the store's,
 -- such as the user who answers no to a question, still stops the command.
 --
--- The networks the configuration hides are worked on as the others are.
--- Hiding a network keeps it out of the answers, not out of the work
--- ("Haskoin.Wallet.Config"). This module reports every network, hidden or
--- not, and the commands leave the hidden ones out of what they answer.
+-- The commands give this module the networks hw shows alone. A hidden
+-- network has no server, and no command works on it
+-- ("Haskoin.Wallet.Config").
 module Haskoin.Wallet.Sync where
 
 import Conduit (MonadUnliftIO)
@@ -568,8 +567,7 @@ nothingToSyncAfter = SyncAfter [] Nothing
 syncPools :: (MonadUnliftIO m) => Config -> (Network -> Store) -> [Pool] -> SyncMode -> Watcher (DB m) -> ExceptT String (DB m) Synced
 syncPools cfg storeOn pools mode watch = do
   served <- liftIO $ servedNetworks (networkHost cfg) (checkingHealth (watch.status "sync") storeOn) networks
-  -- With no network to sync, the refusal names the networks hw shows
-  unless (null pools) $ liftEither $ requireSomeNetwork served {servedNot = onShownNetworks cfg id (servedNot served)}
+  unless (null pools) $ liftEither $ requireSomeNetwork served
   (results, failed) <- syncEach cfg storeOn [pool | pool <- pools, pool.poolNetwork `elem` servedUp served] mode watch
   return (Synced results (servedNot served) (servedDown served <> failed))
   where

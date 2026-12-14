@@ -20,7 +20,6 @@ import Control.Monad (forM_, replicateM_)
 import Control.Monad.Except (ExceptT, liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (MonadIO, liftIO)
 import Control.Monad.Trans (lift)
-import Data.Default (def)
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef, newIORef, readIORef, writeIORef)
 import Data.List (find, sort, sortOn)
 import qualified Data.Map.Strict as Map
@@ -33,7 +32,7 @@ import Data.Word (Word32, Word64, Word8)
 import qualified Database.Persist as P
 import Haskoin
 import qualified Haskoin.Store.Data as Store
-import Haskoin.Wallet.Config (Config (..), Server (..), networkHost, withNetworkHost)
+import Haskoin.Wallet.Config (Config (..), NetworkHost (..), Server (..), networkHost, withNetworkHost)
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Account
 import Haskoin.Wallet.Database.Address
@@ -68,7 +67,7 @@ spec = do
   -- btc at the public server, as the setup proposes. A message about the
   -- store of btc names that address. The tests hand sync a store of
   -- their own, so nothing is asked there.
-  let cfg = withNetworkHost btc (Just (ServerAt "https://api.haskoin.com/btc/")) def
+  let cfg = withNetworkHost btc (ServedBy (ServerAt "https://api.haskoin.com/btc/")) newConfig
       -- A store that reports every address used, as one that lies does
       everyAddressUsed = (toStore emptyStore) {storeBalances = \addrs -> return [Store.Balance addr 1000 0 1 1 1000 | addr <- addrs]}
       -- Portfolio 0 of the test wallet on Bitcoin, its pool there, with the

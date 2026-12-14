@@ -3,27 +3,27 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | The networks hw hides. A portfolio has accounts on eight networks, and
--- the key shown-networks of the configuration file lists those hw shows:
--- btc and bch in a new file. The others are hidden, not disabled.
+-- the key of each network in the configuration file says whether hw shows
+-- it: a server, local or offline shows it, and none, or no key, hides it.
+-- A hidden network keeps what the wallet has there, for the day the user
+-- shows it again.
 --
 -- What these tests hold hw to:
 --
--- * sync and recover still work on a hidden network, so that its funds
---   are there the day the user shows it. Their status line names it,
---   since it tells what the user is waiting for.
--- * Every answer leaves a hidden network out: portfolios, the listings,
---   and what sync and recover say once done, a store that is down
---   included, which is then no failure.
--- * A portfolio that is used on hidden networks alone is not said to
---   have no addresses. recover, which runs once, names the hidden
---   networks its portfolios are used on, with the command that shows
---   them.
+-- * A file that shows no network, or hides the default network, stops
+--   hw before it runs.
+-- * sync and recover ask no server about a hidden network: they leave it
+--   alone, and do not name it, even when its store is down.
+-- * Every answer leaves a hidden network out: portfolios and the
+--   listings. A portfolio that is used on hidden networks alone is not
+--   said to have no addresses.
 -- * A command cannot name a hidden network with --network, nor work on
 --   what the wallet has there alone, nor on an address that only hidden
 --   networks read. The refusal gives the command that shows the network.
 --   verifymsg is the exception: it reads anyone's address, on a hidden
 --   network too, since it reads nothing of the wallet.
--- * setconfig shows and hides networks, and never hides the default one.
+-- * setconfig --host shows and hides networks, and never hides the
+--   default one.
 --
 -- The homes of these tests set the networks they show ('setShownNetworks').
 -- Most hide Bitcoin Cash, whose addresses no other network shares, with
@@ -34,8 +34,6 @@
 -- "Haskoin.Wallet.Workflow.CommandLineSpec".
 module Haskoin.Wallet.Workflow.HiddenNetworksSpec (spec) where
 
-import Control.Monad (void)
-import Data.Text (Text)
 import qualified Data.Text as Text
 import Haskoin
 import Haskoin.Wallet.Cli.Response (Response (..))
@@ -77,12 +75,13 @@ newHomeSpec :: Spec
 newHomeSpec =
   describe "The networks hw shows in a new home" $ do
     -- The home of a test comes with a configuration file that shows
-    -- every network. This one sets nothing, so every default applies.
-    it "are btc and bch, with a configuration file that does not say" $
+    -- every network. This one sets nothing: hw would show no network.
+    it "cannot be none: an empty configuration file stops hw before it runs, with the line to add" $
       withHome $ \home -> do
         writeFile (home </> ".hw" </> "config.toml") ""
-        run <- hw home ["showconfig", "--shown-networks"] []
-        runOut run `shouldBe` "shown-networks: btc, bch\nRead from " <> Text.pack (home </> ".hw" </> "config.toml") <> "\n"
+        run <- hw home ["portfolios"] []
+        runExit run `shouldBe` ExitFailure 1
+        run `shouldSatisfy` printedSentence "since it shows no network: no key such as \"host-btc\" names a server, \"local\" or \"offline\". Add a line for each network you work with, as in:"
 
     it "must include the default network: a file that hides it stops hw before it runs, naming the keys to change" $
       withHome $ \home -> do
@@ -90,20 +89,21 @@ newHomeSpec =
         setDefaultNetwork home (Just "btctest4")
         run <- hw home ["portfolios"] []
         runExit run `shouldBe` ExitFailure 1
-        run `shouldSatisfy` printed "the key \"default-network\" names btctest4, which the key \"shown-networks\" does not list. Add \"btctest4\" to \"shown-networks\", or set \"default-network\" to \"btc\" or \"bch\""
+        run `shouldSatisfy` printedSentence "the key \"default-network\" names btctest4, which is hidden, since the key \"host-btctest4\" is \"none\". Set \"host-btctest4\" to a server, \"local\" or \"offline\", or set \"default-network\" to \"btc\" or \"bch\""
 
 {- A hidden network named with --network -}
 
 namedSpec :: Spec
 namedSpec =
   describe "A hidden network named with --network" $ do
+    let showBtcTest4 = "The network btctest4 is hidden. hw shows btc and bch. To show btctest4 too, run this command, with the address of its haskoin-store for URL, local for the indexer of hw, or offline to work on it without a server:\n  hw setconfig --host btctest4=URL"
     -- The home has no portfolio: the refusal comes before receive looks
     -- for one
     it "is refused before the command runs, with the networks hw shows and the command that shows it" $
       withHome $ \home -> do
         setShownNetworks home ["btc", "bch"]
         (errorOf <$> hwJson home ["receive", "--network", "btctest4"] [])
-          `shouldReturn` Right "The network btctest4 is hidden. hw shows btc and bch. To show btctest4 too, run: hw setconfig --show-network btctest4"
+          `shouldReturn` Right showBtcTest4
 
     it "makes the command exit with 1" $
       withHome $ \home -> do
@@ -117,7 +117,7 @@ namedSpec =
         setShownNetworks home ["btc", "bch"]
         newTestPortfolio home
         (errorOf <$> hwJson home ["send", fixedTo (otherAddr 0) "0.0002", "--network", "btctest4", "--fee-rate", "10"] seedOnce)
-          `shouldReturn` Right "The network btctest4 is hidden. hw shows btc and bch. To show btctest4 too, run: hw setconfig --show-network btctest4"
+          `shouldReturn` Right showBtcTest4
 
     -- sendall sends every coin, so it must not send those of a network
     -- the user hid
@@ -126,90 +126,85 @@ namedSpec =
         setShownNetworks home ["btc", "bch"]
         newTestPortfolio home
         (errorOf <$> hwJson home ["sendall", textOf (otherAddr 0), "--network", "btctest4", "--fee-rate", "10"] seedOnce)
-          `shouldReturn` Right "The network btctest4 is hidden. hw shows btc and bch. To show btctest4 too, run: hw setconfig --show-network btctest4"
+          `shouldReturn` Right showBtcTest4
 
-    -- sync works on the hidden networks without the option
     it "is refused by sync too, which names one network with --network" $
       withHome $ \home -> do
         setShownNetworks home ["btc", "bch"]
         newTestPortfolio home
         (errorOf <$> hwJson home ["sync", "--network", "btctest4"] [])
-          `shouldReturn` Right "The network btctest4 is hidden. hw shows btc and bch. To show btctest4 too, run: hw setconfig --show-network btctest4"
+          `shouldReturn` Right showBtcTest4
 
-    it "is taken once setconfig --show-network shows it" $
+    it "is taken once setconfig --host shows it, offline" $
       withHome $ \home -> do
         setShownNetworks home ["btc", "bch"]
         newTestPortfolio home
-        _ <- answer home ["setconfig", "--show-network", "btctest4"] []
+        _ <- answer home ["setconfig", "--host", "btctest4=offline"] []
         (placeOf <$> hwJson home ["receive", "--network", "btctest4"] []) `shouldReturn` Right (Place mainPortfolioRef btcTest4)
 
 {- setconfig -}
 
 setConfigSpec :: Spec
 setConfigSpec =
-  describe "The networks setconfig shows and hides" $ do
+  describe "The networks setconfig --host shows and hides" $ do
     let showingBtcAndBch home = setShownNetworks home ["btc", "bch"]
-        shownIn home = configKeyOf home "shown-networks"
-        names = Just . Toml.List . map Toml.Text :: [Text] -> Maybe Toml.Value
-    -- btcreg is typed first, and comes after btctest4 in a portfolio
-    it "are written whole to the key shown-networks, in the order of the networks of a portfolio" $
+        hostIn home name = configKeyOf home ("host-" <> name)
+    it "gain a network given offline, written to its key" $
       withHome $ \home -> do
         showingBtcAndBch home
-        _ <- answer home ["setconfig", "--show-network", "btcreg", "--show-network", "btctest4"] []
-        shownIn home `shouldReturn` names ["btc", "bch", "btctest4", "btcreg"]
+        _ <- answer home ["setconfig", "--host", "btctest4=offline"] []
+        hostIn home "btctest4" `shouldReturn` Just "offline"
 
-    it "are said whole in the answer, with the file they were written to" $
+    it "say the key of a network they gain in the answer, with the file it was written to" $
       withHome $ \home -> do
         showingBtcAndBch home
-        run <- hw home ["setconfig", "--show-network", "btctest4"] []
-        runOut run `shouldBe` "shown-networks: btc, bch, btctest4\nWritten to " <> Text.pack (home </> ".hw" </> "config.toml") <> "\n"
+        run <- hw home ["setconfig", "--host", "btctest4=offline"] []
+        runOut run `shouldBe` "host-btctest4: offline\nWritten to " <> Text.pack (home </> ".hw" </> "config.toml") <> "\n"
 
-    it "lose the network --hide-network names" $
+    it "gain a network given a server, which a command may then name" $
       withHome $ \home -> do
         showingBtcAndBch home
-        _ <- answer home ["setconfig", "--hide-network", "bch"] []
-        shownIn home `shouldReturn` names ["btc"]
+        newTestPortfolio home
+        _ <- answer home ["setconfig", "--host", "btctest4=http://localhost:3000/"] []
+        (placeOf <$> hwJson home ["receive", "--network", "btctest4"] []) `shouldReturn` Right (Place mainPortfolioRef btcTest4)
 
-    it "stay as they are when --show-network names one of them" $
+    it "lose a network given none, which a command can then name no more" $
       withHome $ \home -> do
         showingBtcAndBch home
-        _ <- answer home ["setconfig", "--show-network", "bch"] []
-        shownIn home `shouldReturn` names ["btc", "bch"]
+        _ <- answer home ["setconfig", "--host", "bch=none"] []
+        hostIn home "bch" `shouldReturn` Just "none"
+        (errorOf <$> hwJson home ["receive", "--network", "bch"] [])
+          `shouldReturn` Right "The network bch is hidden. hw shows btc. To show bch too, run this command, with the address of its haskoin-store for URL, local for the indexer of hw, or offline to work on it without a server:\n  hw setconfig --host bch=URL"
 
     -- The default network of the home is btc
     it "keep the default network: hiding it is refused, with the command that names another default" $
       withHome $ \home -> do
         showingBtcAndBch home
-        (errorOf <$> hwJson home ["setconfig", "--hide-network", "btc"] [])
-          `shouldReturn` Right "The network btc is the default network, which hw always shows. To hide it, name another default in the same command, as in: hw setconfig --hide-network btc --network bch"
-        shownIn home `shouldReturn` names ["btc", "bch"]
+        earlier <- hostIn home "btc"
+        (errorOf <$> hwJson home ["setconfig", "--host", "btc=none"] [])
+          `shouldReturn` Right "The network btc is the default network, which hw always shows. To hide it, name another default in the same command, as in:\n  hw setconfig --host btc=none --network bch"
+        hostIn home "btc" `shouldReturn` earlier
 
     it "lose the default network when --network names another default in the same command" $
       withHome $ \home -> do
         showingBtcAndBch home
-        _ <- answer home ["setconfig", "--hide-network", "btc", "--network", "bch"] []
-        shownIn home `shouldReturn` names ["bch"]
+        _ <- answer home ["setconfig", "--host", "btc=none", "--network", "bch"] []
+        hostIn home "btc" `shouldReturn` Just "none"
         configKeyOf home "default-network" `shouldReturn` Just (Toml.Text "bch")
 
     it "do not take a hidden network as the default: it is refused, with the command that shows it too" $
       withHome $ \home -> do
         showingBtcAndBch home
         (errorOf <$> hwJson home ["setconfig", "--network", "btctest4"] [])
-          `shouldReturn` Right "The network btctest4 is hidden, and the default network must be one hw shows. To show it and make it the default, run: hw setconfig --show-network btctest4 --network btctest4"
+          `shouldReturn` Right "The network btctest4 is hidden, and the default network must be one hw shows. To show it and make it the default, run this command, with the address of its haskoin-store for URL, local for the indexer of hw, or offline to work on it without a server:\n  hw setconfig --host btctest4=URL --network btctest4"
         configKeyOf home "default-network" `shouldReturn` Just (Toml.Text "btc")
 
-    it "take a hidden network as the default when --show-network shows it in the same command" $
+    it "take a hidden network as the default when --host shows it in the same command" $
       withHome $ \home -> do
         showingBtcAndBch home
-        _ <- answer home ["setconfig", "--show-network", "btctest4", "--network", "btctest4"] []
-        shownIn home `shouldReturn` names ["btc", "bch", "btctest4"]
+        _ <- answer home ["setconfig", "--host", "btctest4=offline", "--network", "btctest4"] []
+        hostIn home "btctest4" `shouldReturn` Just "offline"
         configKeyOf home "default-network" `shouldReturn` Just (Toml.Text "btctest4")
-
-    it "cannot gain and lose the same network in one command" $
-      withHome $ \home -> do
-        showingBtcAndBch home
-        (errorOf <$> hwJson home ["setconfig", "--show-network", "btctest4", "--hide-network", "btctest4"] [])
-          `shouldReturn` Right "The network btctest4 is given to both --show-network and --hide-network"
 
 {- The answers -}
 
@@ -273,7 +268,7 @@ answersSpec = do
     it "shows its funds again once the network is shown" $
       withChain (confirmedChain cashCoinTx) $ \home _ -> do
         cashThenHidden home
-        _ <- answer home ["setconfig", "--show-network", "bch"] []
+        setShownNetworks home ["btc", "bch"]
         (spendableOn bch <$> hwJson home ["portfolios"] []) `shouldReturn` Right [(mainPortfolioRef, 50000)]
 
   describe "The hidden networks in the answer of newportfolio" $
@@ -292,7 +287,8 @@ answersSpec = do
 lookedForSpec :: Spec
 lookedForSpec =
   describe "What the user names that the wallet has on a hidden network alone" $ do
-    let showBch = "To show bch, run: hw setconfig --show-network bch"
+    let showBch = "To show bch, run this command, with the address of its haskoin-store for URL, local for the indexer of hw, or offline to work on it without a server:\n  hw setconfig --host bch=URL"
+        showBtcTest = "To show one of them, such as btctest, run this command, with the address of its haskoin-store for URL, or offline to work on it without a server:\n  hw setconfig --host btctest=URL"
     it "is an address refused, with its network and the command that shows it" $
       withChain (confirmedChain cashCoinTx) $ \home _ -> do
         cashThenHidden home
@@ -331,7 +327,7 @@ lookedForSpec =
         _ <- answer home ["receive", "--network", "btctest4"] []
         setShownNetworks home ["btc", "bch"]
         (errorOf <$> hwJson home ["show", "mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih"] [])
-          `shouldReturn` Right "The address mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih is on btctest and btctest4, which are hidden. To show one of them, run for instance: hw setconfig --show-network btctest"
+          `shouldReturn` Right ("The address mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih is on btctest and btctest4, which are hidden. " <> showBtcTest)
 
     -- The address is of nobody the wallet knows. The six test networks
     -- read it, and all are hidden. newcontact would refuse it, so show
@@ -341,14 +337,14 @@ lookedForSpec =
         newTestPortfolio home
         setShownNetworks home ["btc", "bch"]
         (errorOf <$> hwJson home ["show", "mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih"] [])
-          `shouldReturn` Right "The address mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih is on btctest, btctest4, btcreg, bchtest3, bchtest4 and bchreg, which are hidden. To show one of them, run for instance: hw setconfig --show-network btctest"
+          `shouldReturn` Right ("The address mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih is on btctest, btctest4, btcreg, bchtest3, bchtest4 and bchreg, which are hidden. " <> showBtcTest)
 
     it "is an address of somebody else that only hidden networks read, refused by label the same way" $
       withHome $ \home -> do
         newTestPortfolio home
         setShownNetworks home ["btc", "bch"]
         (errorOf <$> hwJson home ["label", "mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih", "rent"] [])
-          `shouldReturn` Right "The address mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih is on btctest, btctest4, btcreg, bchtest3, bchtest4 and bchreg, which are hidden. To show one of them, run for instance: hw setconfig --show-network btctest"
+          `shouldReturn` Right ("The address mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih is on btctest, btctest4, btcreg, bchtest3, bchtest4 and bchreg, which are hidden. " <> showBtcTest)
 
     -- With both shown, show asks for --network. With btctest hidden, the
     -- address is on one network as far as hw shows: btctest4.
@@ -396,24 +392,26 @@ syncSpec =
     let showingBtc home = do
           newTestPortfolio home
           setShownNetworks home ["btc"]
-    -- The sync finds the address paid on bch by itself, within the gap
-    it "still syncs it: its funds are there once the network is shown, with no other sync" $
+    -- The address paid on bch is within the gap: a sync of bch finds it
+    -- by itself
+    it "leaves it alone: its funds wait for a sync once the network is shown" $
       withChain (confirmedChain cashCoinTx) $ \home _ -> do
         showingBtc home
         _ <- answer home ["sync"] []
         setShownNetworks home ["btc", "bch"]
-        (spendableOn bch <$> hwJson home ["portfolios"] []) `shouldReturn` Right [(mainPortfolioRef, 50000)]
+        (spendableOn bch <$> hwJson home ["portfolios"] []) `shouldReturn` Right [(mainPortfolioRef, 0)]
+        (spendableOn bch <$> hwJson home ["sync"] []) `shouldReturn` Right [(mainPortfolioRef, 50000)]
 
     it "gives no sync of it in its answer" $
       withChain (confirmedChain cashCoinTx) $ \home _ -> do
         showingBtc home
         (fmap (map ((.name) . placeNetwork . fst)) . syncedOf <$> hwJson home ["sync"] []) `shouldReturn` Right ["btc"]
 
-    it "names it on the status line of a terminal, which tells what the user is waiting for" $
+    it "does not name it on the status line of a terminal" $
       withChain (confirmedChain cashCoinTx) $ \home _ -> do
         showingBtc home
         run <- hwOnTerminal [] home ["sync"] []
-        runErr run `shouldSatisfy` Text.isInfixOf "\rportfolio0 bch: checking the store\ESC[0K"
+        runErr run `shouldNotSatisfy` Text.isInfixOf "portfolio0 bch"
 
     it "does not name it as not synced when its store is down" $
       withChainDownOn [bch] paidChain $ \home _ -> do
@@ -440,20 +438,21 @@ recoverSpec :: Spec
 recoverSpec =
   describe "recover with a hidden network" $ do
     -- portfolio0 of the test mnemonic was paid on bch, and nowhere else
-    it "still searches it: a portfolio that was paid there alone is found" $
+    it "does not search it: a portfolio that was paid there alone is not found" $
       withChain (confirmedChain cashCoinTx) $ \home _ -> do
         setShownNetworks home ["btc"]
-        (recoveredOf <$> hwJson home ["recover"] seedOnce) `shouldReturn` Right (Just 0, [0])
+        (recoveredOf <$> hwJson home ["recover"] seedOnce) `shouldReturn` Right (Nothing, [])
 
     it "names the shown networks alone as searched" $
       withChain (confirmedChain cashCoinTx) $ \home _ -> do
         setShownNetworks home ["btc"]
         (searchedOf <$> hwJson home ["recover"] seedOnce) `shouldReturn` Right ["btc"]
 
-    it "gives no sync of it in its answer" $
+    -- The same payment, found once bch is shown
+    it "searches it once the network is shown" $
       withChain (confirmedChain cashCoinTx) $ \home _ -> do
-        setShownNetworks home ["btc"]
-        (fmap (map ((.name) . placeNetwork . fst)) . syncedOf <$> hwJson home ["recover"] seedOnce) `shouldReturn` Right ["btc"]
+        setShownNetworks home ["btc", "bch"]
+        (recoveredOf <$> hwJson home ["recover"] seedOnce) `shouldReturn` Right (Just 0, [0])
 
     it "does not name it as left out when its store is down" $
       withChainDownOn [bch] paidChain $ \home _ -> do
@@ -465,42 +464,3 @@ recoverSpec =
         setShownNetworks home ["btc"]
         run <- hw home ["recover"] seedOnce
         runExit run `shouldBe` ExitSuccess
-
-    -- portfolio0 was paid 50000 on bch alone. recover runs once: its
-    -- answer says where the portfolio is used, and how to see it.
-    it "names the hidden network its portfolio is used on, under the syncs, then the command that shows it" $
-      withChain (confirmedChain cashCoinTx) $ \home _ -> do
-        setShownNetworks home ["btc"]
-        run <- hw home ["recover"] seedOnce
-        Text.lines (runOut run)
-          `shouldBe` [ "Recovered portfolio0 of wallet0",
-                       "portfolio0 of wallet0 is the active portfolio: the commands work in it.",
-                       "",
-                       "portfolio0  nothing on btc",
-                       "",
-                       "portfolio0  used on bch, which is hidden",
-                       "",
-                       "To show bch:",
-                       "  hw setconfig --show-network bch"
-                     ]
-
-    it "gives in JSON the portfolio and the hidden network it is used on" $
-      withChain (confirmedChain cashCoinTx) $ \home _ -> do
-        setShownNetworks home ["btc"]
-        (usedOnHiddenOf <$> hwJson home ["recover"] seedOnce) `shouldReturn` Right [(mainPortfolioRef, ["bch"])]
-
-    -- The same payment, with btc and bch shown and the test networks
-    -- hidden: no portfolio is used on a hidden network
-    it "names no hidden network when its portfolios are used on shown networks alone" $
-      withChain (confirmedChain cashCoinTx) $ \home _ -> do
-        setShownNetworks home ["btc", "bch"]
-        run <- hw home ["recover"] seedOnce
-        runOut run `shouldNotSatisfy` Text.isInfixOf "hidden"
-
-    -- The funds are kept in the database all the same
-    it "leaves what it found there for the day the network is shown" $
-      withChain (confirmedChain cashCoinTx) $ \home _ -> do
-        setShownNetworks home ["btc"]
-        void $ answer home ["recover"] seedOnce
-        setShownNetworks home ["btc", "bch"]
-        (spendableOn bch <$> hwJson home ["portfolios"] []) `shouldReturn` Right [(mainPortfolioRef, 50000)]

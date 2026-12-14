@@ -106,7 +106,7 @@ cmdStartIndexer cfg netM yes =
         other -> throwError (unusableIndex cfg net other)
     added <- liftEitherIO (writeAccounts cfg net descriptors)
     runner <- startRunner net manager hw (not setUp && not (null added))
-    return (ResponseIndexer (IndexerStarted net setUp runner (networkServer cfg net)))
+    return (ResponseIndexer (IndexerStarted net setUp runner (hostOf cfg net)))
 
 -- | The program of the node that a set-up runs, found or downloaded,
 -- after the question of the set-up: the room it needs, the node it runs,
@@ -245,7 +245,7 @@ statusOf cfg net = do
         folder = folder,
         index = shownIndex,
         service = shownService,
-        asked = networkServer cfg net,
+        asked = hostOf cfg net,
         health = either (Left . cs) (Right . failingTexts) report,
         sync = either (const Nothing) syncShown report,
         refused = either (const 0) refusedAddresses report

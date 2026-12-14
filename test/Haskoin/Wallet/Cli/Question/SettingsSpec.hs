@@ -13,7 +13,7 @@ import Haskoin.Wallet.Amounts (AmountUnit (..))
 import Haskoin.Wallet.Cli.Question
 import Haskoin.Wallet.Cli.Question.Menu (Row (..))
 import Haskoin.Wallet.Cli.Question.Settings
-import Haskoin.Wallet.Config (Server (..))
+import Haskoin.Wallet.Config (NetworkHost (..), Server (..))
 import Haskoin.Wallet.Config.View (View (..))
 import Haskoin.Wallet.Keys (AccountKind (..))
 import Haskoin.Wallet.Testnet3 (btcTestnet3)
@@ -141,46 +141,50 @@ serverSpec :: Spec
 serverSpec =
   describe "An answer that is written, about the server" $ do
     it "is the address of a server that starts with https://" $
-      readHost btc "https://store.example.org/" `shouldBe` Right (Just (ServerAt "https://store.example.org/"))
+      readHost btc "https://store.example.org/" `shouldBe` Right (ServedBy (ServerAt "https://store.example.org/"))
 
     -- A haskoin-store on the same computer
     it "is the address of a server that starts with http://" $
-      readHost btc "http://localhost:3000/" `shouldBe` Right (Just (ServerAt "http://localhost:3000/"))
+      readHost btc "http://localhost:3000/" `shouldBe` Right (ServedBy (ServerAt "http://localhost:3000/"))
 
-    it "is no server for the word none, in capitals too" $
-      (readHost btc <$> ["none", "None", "NONE"]) `shouldBe` [Right Nothing, Right Nothing, Right Nothing]
+    it "is no server for the word offline, in capitals too" $
+      (readHost btc <$> ["offline", "Offline", "OFFLINE"]) `shouldBe` [Right OfflineNetwork, Right OfflineNetwork, Right OfflineNetwork]
+
+    -- The network is one the user chose to show in the first question
+    it "is refused for the word none, which hides the network" $
+      readHost btc "none" `shouldBe` Left "The word none hides a network. To hide btc, leave it out of the networks of the first question"
 
     -- hw can send a request to a web address only
     it "is refused as an address without http:// or https://" $
-      readHost btc "localhost:3000" `shouldBe` Left "Type the address of a server, which starts with http:// or https://, local for the indexer of hw, or none for no server"
+      readHost btc "localhost:3000" `shouldBe` Left "Type the address of a server, which starts with http:// or https://, local for the indexer of hw, or offline for no server"
 
     it "is refused as an address that names no server after https://" $
-      readHost btc "https://" `shouldBe` Left "Type the address of a server, which starts with http:// or https://, local for the indexer of hw, or none for no server"
+      readHost btc "https://" `shouldBe` Left "Type the address of a server, which starts with http:// or https://, local for the indexer of hw, or offline for no server"
 
     it "is refused as an address with a space" $
-      readHost btc "https://store.example.org/ now" `shouldBe` Left "Type the address of a server, which starts with http:// or https://, local for the indexer of hw, or none for no server"
+      readHost btc "https://store.example.org/ now" `shouldBe` Left "Type the address of a server, which starts with http:// or https://, local for the indexer of hw, or offline for no server"
 
     it "shows the address the question starts on as it is" $
-      (hostEntry btc (Just (ServerAt "http://localhost:3000/"))).entryName (Just (ServerAt "http://localhost:3000/")) `shouldBe` "http://localhost:3000/"
+      (hostEntry btc (ServedBy (ServerAt "http://localhost:3000/"))).entryName (ServedBy (ServerAt "http://localhost:3000/")) `shouldBe` "http://localhost:3000/"
 
-    it "shows none for a question that starts on no server" $
-      (hostEntry btcRegTest Nothing).entryName Nothing `shouldBe` "none"
+    it "shows offline for a question that starts on no server" $
+      (hostEntry btcRegTest OfflineNetwork).entryName OfflineNetwork `shouldBe` "offline"
 
     it "is asked about one network, which the question names" $
-      (hostEntry bch Nothing).entryTitle `shouldBe` "Which server does hw ask about bch?"
+      (hostEntry bch OfflineNetwork).entryTitle `shouldBe` "Which server does hw ask about bch?"
 
     it "is asked with the address of the public server for a network it has" $
-      (hostEntry bch Nothing).entryWhy
-        `shouldBe` "hw asks a haskoin-store server which transactions paid your addresses on bch, and sends your transactions through it. The server sees the addresses hw asks about. Type the full address of the haskoin-store of bch: hw asks that address as it is, and adds nothing to it. The public server of bch is https://api.haskoin.com/bch/. Type local for the indexer that hw runs on this computer, which hw startindexer starts: no other server then sees your addresses. Type none for no server: sync then leaves bch alone."
+      (hostEntry bch OfflineNetwork).entryWhy
+        `shouldBe` "hw asks a haskoin-store server which transactions paid your addresses on bch, and sends your transactions through it. The server sees the addresses hw asks about. Type the full address of the haskoin-store of bch: hw asks that address as it is, and adds nothing to it. The public server of bch is https://api.haskoin.com/bch/. Type local for the indexer that hw runs on this computer, which hw startindexer starts: no other server then sees your addresses. Type offline for no server, as on a computer that signs offline: hw shows bch, and sync leaves it alone."
 
     it "is asked with a word that the public server does not have the network, for a regtest chain" $
-      (hostEntry btcRegTest Nothing).entryWhy
-        `shouldBe` "hw asks a haskoin-store server which transactions paid your addresses on btcreg, and sends your transactions through it. The server sees the addresses hw asks about. Type the full address of the haskoin-store of btcreg: hw asks that address as it is, and adds nothing to it. The public server does not have btcreg, so give a server of your own, as in http://localhost:3000/. Type local for the indexer that hw runs on this computer, which hw startindexer starts: no other server then sees your addresses. Type none for no server: sync then leaves btcreg alone."
+      (hostEntry btcRegTest OfflineNetwork).entryWhy
+        `shouldBe` "hw asks a haskoin-store server which transactions paid your addresses on btcreg, and sends your transactions through it. The server sees the addresses hw asks about. Type the full address of the haskoin-store of btcreg: hw asks that address as it is, and adds nothing to it. The public server does not have btcreg, so give a server of your own, as in http://localhost:3000/. Type local for the indexer that hw runs on this computer, which hw startindexer starts: no other server then sees your addresses. Type offline for no server, as on a computer that signs offline: hw shows btcreg, and sync leaves it alone."
 
     -- The indexer of hw does not run on testnet3
     it "is asked with local for a network the indexer of hw runs on, and without it on testnet3" $
-      [(hostEntry btc Nothing).entryPrompt, (hostEntry btcTestnet3 Nothing).entryPrompt]
-        `shouldBe` ["Server of btc, local or none", "Server of btctest, or none"]
+      [(hostEntry btc OfflineNetwork).entryPrompt, (hostEntry btcTestnet3 OfflineNetwork).entryPrompt]
+        `shouldBe` ["Server of btc, local or offline", "Server of btctest, or offline"]
 
     it "is a gap from 1 to 1000" $
       ((gapEntry 20).entryRead <$> ["1", "20", "1000"]) `shouldBe` [Right 1, Right 20, Right 1000]

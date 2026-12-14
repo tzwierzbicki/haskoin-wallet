@@ -36,12 +36,12 @@ maintainer.
 - A setting with a key for each network, as the servers (`host-btc`): a
   `ProposedOfNetwork` in `configSettings`, a list for each network in `Config`
   (`configHosts`) and in `SetConfig` (`hosts`), and a question for each shown
-  network in `askSettings`.
+  network in `askSettings`. The first question writes `none` for a network
+  unchecked; `optionsOfAnswers` writes nothing for a hidden network with no key.
 
 ## Tests
 
-- The file of a test home sets the default network, the networks shown and
-  the eight servers. A first `setconfig` with `keepAll` writes the nine other
+- The file of a test home sets the default network and the eight servers. A first `setconfig` with `keepAll` writes the nine other
   keys. A test of one written key, or of "Nothing changed", runs that first.
 - The setup reads five lines, the fifth `indexer` or `servers` (not asked when
   no network chosen has the indexer), then a server for each network chosen
@@ -49,7 +49,8 @@ maintainer.
   default, `hw home [] ["", "", "", "", ""]`. With fewer, the input ends
   before the answer and nothing is written. On a terminal, the fifth is a
   menu, and each server a step that waits for "Server of NET, ". The prompt
-  is "local or none" where the indexer runs, "or none" on testnet3.
+  is "local or offline" where the indexer runs, "or offline" on testnet3. The
+  word `none` is refused there: a test of it types one more line.
 - One network shown: the default network is not asked (`askOneIfSeveral`,
   `Cli/Question.hs`), in the setup and in `setconfig`. A test then types one
   line less and presses Enter on one menu less, or waits 60 seconds.

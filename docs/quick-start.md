@@ -23,9 +23,8 @@ every answer later.
 
    A wallet of hw has accounts on eight networks: Bitcoin, Bitcoin Cash, and
    three test networks of each. hw shows the networks you check here, and hides
-   the others. A hidden network is left out of every answer, and no command can
-   name it. It is not lost. hw keeps it up to date when it has a server, and you
-   can show it later.
+   the others. A hidden network is left out of every answer, no command can name
+   it, and hw asks no server about it. It is not lost: you can show it later.
 
   > [x] btc       Bitcoin
     [x] bch       Bitcoin Cash
@@ -96,17 +95,16 @@ choice.
 Press Enter for the [indexer](indexer.md#the-indexer). With `servers`, a line
 to type follows for each network you chose. Enter there takes the public
 server, which is between the brackets. Type the address of your own
-haskoin-store if you run one, `local` for the indexer, or `none`. The public
-server has `btc`, `bch`, `btctest4` and `bchtest4`. For another network, the
-brackets hold `none`. A network you did not choose gets no question and no
-server.
+haskoin-store if you run one, `local` for the indexer, or `offline` for no
+server. The public server has `btc`, `bch`, `btctest4` and `bchtest4`. For
+another network, the brackets hold `offline`. A network you did not choose
+gets no question: it stays hidden.
 
 `hw` then writes your answers to its configuration file, and says so. Here
 the answer to the third question was `bip84`:
 
 ```console
 hw is set up. Your settings were written to /home/you/.hw/config.toml
-shown-networks : btc, bch
 default-network: btc
 default-type   : bip84
 journal        : false
@@ -205,7 +203,9 @@ same way.
 
 ## Signing on an offline computer
 
-1. On the offline computer, create the wallet and export its public keys:
+1. On the offline computer, create the wallet and export its public keys. In
+   its [setup](#set-up-hw), answer `servers`, then `offline` for the server of
+   each network: the offline computer asks no server.
 
    ```console
    hw newportfolio --dice

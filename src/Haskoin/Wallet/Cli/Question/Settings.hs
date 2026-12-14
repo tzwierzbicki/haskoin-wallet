@@ -65,9 +65,9 @@ import Text.Read (readMaybe)
 
 {- Where the commands work -}
 
--- | The networks hw shows. btc and bch start
--- checked, as in a configuration that does not say
--- ('configShownNetworks').
+-- | The networks hw shows. btc and bch start checked: most users work on
+-- them alone. The setup and setconfig ask the server of each network
+-- checked, and a network left out is hidden ('NetworkHost').
 networksQuestion :: Question Network
 networksQuestion =
   Question
@@ -75,8 +75,8 @@ networksQuestion =
       questionWhy =
         "A wallet of hw has accounts on eight networks: Bitcoin, Bitcoin Cash, and three test networks of each. \
         \hw shows the networks you check here, and hides the others. \
-        \A hidden network is left out of every answer, and no command can name it. \
-        \It is not lost. hw keeps it up to date when it has a server, and you can show it later.",
+        \A hidden network is left out of every answer, no command can name it, and hw asks no server about it. \
+        \It is not lost: you can show it later.",
       questionPrompt = "Networks to show, separated by spaces",
       questionRows = [Row net (networkName net) (networkTitle net) (net `elem` [btc, bch]) | net <- portfolioNetworks],
       questionCursor = 0
@@ -334,16 +334,21 @@ serverSourceQuestion net =
     roomText :: Room -> Text
     roomText room = Text.pack (gigabytes room.node <> " for the node and " <> gigabytes room.index <> " for the index")
 
--- | The server of a network, starting on the one given, or on none. It
--- is written, since no list holds the servers there are.
+-- | The server of a network the user chose to show, starting on the key
+-- given: an address, the indexer of hw, or offline for no server. It is
+-- written, since no list holds the servers there are.
 --
 -- The question says what the public server has for the network, since
 -- that is what most users want: its address for a network it has, and
 -- that a server of one's own is needed for the others. The setup starts
--- the question on that address, so Enter takes it. setconfig starts it
--- on the server hw has now, which is none for a network the file does
--- not name: the user types the address the question gives.
-hostEntry :: Network -> Maybe Server -> Entry (Maybe Server)
+-- the question on that address, so Enter takes it, and on offline for a
+-- network the public server does not have. setconfig starts it on the
+-- key hw has now, and on offline for a network the user just chose to
+-- show: the user types the address the question gives.
+--
+-- The word none is refused here: it hides the network, which the user
+-- just chose to show (@readHost@).
+hostEntry :: Network -> NetworkHost -> Entry NetworkHost
 hostEntry net now =
   Entry
     { entryTitle = "Which server does hw ask about " <> name <> "?",
@@ -358,11 +363,11 @@ hostEntry net now =
           <> public
           <> local
           <> " Type "
-          <> noHostWord
-          <> " for no server: sync then leaves "
+          <> offlineHostWord
+          <> " for no server, as on a computer that signs offline: hw shows "
           <> name
-          <> " alone.",
-      entryPrompt = "Server of " <> name <> (if runsIndexer net then ", " <> localHostWord <> " or " else ", or ") <> noHostWord,
+          <> ", and sync leaves it alone.",
+      entryPrompt = "Server of " <> name <> (if runsIndexer net then ", " <> localHostWord <> " or " else ", or ") <> offlineHostWord,
       entryNow = now,
       entryName = hostText,
       entryRead = readHost net
@@ -377,16 +382,19 @@ hostEntry net now =
       | otherwise = ""
 
 -- | The server of a network as typed: a web address, which starts with
--- http:\/\/ or https:\/\/ and has no space, or the word for no server
--- ('hostOfText'). hw can send a request to no other address, so a name
--- alone, as in localhost:3000, is refused here rather than at the next
--- sync.
+-- http:\/\/ or https:\/\/ and has no space, or the word for the indexer
+-- of hw or for no server ('hostOfText'). hw can send a request to no
+-- other address, so a name alone, as in localhost:3000, is refused here
+-- rather than at the next sync.
 --
 -- The word for the indexer of hw is refused on a network it does not run
--- on ('localRefusal'), with why.
-readHost :: Network -> Text -> Either String (Maybe Server)
+-- on ('localRefusal'), with why. The word that hides a network is
+-- refused too: the network is one the user chose to show, and the first
+-- question is where a network is hidden.
+readHost :: Network -> Text -> Either String NetworkHost
 readHost net typed = case hostOfText typed of
-  Nothing -> Left ("Type the address of a server, which starts with http:// or https://, " <> localWords <> cs noHostWord <> " for no server")
+  Nothing -> Left ("Type the address of a server, which starts with http:// or https://, " <> localWords <> cs offlineHostWord <> " for no server")
+  Just HiddenNetwork -> Left ("The word " <> cs noHostWord <> " hides a network. To hide " <> net.name <> ", leave it out of the networks of the first question")
   Just host -> maybe (Right host) (\why -> Left ("The word " <> cs localHostWord <> " cannot be used here: " <> why)) (localRefusal net host)
   where
     localWords

@@ -809,18 +809,6 @@ commandLineSpec = do
         run <- hw home (tabAfter ["startindexer", "--network", ""]) []
         runOut run `shouldBe` "btc\nbtctest4\n"
 
-    it "offers the hidden networks after setconfig --show-network" $
-      withHome $ \home -> do
-        setShownNetworks home ["btc", "bch"]
-        run <- hw home (tabAfter ["setconfig", "--show-network", ""]) []
-        runOut run `shouldBe` "btctest\nbtctest4\nbtcreg\nbchtest3\nbchtest4\nbchreg\n"
-
-    it "offers the networks hw shows after setconfig --hide-network" $
-      withHome $ \home -> do
-        setShownNetworks home ["btc", "bch"]
-        run <- hw home (tabAfter ["setconfig", "--hide-network", ""]) []
-        runOut run `shouldBe` "btc\nbch\n"
-
     -- The address was handed out on bch, which is then hidden
     it "offers no address of a hidden network" $
       withHome $ \home -> do
@@ -1764,11 +1752,11 @@ commandLineSpec = do
           `shouldReturn` Right "The store at http://127.0.0.1:1/btc/ could not be reached: the connection failed"
 
     -- The fee rates come from the chain of the network. The home gives
-    -- btcreg no server.
+    -- btcreg no server: it is offline.
     it "tells when the network of the command has no server, with the command that sets one" $
       withHome $ \home -> do
         newTestPortfolio home
-        setConfigKey home "host-btcreg" "none"
+        setConfigKey home "host-btcreg" "offline"
         (errorOf <$> hwJson home ["fees", "--network", "btcreg"] [])
           `shouldReturn` Right "The network btcreg has no server to ask about its chain. To set one, give the address of a haskoin-store of btcreg:\n  hw setconfig --host btcreg=URL"
 

@@ -16,9 +16,9 @@
 -- user who presses Enter to the end changes no setting, and one who wants
 -- to change the last setting does not have to give the others again.
 --
--- The server of a network is asked for each network hw shows, those the
--- user just chose in the first question. They are the networks the user
--- works with. A hidden network keeps its server, which --host changes.
+-- The first question asks which networks hw shows, and the server of a
+-- network is asked for each of them. A network the user leaves out is
+-- hidden: its key is written none, unless the file hides it already.
 -- So the number of questions follows the networks shown.
 --
 -- The answers become options of setconfig ('optionsOfAnswers'), and
@@ -37,12 +37,12 @@
 -- So the file of a user who keeps every value a second time stays as it
 -- is, byte for byte.
 --
--- The server of a network starts on what hw has now too, which is no
--- server for a network the file does not name. The question says where
+-- The server of a network starts on what hw has now too, and on offline
+-- for a network the user just chose to show. The question says where
 -- the public server of the network is, for the user to type, and does not
 -- start on it: Enter must change no setting, least of all which server
--- learns the addresses of the wallet. Enter there writes that the
--- network has no server, in the word the file takes for it.
+-- learns the addresses of the wallet. Enter there shows the network
+-- without a server, which tells no server anything.
 --
 -- The table journal-accounts has no question: its lines are written in
 -- the file, one for each tag.
@@ -66,6 +66,7 @@ import Haskoin.Wallet.Cli.Question (Asking, askEntry, askOne, askOneIfSeveral, a
 import Haskoin.Wallet.Cli.Question.Settings
 import Haskoin.Wallet.Cli.Style (Style (..))
 import Haskoin.Wallet.Config
+import Haskoin.Wallet.Keys (portfolioNetworks)
 import Prettyprinter
 
 -- | Ask the user of this run of hw about every setting, and give the
@@ -100,7 +101,7 @@ askSetConfig cfg = do
 askSettings :: Asking -> Config -> ExceptT String IO Config
 askSettings asking cfg = do
   say asking introDoc
-  shown <- askSeveral asking 1 (checking (configShownNetworks cfg) networksQuestion)
+  shown <- askSeveral asking 1 (checking (shownNetworks cfg) networksQuestion)
   defaultNetwork <- askOneIfSeveral asking 2 onlyNetworkShown (startingOn (configDefaultNetwork cfg) (defaultNetworkQuestion shown))
   defaultType <- askOne asking 3 (startingOn (configDefaultType cfg) defaultTypeQuestion)
   unit <- askOne asking 4 (startingOn (configUnit cfg) unitQuestion)
@@ -109,7 +110,7 @@ askSettings asking cfg = do
   journal <- askOne asking 7 (startingOn (configJournal cfg) journalQuestion)
   copiesDatabase <- askOne asking 8 (startingOn (configAutoBackupDatabase cfg) autoBackupDatabaseQuestion)
   copiesLabels <- askOne asking 9 (startingOn (configAutoBackupLabels cfg) autoBackupLabelsQuestion)
-  hosts <- zipWithM (\number net -> (,) net <$> askEntry asking number (hostEntry net (networkServer cfg net))) [10 ..] shown
+  hosts <- zipWithM (\number net -> (,) net <$> askEntry asking number (hostEntry net (startingHost (hostOf cfg net)))) [10 ..] shown
   let afterHosts = 10 + length shown
   requests <- askEntry asking afterHosts (parallelRequestsEntry (configParallelRequests cfg))
   gap <- askEntry asking (afterHosts + 1) (gapEntry (configGap cfg))
@@ -117,8 +118,7 @@ askSettings asking cfg = do
   say asking mempty
   return
     cfg
-      { configShownNetworks = shown,
-        configDefaultNetwork = defaultNetwork,
+      { configDefaultNetwork = defaultNetwork,
         configDefaultType = defaultType,
         configUnit = unit,
         configListingView = view,
@@ -126,10 +126,18 @@ askSettings asking cfg = do
         configJournal = journal,
         configAutoBackupDatabase = copiesDatabase,
         configAutoBackupLabels = copiesLabels,
-        configHosts = [(net, fromMaybe held (lookup net hosts)) | (net, held) <- configHosts cfg],
+        configHosts = [(net, fromMaybe HiddenNetwork (lookup net hosts)) | net <- portfolioNetworks],
         configParallelRequests = requests,
         configGap = gap
       }
+
+-- | Where the question of the server of a network starts, given its key
+-- now: on that key, or on offline for a hidden network the user just
+-- chose to show
+startingHost :: NetworkHost -> NetworkHost
+startingHost now
+  | now == HiddenNetwork = OfflineNetwork
+  | otherwise = now
 
 -- | What setconfig says before its first question
 introDoc :: Doc Style
@@ -148,16 +156,11 @@ introDoc =
 -- has none. A file that holds every answer gives no option at all
 -- ('Haskoin.Wallet.Cli.Command.noSettings').
 --
--- The networks hw shows are two lists of options: those to show, which
--- the second configuration shows and the first does not, and those to
--- hide, the other way round. setconfig writes their key whole when
--- either list names a network. So when the file does not set the key,
--- every network of the answer is one to show, and the key is written.
---
--- The servers are a list too: each network whose server differs, with
--- the server of the second configuration, and each network the second
--- configuration shows whose key the file does not set. The server of a
--- hidden network had no question, so its key is left as the file has it.
+-- The keys of the networks are a list: each network whose key differs,
+-- with the key of the second configuration, and each network the second
+-- configuration shows whose key the file does not set. A network hidden
+-- before and after has no option: the file hides it already, with none
+-- or with no key, which say the same.
 optionsOfAnswers :: [Text] -> Config -> Config -> SetConfig
 optionsOfAnswers fileKeys before after =
   SetConfig
@@ -166,17 +169,14 @@ optionsOfAnswers fileKeys before after =
       unit = answered unitKey configUnit,
       view = answered listingViewKey configListingView,
       listingOrder = (\reversed -> if reversed then ReverseOrder else UsualOrder) <$> answered listingReverseKey configListingReverse,
-      showNetworks = [net | net <- shown, not (inFile shownNetworksKey) || net `notElem` configShownNetworks before],
-      hideNetworks = [net | net <- configShownNetworks before, net `notElem` shown],
       journal = answered journalKey configJournal,
       autoBackupDatabase = answered autoBackupDatabaseKey configAutoBackupDatabase,
       autoBackupLabels = answered autoBackupLabelsKey configAutoBackupLabels,
-      hosts = [(net, host) | (net, host) <- configHosts after, networkServer before net /= host || (net `elem` shown && not (inFile (hostKey net)))],
+      hosts = [(net, host) | (net, host) <- configHosts after, hostOf before net /= host || (isShown after net && not (inFile (hostKey net)))],
       parallelRequests = answered parallelRequestsKey configParallelRequests,
       gap = answered gapKey configGap
     }
   where
-    shown = configShownNetworks after
     inFile key = key `elem` fileKeys
     -- The setting of the second configuration, unless the file sets its
     -- key to it already

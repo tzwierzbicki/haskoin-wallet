@@ -18,7 +18,7 @@ import Data.List (nub)
 import Data.Maybe (isJust)
 import Haskoin
 import Haskoin.Wallet.Cli.Command (BumpFee (..), Command (..), PrepareSendAll (..), PrepareSweep (..), PrepareTx (..), Signing (..))
-import Haskoin.Wallet.Cli.PrettyPrinter.Base (andList, proseIn, renderIO, text)
+import Haskoin.Wallet.Cli.PrettyPrinter.Base (proseIn, renderIO, text)
 import Haskoin.Wallet.Cli.PrettyPrinter.CommandLine (fileWord, hwLine, metavarWord, optionWord, pendingHashWord)
 import Haskoin.Wallet.Cli.PrettyPrinter.Place (refText)
 import Haskoin.Wallet.Cli.Response
@@ -27,7 +27,7 @@ import Haskoin.Wallet.Database.Account
 import Haskoin.Wallet.Database.File (DatabaseShown (..))
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.TxInfo
-import Haskoin.Wallet.Keys (KeySource (..), portfolioNetworks)
+import Haskoin.Wallet.Keys (KeySource (..))
 import Haskoin.Wallet.ShortId (shortHashText)
 import Haskoin.Wallet.Sync (SyncAfter (..), SyncRes (..))
 import Haskoin.Wallet.WalletFile (ImportScope (..), importCreated, reportNeedsSync)
@@ -62,7 +62,7 @@ nextStepsPrinter cmd res =
   case (cmd, res) of
     (CommandNewPortfolio _, ResponseNewPortfolio _ _ view active _ _)
       | not active.activeAfterActivated -> stepsPrinter [switchStep (viewRef view)]
-    (CommandRecover _, ResponseRecover _ _ walletM created _ _ _ _ activeM _ usedOnHidden) ->
+    (CommandRecover _, ResponseRecover _ _ walletM created _ _ _ _ activeM _) ->
       stepsPrinter $
         -- The active portfolio is none of those found paid: an older
         -- one, or the portfolio0 that a new wallet always gets
@@ -72,8 +72,6 @@ nextStepsPrinter cmd res =
           not (null created),
           active.activeAfterRef `notElem` (PortfolioRef wallet <$> created)
         ]
-          -- Each network once, in the order of the networks of a portfolio
-          <> [showNetworksStep nets | nets@(_ : _) <- [filter (`elem` concatMap snd usedOnHidden) portfolioNetworks]]
     (CommandPrepareTx opts, ResponsePrepared _ info _ _)
       | Just shown <- shownOf info -> afterPreparing opts.output shown
     (CommandPrepareSendAll opts, ResponsePrepared _ info _ _)
@@ -204,14 +202,6 @@ fileScopeWords scope =
 -- active portfolio may be of another wallet
 switchStep :: PortfolioRef -> (String, Doc Style)
 switchStep ref = ("To work in " <> refText ref <> ", make it the active one", switchLine ref)
-
--- | The step that shows the hidden networks recover found portfolios
--- used on, in one command: setconfig takes --show-network several times
-showNetworksStep :: [Network] -> (String, Doc Style)
-showNetworksStep nets =
-  ( "To show " <> andList ((.name) <$> nets),
-    hwLine "setconfig" (concat [[optionWord "--show-network", text net.name] | net <- nets])
-  )
 
 -- | The command line that makes a portfolio the active one, which names
 -- its wallet always

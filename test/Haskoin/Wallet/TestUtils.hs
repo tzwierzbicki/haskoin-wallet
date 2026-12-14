@@ -41,7 +41,7 @@ import Haskoin.Wallet.Cli.Parser.Refusal (refusalSentence)
 import Haskoin.Wallet.Cli.Parser.Run (Parsed (..), parseArguments, refusalOfArguments)
 import Haskoin.Wallet.Cli.Response (AccountCounts (..), BackupFiles (..), Group (..), Response (..))
 import Haskoin.Wallet.Cli.Style (Output (..), Style, putDoc, renderPlain, renderWithin)
-import Haskoin.Wallet.Config (Config (..), Server (..), configOfText)
+import Haskoin.Wallet.Config (Config (..), NetworkHost (..), Server (..), configOfText)
 import Haskoin.Wallet.Contacts (Contact (..))
 import Haskoin.Wallet.Database (DB, DBAccount (..), DBAccountId, DBAddress (..), DBPendingTx (..), DBVersion (..), DBWallet (..), DBWalletId, Pool (..), hashBytes, migrateAll, poolNetworkName)
 import Haskoin.Wallet.Database.Account (AccountKeys (..), NetworkView (..), PortfolioView (..), createPortfolio, nextPortfolioIndex, poolAccountOf, seedWallet)
@@ -135,16 +135,35 @@ walletsHeld :: ExceptT String (DB IO) [(Natural, Text)]
 walletsHeld = map (\(_, wallet) -> (walletIndex wallet, dBWalletFingerprint wallet)) <$> lift getWallets
 
 -- | The configuration of an hw whose data directory is the one given,
--- with the defaults for everything else
+-- with btc and bch shown, as the setup checks them first, without a
+-- server ('newConfig')
 configIn :: FilePath -> Config
-configIn dir = def {configDataDirectory = dir}
+configIn dir = newConfig {configDataDirectory = dir}
+
+-- | The configuration a setup gives where the user kept btc and bch and
+-- named no server: the two networks shown, offline, the six others
+-- hidden, and the defaults of hw for everything else. The defaults alone
+-- ('def') show no network, as an empty file does.
+newConfig :: Config
+newConfig = def {configHosts = [(net, if net `elem` [btc, bch] then OfflineNetwork else HiddenNetwork) | net <- portfolioNetworks]}
 
 -- | The configuration with every network of a portfolio shown, where a
 -- new configuration shows btc and bch alone: for the tests that work on
 -- a test network. A test of the hidden networks sets the networks it
--- shows itself.
+-- shows itself ('showingNetworks').
 showingEveryNetwork :: Config -> Config
-showingEveryNetwork cfg = cfg {configShownNetworks = portfolioNetworks}
+showingEveryNetwork = showingNetworks portfolioNetworks
+
+-- | The configuration with these networks shown alone, and the others
+-- hidden. A network shown keeps its server, and a hidden one is shown
+-- offline.
+showingNetworks :: [Network] -> Config -> Config
+showingNetworks shown cfg = cfg {configHosts = [(net, shownAs net host) | (net, host) <- configHosts cfg]}
+  where
+    shownAs net host
+      | net `notElem` shown = HiddenNetwork
+      | host == HiddenNetwork = OfflineNetwork
+      | otherwise = host
 
 -- | What deleteportfolio or deletewallet says it deleted. The backup hw
 -- made first is left out: its name carries the time it was made.
@@ -174,10 +193,10 @@ configWith :: Text -> Config
 configWith text = either (error . ("configWith: " <>)) fst (configOfText text)
 
 -- | The default configuration, with the store of every network at the one
--- address given: for a server of the tests that answers every request the
--- same way, whatever the network
+-- address given, which shows every network: for a server of the tests
+-- that answers every request the same way, whatever the network
 storesAt :: Text -> Config
-storesAt address = def {configHosts = [(net, Just (ServerAt address)) | net <- portfolioNetworks]}
+storesAt address = def {configHosts = [(net, ServedBy (ServerAt address)) | net <- portfolioNetworks]}
 
 -- | The creation time of the rows the tests write
 fixtureTime :: UTCTime

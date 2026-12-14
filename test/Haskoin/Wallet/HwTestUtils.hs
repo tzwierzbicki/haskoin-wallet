@@ -179,7 +179,11 @@ withHomeOnStoreOf :: FilePath -> (FilePath -> IO a) -> IO a
 withHomeOnStoreOf first test = do
   hosts <- Map.filterWithKey (\key _ -> "host-" `Text.isPrefixOf` key) <$> configKeysOf first
   when (Map.null hosts) $ fail "The configuration file of the home names no store"
-  withHome $ \home -> editConfig home (Map.union hosts) >> test home
+  url <- readFile (storeUrlFile first)
+  withHome $ \home -> do
+    writeFile (storeUrlFile home) url
+    editConfig home (Map.union hosts)
+    test home
 
 -- | Run a test with a home hw never ran in, removed afterwards. It has no
 -- ~/.hw, so hw is not set up there: plain hw runs its setup, and a
@@ -201,16 +205,15 @@ useStore :: FilePath -> String -> IO ()
 useStore home url = useStoreOf everyNetworkName home url
 
 -- | 'useStore', with a server for the networks named alone: the others
--- have none
+-- are shown offline, with no server
 useStoreOf :: [Text] -> FilePath -> String -> IO ()
 useStoreOf served home url = do
   createDirectoryIfMissing True (home </> ".hw")
+  writeFile (storeUrlFile home) url
   writeConfigKeys home $
     Map.fromList $
-      [ ("default-network", "btc"),
-        ("shown-networks", Toml.List (Toml.Text <$> everyNetworkName))
-      ]
-        <> [("host-" <> name, Toml.Text (if name `elem` served then storeAddress url name else "none")) | name <- everyNetworkName]
+      ("default-network", "btc")
+        : [("host-" <> name, Toml.Text (if name `elem` served then storeAddress url name else "offline")) | name <- everyNetworkName]
 
 -- | Name the store of another network as the server of a network of a
 -- home, as a mistake in the configuration file does: the address of the
@@ -234,9 +237,24 @@ everyNetworkName :: [Text]
 everyNetworkName = ["btc", "bch", "btctest", "btctest4", "btcreg", "bchtest3", "bchtest4", "bchreg"]
 
 -- | Show these networks alone in the configuration file of a home, by
--- their names: the others are hidden
+-- their names: the key of each other network is none, which hides it. A
+-- network named keeps its server. A hidden one gets back the store of the
+-- home ('useStoreOf'), as a user who shows a network again gives it its
+-- server: a test may hide a network, then show it again.
 setShownNetworks :: FilePath -> [Text] -> IO ()
-setShownNetworks home names = setConfigKey home "shown-networks" (Toml.List (Toml.Text <$> names))
+setShownNetworks home names = do
+  url <- readFile (storeUrlFile home)
+  let shownAs name held
+        | name `notElem` names = Just (Toml.Text "none")
+        | held `elem` [Nothing, Just (Toml.Text "none")] = Just (Toml.Text (storeAddress url name))
+        | otherwise = held
+  editConfig home $ \keys -> foldr (\name -> Map.alter (shownAs name) ("host-" <> name)) keys everyNetworkName
+
+-- | The file of a home that keeps the address of its server, where
+-- 'setShownNetworks' finds the store of a network it shows again. It is
+-- out of the data directory, so hw never reads it.
+storeUrlFile :: FilePath -> FilePath
+storeUrlFile home = home </> "store-url"
 
 -- | The configuration file of a home
 configOf :: FilePath -> FilePath

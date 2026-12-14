@@ -7,10 +7,11 @@ tests of all this. The memory `host-per-network` has the decisions.
 ## Where things are
 
 - The address of a network is `networkHost cfg net` (`Config.hs`): `Nothing`
-  for the word `none` and for a key the file does not have, the address of
-  the indexer for `local` (`indexerAddress`). `networkServer` keeps the word:
-  `LocalIndexer` or `ServerAt`. No network has a server by default. `publicHost` is what the setup (`askChoices`) and the
-  commented lines of `newConfigFile` propose, and no default of `def`.
+  for `offline`, `none` and a missing key, the address of the indexer for
+  `local` (`indexerAddress`). `networkServer` keeps the word: `LocalIndexer`
+  or `ServerAt`. The key shows or hides the network too
+  (`claude-notes/hidden-networks.md`). `publicHost` is what the setup
+  (`askChoices`) and the commented lines of `newConfigFile` propose.
 - `webStores` (`Store.hs`) gives a network without a server a store that
   fails every question with `noServer`, so a command on one network needs no
   check of its own. `servedNetworks` sorts networks into up, down and none.
@@ -43,11 +44,11 @@ tests of all this. The memory `host-per-network` has the decisions.
 
 - A test home (`useStore`) names `URL/NET/` for each network. The fake store
   has each network under its name, and names it in its health answer. For the
-  other networks, `withChainServing` writes `none`, `withChainMissing` answers
-  404, and `withChainDownOn` answers 502.
-- A configuration of `def`, or a file a test writes by hand, has no server.
-  A message that names the store then reads "The store at none": give the
-  network a server with `withNetworkHost`, or take `storesAt` (`TestUtils.hs`).
+  other networks, `withChainServing` writes `offline`, `withChainMissing`
+  answers 404, and `withChainDownOn` answers 502.
+- `newConfig` (`TestUtils.hs`) shows btc and bch offline: no server. A
+  message that names the store then reads "The store at none": give the
+  network a server with `withNetworkHost`, or take `storesAt`.
 - Regtest: `withHomeOn` names the store of the pod for btcreg and bchreg,
   each its own URL, and `none` for the six others. `storeOf chains chain` is the address
   that a message names.

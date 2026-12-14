@@ -169,8 +169,8 @@ typedSpec =
                        "Keep a journal for ledger: no or yes [no] ",
                        "Keep copies of the database: yes or no [yes] ",
                        "Keep copies of the labels: yes or no [yes] ",
-                       "Server of btc, local or none [http://127.0.0.1:1/btc/] ",
-                       "Server of bch, local or none [http://127.0.0.1:1/bch/] ",
+                       "Server of btc, local or offline [http://127.0.0.1:1/btc/] ",
+                       "Server of bch, local or offline [http://127.0.0.1:1/bch/] ",
                        "Requests at once, from 1 to 100 [1] ",
                        "Gap, from 1 to 1000 [20] "
                      ]
@@ -202,7 +202,7 @@ typedSpec =
       withHome $ \home -> do
         setShownNetworks home ["btc"]
         run <- hw home ["setconfig"] (replicate 11 "")
-        filter (Text.isPrefixOf "Server of ") (Text.lines (runErr run)) `shouldBe` ["Server of btc, local or none [http://127.0.0.1:1/btc/] "]
+        filter (Text.isPrefixOf "Server of ") (Text.lines (runErr run)) `shouldBe` ["Server of btc, local or offline [http://127.0.0.1:1/btc/] "]
 
     -- One network shown is the only default network there can be
     it "has no line to type for the default network when one network is shown" $
@@ -229,8 +229,8 @@ typedSpec =
     it "makes the one network that is left the default network, without a question" $
       withHome $ \home -> do
         _ <- hw home ["setconfig"] ("bch" : replicate 10 "")
-        (,) <$> configKeyOf home "shown-networks" <*> configKeyOf home "default-network"
-          `shouldReturn` (Just (Toml.List ["bch"]), Just "bch")
+        (,) <$> configKeyOf home "host-btc" <*> configKeyOf home "default-network"
+          `shouldReturn` (Just "none", Just "bch")
 
     -- The file does not name the default network, which is then btc
     it "writes the one network shown as the default network when the file does not name it" $
@@ -271,14 +271,13 @@ typedSpec =
 
     -- Every answer differs from what the home has. The first answer
     -- shows btc and btctest4 alone, so the servers of these two are asked
-    -- for, and the six other networks keep the server the home gave them.
+    -- for, and the six other networks are hidden: their keys are none.
     it "writes every setting when every answer differs" $
       withHome $ \home -> do
-        _ <- hw home ["setconfig"] ["btc btctest4", "btctest4", "bip84", "sat", "tabular", "yes", "yes", "no", "no", "http://localhost:3000/", "none", "4", "50"]
+        _ <- hw home ["setconfig"] ["btc btctest4", "btctest4", "bip84", "sat", "tabular", "yes", "yes", "no", "no", "http://localhost:3000/", "offline", "4", "50"]
         configKeysOf home
           `shouldReturn` Map.fromList
-            [ ("shown-networks", Toml.List ["btc", "btctest4"]),
-              ("default-network", "btctest4"),
+            [ ("default-network", "btctest4"),
               ("default-type", "bip84"),
               ("unit", "sat"),
               ("listing-view", "tabular"),
@@ -287,13 +286,13 @@ typedSpec =
               ("autobackup-database", Toml.Bool False),
               ("autobackup-labels", Toml.Bool False),
               ("host-btc", "http://localhost:3000/"),
-              ("host-bch", "http://127.0.0.1:1/bch/"),
-              ("host-btctest", "http://127.0.0.1:1/btctest/"),
-              ("host-btctest4", "none"),
-              ("host-btcreg", "http://127.0.0.1:1/btcreg/"),
-              ("host-bchtest3", "http://127.0.0.1:1/bchtest3/"),
-              ("host-bchtest4", "http://127.0.0.1:1/bchtest4/"),
-              ("host-bchreg", "http://127.0.0.1:1/bchreg/"),
+              ("host-bch", "none"),
+              ("host-btctest", "none"),
+              ("host-btctest4", "offline"),
+              ("host-btcreg", "none"),
+              ("host-bchtest3", "none"),
+              ("host-bchtest4", "none"),
+              ("host-bchreg", "none"),
               ("parallel-requests", Toml.Integer 4),
               ("gap", Toml.Integer 50)
             ]
@@ -302,7 +301,7 @@ typedSpec =
     -- letters. The journal was turned on, so the last line says where it is.
     it "answers with every key it wrote, then with where the journal is" $
       withHome $ \home -> do
-        run <- hw home ["setconfig"] ["btc btctest4", "btctest4", "bip84", "sat", "tabular", "yes", "yes", "no", "no", "http://localhost:3000/", "none", "4", "50"]
+        run <- hw home ["setconfig"] ["btc btctest4", "btctest4", "bip84", "sat", "tabular", "yes", "yes", "no", "no", "http://localhost:3000/", "offline", "4", "50"]
         Text.lines (runOut run)
           `shouldBe` [ "default-network    : btctest4",
                        "default-type       : bip84",
@@ -310,11 +309,16 @@ typedSpec =
                        "listing-view       : tabular",
                        "listing-reverse    : true",
                        "journal            : true",
-                       "shown-networks     : btc, btctest4",
                        "autobackup-database: false",
                        "autobackup-labels  : false",
                        "host-btc           : http://localhost:3000/",
-                       "host-btctest4      : none",
+                       "host-bch           : none",
+                       "host-btctest       : none",
+                       "host-btctest4      : offline",
+                       "host-btcreg        : none",
+                       "host-bchtest3      : none",
+                       "host-bchtest4      : none",
+                       "host-bchreg        : none",
                        "parallel-requests  : 4",
                        "gap                : 50",
                        "Written to " <> Text.pack (configOf home),
@@ -342,8 +346,8 @@ typedSpec =
       withHome $ \home -> do
         run <- hw home ["setconfig"] (answering 1 "bch btctest4")
         runErr run `shouldSatisfy` Text.isInfixOf "Default network: bch or btctest4 [bch] "
-        (,) <$> configKeyOf home "shown-networks" <*> configKeyOf home "default-network"
-          `shouldReturn` (Just (Toml.List ["bch", "btctest4"]), Just "bch")
+        (,) <$> configKeyOf home "host-btc" <*> configKeyOf home "default-network"
+          `shouldReturn` (Just "none", Just "bch")
 
     -- A gap of zero would refuse every new address. The gap is the last
     -- question, the nineteenth, and the twentieth line answers it again.
@@ -357,17 +361,25 @@ typedSpec =
     it "does not take a server without http:// or https://: it asks again, and takes the next answer" $
       withHome $ \home -> do
         run <- hw home ["setconfig"] (replicate 9 "" <> ["localhost:3000", "http://localhost:3000/"] <> replicate 9 "")
-        unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "Type the address of a server, which starts with http:// or https://, local for the indexer of hw, or none for no server"
+        unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "Type the address of a server, which starts with http:// or https://, local for the indexer of hw, or offline for no server"
         configKeyOf home "host-btc" `shouldReturn` Just "http://localhost:3000/"
 
     -- The eleventh question is the server of bch, the second network.
     -- The file holds every answer after the first setconfig.
-    it "takes none for the server of a network, and writes that the network has no server" $
+    it "takes offline for the server of a network, and writes that the network has no server" $
       withHome $ \home -> do
         _ <- hw home ["setconfig"] keepAll
-        run <- hw home ["setconfig"] (answering 11 "none")
-        runOut run `shouldBe` "host-bch: none\nWritten to " <> Text.pack (configOf home) <> "\n"
-        configKeyOf home "host-bch" `shouldReturn` Just "none"
+        run <- hw home ["setconfig"] (answering 11 "offline")
+        runOut run `shouldBe` "host-bch: offline\nWritten to " <> Text.pack (configOf home) <> "\n"
+        configKeyOf home "host-bch" `shouldReturn` Just "offline"
+
+    -- The first question is where a network is hidden. The twelfth line
+    -- answers the server of bch again, and keeps it.
+    it "does not take none for the server of a network: it asks again, says how to hide the network, and takes the next answer" $
+      withHome $ \home -> do
+        run <- hw home ["setconfig"] (replicate 10 "" <> ["none", ""] <> replicate 8 "")
+        unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "The word none hides a network. To hide bch, leave it out of the networks of the first question"
+        configKeyOf home "host-bch" `shouldReturn` Just "http://127.0.0.1:1/bch/"
 
     -- The unit was answered with sat before the gap was refused three
     -- times. The fourth gap, a good one, is not read.
@@ -409,13 +421,15 @@ typedSpec =
         written <- Text.lines <$> Text.IO.readFile (configOf home)
         take 2 (dropWhile (/= "# unit = \"btc\"") written) `shouldBe` ["# unit = \"btc\"", "unit = \"btc\""]
 
-    -- btcreg is the fifth network, so its server is the fourteenth
-    -- question. Its key is taken out of the file, which gives it no server.
-    it "writes none for a shown network whose server an empty line kept at none, when the file does not name it" $
+    -- btc is shown, and the first answer shows btctest4 too. Thirteen
+    -- lines: two networks, so the default network has a line, and two
+    -- servers are asked for.
+    it "writes offline for a network the first answer shows, whose server an empty line kept at offline" $
       withHome $ \home -> do
-        removeConfigKey home "host-btcreg"
-        _ <- hw home ["setconfig"] keepAll
-        configKeyOf home "host-btcreg" `shouldReturn` Just "none"
+        setShownNetworks home ["btc"]
+        run <- hw home ["setconfig"] ("btc btctest4" : replicate 12 "")
+        runErr run `shouldSatisfy` Text.isInfixOf "Server of btctest4, local or offline [offline] "
+        configKeyOf home "host-btctest4" `shouldReturn` Just "offline"
 
     -- btc alone is shown, so eleven lines are typed, and none about
     -- btcreg
@@ -426,17 +440,17 @@ typedSpec =
         _ <- hw home ["setconfig"] (replicate 11 "")
         configKeyOf home "host-btcreg" `shouldReturn` Nothing
 
-    -- A file a user wrote by hand, with no key at all: btc and bch are
-    -- shown, so setconfig asks thirteen questions
-    it "writes every answer to a file that sets no key" $
+    -- A file a user wrote by hand, with the one line that shows btc: one
+    -- network, so setconfig asks eleven questions, and none about the
+    -- hidden networks
+    it "writes every answer to a file that sets one key" $
       withNewHome $ \home -> do
         createDirectoryIfMissing True (home </> ".hw")
-        Text.IO.writeFile (configOf home) ""
-        _ <- hw home ["setconfig"] (replicate 13 "")
+        Text.IO.writeFile (configOf home) "host-btc = \"offline\"\n"
+        _ <- hw home ["setconfig"] (replicate 11 "")
         configKeysOf home
           `shouldReturn` Map.fromList
-            [ ("shown-networks", Toml.List ["btc", "bch"]),
-              ("default-network", "btc"),
+            [ ("default-network", "btc"),
               ("default-type", "bip44"),
               ("unit", "btc"),
               ("listing-view", "compact"),
@@ -444,8 +458,7 @@ typedSpec =
               ("journal", Toml.Bool False),
               ("autobackup-database", Toml.Bool True),
               ("autobackup-labels", Toml.Bool True),
-              ("host-btc", "none"),
-              ("host-bch", "none"),
+              ("host-btc", "offline"),
               ("parallel-requests", Toml.Integer 1),
               ("gap", Toml.Integer 20)
             ]
@@ -531,7 +544,7 @@ keyboardSpec =
         setShownNetworks home ["btc", "bch"]
         run <- atKeyboard home ([(menuShown, down <> " " <> enter)] <> replicate 7 (menuShown, enter) <> typedFor ["btc"])
         runErr run `shouldSatisfy` Text.isInfixOf "   btc, the only network hw shows.\r\n"
-        configKeyOf home "shown-networks" `shouldReturn` Just (Toml.List ["btc"])
+        configKeyOf home "host-bch" `shouldReturn` Just "none"
 
     -- btc alone is shown, so the default network has no menu, eight menus
     -- are shown and one server is asked for
@@ -541,7 +554,7 @@ keyboardSpec =
         _ <-
           atKeyboard home $
             replicate 8 (menuShown, enter)
-              <> [ ("Server of btc, local or none [", "http://localhost:3000/" <> enter),
+              <> [ ("Server of btc, local or offline [", "http://localhost:3000/" <> enter),
                    ("Requests at once, from 1 to 100 [", enter),
                    ("Gap, from 1 to 1000 [", "50" <> enter)
                  ]
@@ -571,7 +584,7 @@ keyboardSpec =
     it "is cancelled with Ctrl-D on a line to type, as on a menu" $
       withHome $ \home -> do
         earlier <- configKeysOf home
-        run <- atKeyboard home (menus <> [("Server of btc, local or none [", "\EOT")])
+        run <- atKeyboard home (menus <> [("Server of btc, local or offline [", "\EOT")])
         runExit run `shouldBe` ExitFailure 1
         runOut run `shouldBe` "Error: hw setconfig was cancelled. Nothing was written.\n"
         configKeysOf home `shouldReturn` earlier

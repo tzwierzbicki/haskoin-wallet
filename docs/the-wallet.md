@@ -1067,7 +1067,7 @@ include ~/.hw/portfolios.ledger
 | [`newcontact`](address-book.md#hw-newcontact), [`deletecontact`](address-book.md#hw-deletecontact) | The contact that an entry names. The tags of a contact can also file a payment under an account |
 | [`importwallet`](wallets-and-portfolios.md#hw-importwallet) | Labels, tags and contacts of a file |
 | [`deletewallet`](wallets-and-portfolios.md#hw-deletewallet), [`deleteportfolio`](wallets-and-portfolios.md#hw-deleteportfolio), [`restoredatabase`](#hw-restoredatabase) | The portfolios the journal covers |
-| [`setconfig`](wallets-and-portfolios.md#hw-setconfig) `--show-network`, `--hide-network` | The networks the journal covers |
+| [`setconfig`](wallets-and-portfolios.md#hw-setconfig) `--host` | The networks the journal covers |
 
 No other command changes the journal. A payment you prepare, sign or send is
 not in it yet. It enters the journal with the sync that finds it on the chain.

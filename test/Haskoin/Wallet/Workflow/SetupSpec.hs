@@ -97,11 +97,12 @@ beforeSetupSpec =
         runOut run `shouldSatisfy` Text.isPrefixOf "Software version: "
 
     -- A script, or the user, may write the file: it is what says that hw
-    -- is set up. An empty file sets nothing, so every default applies.
-    it "runs once a configuration file is there, even an empty one written by hand" $
+    -- is set up. One line that shows btc is enough: every other default
+    -- applies.
+    it "runs once a configuration file is there, even one of a line written by hand" $
       withNewHome $ \home -> do
         createDirectory (home </> ".hw")
-        writeFile (configOf home) ""
+        writeFile (configOf home) "host-btc = \"offline\"\n"
         run <- hw home ["showconfig", "--network"] []
         runOut run `shouldBe` "default-network: btc\nRead from " <> Text.pack (configOf home) <> "\n"
 
@@ -170,14 +171,13 @@ unwritableSpec =
 {- Typed answers -}
 
 -- | The keys the setup sets in a configuration file, with the version
--- every file of hw sets, when no journal was asked for: the networks
--- shown, the default network, the default type and the key of the server
--- of each network shown are given
-setUpWith :: [Text] -> Text -> Text -> [(Text, Text)] -> Map.Map Text Toml.Value
-setUpWith shown defaultNetwork defaultType servers =
+-- every file of hw sets, when no journal was asked for: the default
+-- network, the default type and the key of each network shown, with its
+-- server, are given
+setUpWith :: Text -> Text -> [(Text, Text)] -> Map.Map Text Toml.Value
+setUpWith defaultNetwork defaultType servers =
   Map.fromList $
     [ ("version", Toml.Integer 1),
-      ("shown-networks", Toml.List (Toml.Text <$> shown)),
       ("default-network", Toml.Text defaultNetwork),
       ("default-type", Toml.Text defaultType),
       ("journal", Toml.Bool False)
@@ -205,12 +205,12 @@ typedSpec =
     it "writes the networks to show, the default network and the default type that were typed" $
       withNewHome $ \home -> do
         _ <- hw home [] ["btc btctest4", "btctest4", "bip84", "no", ""]
-        configKeysOf home `shouldReturn` setUpWith ["btc", "btctest4"] "btctest4" "bip84" [localOn "btc", localOn "btctest4"]
+        configKeysOf home `shouldReturn` setUpWith "btctest4" "bip84" [localOn "btc", localOn "btctest4"]
 
     it "takes btc and bch, btc, bip44, no journal and the indexer of hw for btc and bch, for five empty lines" $
       withNewHome $ \home -> do
         _ <- hw home [] ["", "", "", "", ""]
-        configKeysOf home `shouldReturn` setUpWith ["btc", "bch"] "btc" "bip44" [localOn "btc", localOn "bch"]
+        configKeysOf home `shouldReturn` setUpWith "btc" "bip44" [localOn "btc", localOn "bch"]
 
     it "turns the journal for ledger on when yes is typed for the fourth question" $
       withNewHome $ \home -> do
@@ -233,7 +233,7 @@ typedSpec =
     it "takes its five first answers in capitals" $
       withNewHome $ \home -> do
         _ <- hw home [] ["BTC BTCTEST4", "BTCTEST4", "BIP84", "NO", "INDEXER"]
-        configKeysOf home `shouldReturn` setUpWith ["btc", "btctest4"] "btctest4" "bip84" [localOn "btc", localOn "btctest4"]
+        configKeysOf home `shouldReturn` setUpWith "btctest4" "bip84" [localOn "btc", localOn "btctest4"]
 
     it "does not take maybe for the journal: it asks again, and takes the next answer" $
       withNewHome $ \home -> do
@@ -246,13 +246,13 @@ typedSpec =
       withNewHome $ \home -> do
         run <- hw home [] ["", "none", "bch", "", "", ""]
         runErr run `shouldSatisfy` Text.isInfixOf "Type one of btc, bch, or nothing for btc\n"
-        configKeysOf home `shouldReturn` setUpWith ["btc", "bch"] "bch" "bip44" [localOn "btc", localOn "bch"]
+        configKeysOf home `shouldReturn` setUpWith "bch" "bip44" [localOn "btc", localOn "bch"]
 
     it "does not take none for the default type: it asks again, and takes the next answer" $
       withNewHome $ \home -> do
         run <- hw home [] ["", "", "none", "bip84", "", ""]
         runErr run `shouldSatisfy` Text.isInfixOf "Type one of bip44, bip84, or nothing for bip44\n"
-        configKeysOf home `shouldReturn` setUpWith ["btc", "bch"] "btc" "bip84" [localOn "btc", localOn "bch"]
+        configKeysOf home `shouldReturn` setUpWith "btc" "bip84" [localOn "btc", localOn "bch"]
 
     it "exits with success" $
       withNewHome $ \home -> do
@@ -266,7 +266,6 @@ typedSpec =
         runOut run
           `shouldBe` Text.unlines
             [ "hw is set up. Your settings were written to " <> Text.pack (configOf home),
-              "shown-networks : btc, btctest4",
               "default-network: btctest4",
               "default-type   : bip84",
               "journal        : false",
@@ -319,7 +318,7 @@ typedSpec =
     it "says where the journal will be, below the settings, when a journal was asked for" $
       withNewHome $ \home -> do
         run <- hw home [] ["", "", "", "yes", ""]
-        take 4 (drop 4 (Text.lines (runOut run)))
+        take 4 (drop 3 (Text.lines (runOut run)))
           `shouldBe` [ "journal        : true",
                        "host-btc       : local",
                        "host-bch       : local",
@@ -346,7 +345,7 @@ typedSpec =
       withNewHome $ \home -> do
         run <- hw home [] ["bch btctest4", "btc", "btctest4", "", "", ""]
         runErr run `shouldSatisfy` Text.isInfixOf "Type one of bch, btctest4, or nothing for bch\n"
-        configKeysOf home `shouldReturn` setUpWith ["bch", "btctest4"] "btctest4" "bip44" [localOn "bch", localOn "btctest4"]
+        configKeysOf home `shouldReturn` setUpWith "btctest4" "bip44" [localOn "bch", localOn "btctest4"]
 
     -- One network chosen is the only default network there can be. The
     -- three lines after the first are the type, the journal and where hw
@@ -354,7 +353,7 @@ typedSpec =
     it "asks nothing about the default network when one network is chosen, and writes that network as the default" $
       withNewHome $ \home -> do
         _ <- hw home [] ["bch", "", "", ""]
-        configKeysOf home `shouldReturn` setUpWith ["bch"] "bch" "bip44" [localOn "bch"]
+        configKeysOf home `shouldReturn` setUpWith "bch" "bip44" [localOn "bch"]
 
     it "has no line to type for the default network when one network is chosen" $
       withNewHome $ \home -> do
@@ -388,7 +387,7 @@ typedSpec =
     it "names the one network chosen as the default network in what it wrote" $
       withNewHome $ \home -> do
         run <- hw home [] ["bch", "", "", ""]
-        take 2 (drop 1 (Text.lines (runOut run))) `shouldBe` ["shown-networks : bch", "default-network: bch"]
+        take 1 (drop 1 (Text.lines (runOut run))) `shouldBe` ["default-network: bch"]
 
     -- btc alone is chosen in the end, so the three lines after it are
     -- the type, the journal and where hw learns about the chain
@@ -396,7 +395,7 @@ typedSpec =
       withNewHome $ \home -> do
         run <- hw home [] ["btc doge", "btc", "", "", ""]
         unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "\"doge\" is none of btc, bch, btctest, btctest4, btcreg, bchtest3, bchtest4, bchreg "
-        configKeysOf home `shouldReturn` setUpWith ["btc"] "btc" "bip44" [localOn "btc"]
+        configKeysOf home `shouldReturn` setUpWith "btc" "bip44" [localOn "btc"]
 
     -- Three answers that name no network. The fourth line, a good answer,
     -- is not read: a question allows three attempts.
@@ -454,7 +453,7 @@ typedSpec =
     -- server, so that hw asks none.
     it "leaves hw ready for the command it names next: newportfolio --existing creates the first wallet" $
       withNewHome $ \home -> do
-        _ <- hw home [] ["", "", "", "", "servers", "none", "none"]
+        _ <- hw home [] ["", "", "", "", "servers", "offline", "offline"]
         run <- hw home ["newportfolio", "--existing"] seedTwice
         take 1 (Text.lines (runOut run)) `shouldBe` ["Created portfolio0 of wallet0"]
 
@@ -464,7 +463,7 @@ typedSpec =
         _ <- hw home [] ["", "bch", "", "", ""]
         again <- hw home [] ["btc", "btc", "bip84", "yes", ""]
         runOut again `shouldSatisfy` Text.isPrefixOf "\n▁ ▄ ▄ ▁ ▄ ▁ ▁ ▁\n▁ ▄ ▄ ▄ ▁ ▄ ▄ ▄  hw\n\nhw is a BIP44 and BIP84 wallet for Bitcoin and Bitcoin Cash."
-        configKeysOf home `shouldReturn` setUpWith ["btc", "bch"] "bch" "bip44" [localOn "btc", localOn "bch"]
+        configKeysOf home `shouldReturn` setUpWith "bch" "bip44" [localOn "btc", localOn "bch"]
 
     it "is refused before its first question when ~/.hw links to a directory that is not there" $
       withNewHome $ \home -> do
@@ -478,7 +477,7 @@ typedSpec =
 -- A server sees the addresses hw asks it about. So hw asks a server only
 -- when the configuration file names it, and the setup is where the user
 -- says which one: the indexer of hw, the public server, proposed for the
--- networks it has, a server of their own, or none.
+-- networks it has, a server of their own, or offline for no server.
 serverSpec :: Spec
 serverSpec = do
   describe "Where hw learns about the chain, in the setup with its answers typed" $ do
@@ -493,65 +492,67 @@ serverSpec = do
       withNewHome $ \home -> do
         run <- hw home [] ["btc btctest", "", "", "", "", ""]
         filter (Text.isSuffixOf "] ") (Text.lines (runErr run))
-          `shouldContain` ["The chain from: indexer or servers [indexer] ", "Server of btctest, or none [none] "]
-        configKeysOf home `shouldReturn` setUpWith ["btc", "btctest"] "btc" "bip44" [localOn "btc", ("host-btctest", "none")]
+          `shouldContain` ["The chain from: indexer or servers [indexer] ", "Server of btctest, or offline [offline] "]
+        configKeysOf home `shouldReturn` setUpWith "btc" "bip44" [localOn "btc", ("host-btctest", "offline")]
 
     -- The indexer does not run on btctest: the fifth question is its server
     it "does not ask where hw learns about the chain when no network chosen has the indexer" $
       withNewHome $ \home -> do
         run <- hw home [] ["btctest", "", "", ""]
         filter (Text.isPrefixOf "5. ") (Text.lines (runErr run)) `shouldBe` ["5. Which server does hw ask about btctest?"]
-        configKeysOf home `shouldReturn` setUpWith ["btctest"] "btctest" "bip44" [("host-btctest", "none")]
+        configKeysOf home `shouldReturn` setUpWith "btctest" "bip44" [("host-btctest", "offline")]
 
     it "asks again for an answer that is neither indexer nor servers, and takes the next answer" $
       withNewHome $ \home -> do
         run <- hw home [] ["btc", "", "", "both", "servers", ""]
         runErr run `shouldSatisfy` Text.isInfixOf "Type one of indexer, servers, or nothing for indexer\n"
-        configKeysOf home `shouldReturn` setUpWith ["btc"] "btc" "bip44" [publicBtc]
+        configKeysOf home `shouldReturn` setUpWith "btc" "bip44" [publicBtc]
 
   describe "The server of each network, in the setup with its answers typed" $ do
     it "is asked for each network chosen, in their order, once servers are chosen" $
       withNewHome $ \home -> do
         run <- hw home [] ["btc bchtest4 btcreg", "", "", "", "servers", "", "", ""]
         filter (Text.isPrefixOf "Server of ") (Text.lines (runErr run))
-          `shouldBe` [ "Server of btc, local or none [https://api.haskoin.com/btc/] ",
-                       "Server of btcreg, local or none [none] ",
-                       "Server of bchtest4, local or none [https://api.haskoin.com/bchtest4/] "
+          `shouldBe` [ "Server of btc, local or offline [https://api.haskoin.com/btc/] ",
+                       "Server of btcreg, local or offline [offline] ",
+                       "Server of bchtest4, local or offline [https://api.haskoin.com/bchtest4/] "
                      ]
 
     it "is the address typed, for a user with a haskoin-store of their own" $
       withNewHome $ \home -> do
         _ <- hw home [] ["", "", "", "", "servers", "http://localhost:3000/", "http://localhost:3001/"]
-        configKeysOf home `shouldReturn` setUpWith ["btc", "bch"] "btc" "bip44" [("host-btc", "http://localhost:3000/"), ("host-bch", "http://localhost:3001/")]
+        configKeysOf home `shouldReturn` setUpWith "btc" "bip44" [("host-btc", "http://localhost:3000/"), ("host-bch", "http://localhost:3001/")]
 
-    it "is none when none is typed, and the file says so" $
+    -- A computer that signs offline asks no server
+    it "is offline when offline is typed, and the file says so" $
       withNewHome $ \home -> do
-        _ <- hw home [] ["", "", "", "", "servers", "", "none"]
-        configKeysOf home `shouldReturn` setUpWith ["btc", "bch"] "btc" "bip44" [publicBtc, ("host-bch", "none")]
+        _ <- hw home [] ["", "", "", "", "servers", "", "offline"]
+        configKeysOf home `shouldReturn` setUpWith "btc" "bip44" [publicBtc, ("host-bch", "offline")]
+
+    -- The networks to hide are those left out of the first question
+    it "is not none: it asks again, says how to hide the network, and takes the next answer" $
+      withNewHome $ \home -> do
+        run <- hw home [] ["", "", "", "", "servers", "", "none", ""]
+        unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "The word none hides a network. To hide bch, leave it out of the networks of the first question"
+        configKeysOf home `shouldReturn` setUpWith "btc" "bip44" [publicBtc, publicBch]
 
     it "is the indexer of hw when local is typed" $
       withNewHome $ \home -> do
         _ <- hw home [] ["", "", "", "", "servers", "local", ""]
-        configKeysOf home `shouldReturn` setUpWith ["btc", "bch"] "btc" "bip44" [localOn "btc", publicBch]
+        configKeysOf home `shouldReturn` setUpWith "btc" "bip44" [localOn "btc", publicBch]
 
     -- btctest4 is not chosen. The public server has it, and hw must not
     -- ask it about a network the user did not choose.
-    it "is not set for a network that was not chosen: hw then has no server for it" $
+    it "is not set for a network that was not chosen: hw hides it, and asks no server about it" $
       withNewHome $ \home -> do
         _ <- hw home [] ["", "", "", "", "servers", "", ""]
-        _ <- hw home ["setconfig", "--show-network", "btctest4"] []
-        run <- hw home ["showconfig", "--host"] []
-        take 3 (Text.lines (runOut run))
-          `shouldBe` [ "host-btc     : https://api.haskoin.com/btc/",
-                       "host-bch     : https://api.haskoin.com/bch/",
-                       "host-btctest4: none"
-                     ]
+        configKeyOf home "host-btctest4" `shouldReturn` Nothing
 
     -- The public server has no regtest chain
-    it "starts on none for a network the public server does not have, and ends with the command that names its server" $
+    it "starts on offline for a network the public server does not have, and ends with the command that names its server" $
       withNewHome $ \home -> do
         run <- hw home [] ["btcreg", "", "", "servers", ""]
-        configKeysOf home `shouldReturn` setUpWith ["btcreg"] "btcreg" "bip44" [("host-btcreg", "none")]
+        configKeysOf home `shouldReturn` setUpWith "btcreg" "bip44" [("host-btcreg", "offline")]
         Text.lines (runOut run)
           `shouldContain` ["btcreg has no server. To sync it, name its haskoin-store:", "  hw setconfig --host btcreg=URL"]
 
@@ -567,8 +568,8 @@ serverSpec = do
     it "is asked again when what is typed is no web address, and takes the next answer" $
       withNewHome $ \home -> do
         run <- hw home [] ["btc", "", "", "servers", "localhost:3000", "http://localhost:3000/"]
-        unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "Type the address of a server, which starts with http:// or https://, local for the indexer of hw, or none for no server"
-        configKeysOf home `shouldReturn` setUpWith ["btc"] "btc" "bip44" [("host-btc", "http://localhost:3000/")]
+        unwrapped (runErr run) `shouldSatisfy` Text.isInfixOf "Type the address of a server, which starts with http:// or https://, local for the indexer of hw, or offline for no server"
+        configKeysOf home `shouldReturn` setUpWith "btc" "bip44" [("host-btc", "http://localhost:3000/")]
 
 {- Keys on a terminal -}
 
@@ -591,7 +592,7 @@ keyboardSpec =
     it "takes btc and bch, btc, bip44 and the indexer of hw when Enter is pressed on each menu" $
       withNewHome $ \home -> do
         _ <- atKeyboard home allEnter
-        configKeysOf home `shouldReturn` setUpWith ["btc", "bch"] "btc" "bip44" [localOn "btc", localOn "bch"]
+        configKeysOf home `shouldReturn` setUpWith "btc" "bip44" [localOn "btc", localOn "bch"]
 
     -- The server of a network has no menu: no list holds the servers
     -- there are. The address is typed after the last menu, whose second
@@ -603,11 +604,11 @@ keyboardSpec =
             home
             ( replicate 4 (menuShown, enter)
                 <> [ (menuShown, down <> enter),
-                     ("Server of btc, local or none [https://api.haskoin.com/btc/] ", "http://localhost:3000/" <> enter),
-                     ("Server of bch, local or none [https://api.haskoin.com/bch/] ", enter)
+                     ("Server of btc, local or offline [https://api.haskoin.com/btc/] ", "http://localhost:3000/" <> enter),
+                     ("Server of bch, local or offline [https://api.haskoin.com/bch/] ", enter)
                    ]
             )
-        configKeysOf home `shouldReturn` setUpWith ["btc", "bch"] "btc" "bip44" [("host-btc", "http://localhost:3000/"), publicBch]
+        configKeysOf home `shouldReturn` setUpWith "btc" "bip44" [("host-btc", "http://localhost:3000/"), publicBch]
 
     -- The fourth menu lists no, then yes
     it "turns the journal for ledger on when Enter is pressed on yes in the fourth menu" $
@@ -629,9 +630,9 @@ keyboardSpec =
               (menuShown, down <> enter),
               (menuShown, enter),
               (menuShown, enter),
-              ("Server of btctest, or none [", enter)
+              ("Server of btctest, or offline [", enter)
             ]
-        configKeysOf home `shouldReturn` setUpWith ["btc", "btctest"] "btctest" "bip84" [localOn "btc", ("host-btctest", "none")]
+        configKeysOf home `shouldReturn` setUpWith "btctest" "bip84" [localOn "btc", ("host-btctest", "offline")]
 
     -- The lists have no row past their last network or type
     it "keeps the cursor on the last row of a list when Down is pressed there" $
@@ -645,7 +646,7 @@ keyboardSpec =
               (menuShown, enter),
               (menuShown, enter)
             ]
-        configKeysOf home `shouldReturn` setUpWith ["btc", "bch"] "bch" "bip84" [localOn "btc", localOn "bch"]
+        configKeysOf home `shouldReturn` setUpWith "bch" "bip84" [localOn "btc", localOn "bch"]
 
     it "shows the networks as a checklist, btc and bch checked, with the cursor on the first" $
       withNewHome $ \home -> do
@@ -675,7 +676,7 @@ keyboardSpec =
               (menuShown, enter)
             ]
         runErr run `shouldSatisfy` Text.isInfixOf "Check at least one network: press Space on its row."
-        configKeysOf home `shouldReturn` setUpWith ["bch"] "bch" "bip44" [localOn "bch"]
+        configKeysOf home `shouldReturn` setUpWith "bch" "bip44" [localOn "bch"]
 
     -- Down to bch and Space unchecks it: btc alone is checked. Three menus
     -- follow, the type, the journal and where hw learns about the chain.
@@ -683,7 +684,7 @@ keyboardSpec =
       withNewHome $ \home -> do
         run <- atKeyboard home [(menuShown, down <> " " <> enter), (menuShown, enter), (menuShown, enter), (menuShown, enter)]
         runErr run `shouldSatisfy` Text.isInfixOf "   btc, the only network hw shows.\r\n"
-        configKeysOf home `shouldReturn` setUpWith ["btc"] "btc" "bip44" [localOn "btc"]
+        configKeysOf home `shouldReturn` setUpWith "btc" "bip44" [localOn "btc"]
 
     -- ESC [ n F moves the cursor up n lines, and ESC [ 0 J clears the
     -- screen from there. The checklist is 8 networks, an empty line and
@@ -714,9 +715,8 @@ keyboardSpec =
     it "says what it wrote on its output, as with typed answers" $
       withNewHome $ \home -> do
         run <- atKeyboard home allEnter
-        take 5 (Text.lines (runOut run))
+        take 4 (Text.lines (runOut run))
           `shouldBe` [ "hw is set up. Your settings were written to " <> Text.pack (configOf home),
-                       "shown-networks : btc, bch",
                        "default-network: btc",
                        "default-type   : bip44",
                        "journal        : false"
