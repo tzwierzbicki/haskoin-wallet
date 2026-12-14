@@ -97,9 +97,9 @@ cmdStartIndexer cfg netM yes =
         NotSetUp -> do
           program <- prepareSetUp cfg net yes manager
           liftIO (privateDirectory folders.index)
-          -- The lines of the set-up say again what its question said, in
-          -- the words of the program haskoin-indexer: its options, which
-          -- hw does not have
+          -- The lines of the set-up say again what the question of hw has
+          -- just said, and that the first sync starts, which only the
+          -- runner below does
           withExceptT (failureSentence net) . ExceptT $ setUpWalletIndex (indexerSettings cfg net program.path (\_ -> return ())) accounts
           return True
         WalletIndex _ -> return False
@@ -368,7 +368,8 @@ failureSentence net = \case
     "Another program takes the port " <> show port <> " of " <> host <> ", which the indexer of " <> net.name <> " answers at. Stop it, then start the indexer again."
   FolderLocked _ folder _ ->
     "Another indexer of " <> net.name <> " runs on " <> folder <> " already."
-  -- The sentence of the indexer names options of its own program
+  -- The indexer of the network as one, with its node and its index, as
+  -- the notice of the set-up names them
   TooLittleRoom short ->
     "The drive of " <> short.folder <> " has " <> gigabytes short.free <> " free, and the indexer of " <> net.name <> " needs " <> gigabytes short.needed <> " there" <> forWhat short.for <> ". Free some room on that drive."
   failure -> cs (describeFailure failure)

@@ -24,9 +24,10 @@ The built-in haskoin-indexer: `host-NET = "local"`, the commands
 - The bar (`syncDoc`, `PrettyPrinter/Indexer.hs`) keeps 30 cells at any
   width: the general screen tests want the same words at every width, so on
   a narrow screen it moves under its row name, as a long value does.
-- Its `describeFailure` and its log lines name options of its own program
-  (`--node-data`, `--dir`, `--yes`). Each one hw can meet gets a sentence of
-  hw in `failureSentence`. The set-up runs with a silent log.
+- Its `describeFailure` and its log lines name no option of its program
+  since 2f36982. `failureSentence` puts hw's words on some failures only.
+  The set-up runs with a silent log: its lines repeat hw's question, and
+  say that a sync starts, which only the runner does.
 
 ## systemd
 
