@@ -1,8 +1,9 @@
 # haskoin-wallet
 
 `hw` is a command-line BIP44 and BIP84 wallet for Bitcoin and Bitcoin Cash. It keeps
-its accounts in SQLite and asks a haskoin-store server for the chain. Signing
-can happen on an offline machine.
+its accounts in SQLite and asks a haskoin-store server for the chain, or the
+indexer it runs on the computer: haskoin-indexer, a library pinned in
+`stack.yaml`. Signing can happen on an offline machine.
 
 ## How this file is kept
 
@@ -25,7 +26,9 @@ and their index) and the working notes, and keeps them without asking:
   Valkey and Haskoin Store 3 are programs of the Nix flake of haskoin-store,
   at the commit that `test/Haskoin/Wallet/RegtestPrograms.hs` pins.
   testbed fetches them with Nix in Podman: Nix needs no install on the
-  machine.
+  machine. `Regtest.Indexer` needs no Podman: it runs the indexer of `hw`
+  with the `bitcoind` of Bitcoin Core on the `PATH`, or one it downloads
+  once into `~/.cache/haskoin-wallet-tests`.
 - One spec: `haskell-dev test Database.Coin` (a word of the module name;
   `--match "/Haskoin.Wallet.Database.Coin/group/"` narrows it)
 - Format: the whole codebase is formatted with ormolu. Run `haskell-format`
@@ -152,6 +155,7 @@ Read a file before any work on what its line names.
   `HwTestUtils.hs`: the `hw` of the build against a fake store, in a home
   with no portfolio before `synced` or `newTestPortfolio`.
   `RegtestUtils.hs`: the live regtest chains, in Podman.
+  `IndexerUtils.hs`: `hw` with a `bitcoind` on its `PATH`, and the indexer.
 - `haskell-dev test WORD` matches the name hspec gives a spec, which has no
   `Spec` at its end: `Workflow.Tag` runs `Workflow/TagSpec.hs`. `Workflow.TagSpec`
   matches nothing: the run says `No spec module has` and fails. With `--match`,
@@ -159,8 +163,8 @@ Read a file before any work on what its line names.
   one module: `"/Haskoin.Wallet.Workflow.Sweep"` runs `SweepCommandSpec` too.
 - Keep the output of `haskell-dev test` in a file: a `grep` for the totals
   loses the name of a test that fails once.
-- `haskell-dev test` runs all tests in about 7 minutes with 8 processes: the
-  longest share is a group of `Regtest.Pending` or `.Reorg` (about 60 seconds).
+- `haskell-dev test` runs all tests in about 11 minutes with 8 processes: the
+  longest share is a group of `Regtest.Pending` or `.Reorg` (about 90 seconds).
 - A test to write or debug, a regtest that fails: `claude-notes/tests.md`.
 - A time in a JSON answer goes through `jsonTime` (`Util.hs`), never `.=`.
 - A link in a Haddock comment: `'name'` when the module imports or exports the
