@@ -16,6 +16,13 @@ The built-in haskoin-indexer: `host-NET = "local"`, the commands
 - The library is `Haskoin.Indexer.Embedded` of haskoin-indexer, pinned in
   `stack.yaml`. Read its source at the pinned commit with `git show
   COMMIT:src/...` in a clone: `~/.stack` holds no copy to grep.
+- `Indexer/Health.hs`: what `indexerstatus` reads in `/health`, pure:
+  `syncShown` (the bar) and `refusedAddresses`. Numbers only, never the
+  sentences of the indexer. A first sync has stages with no height of the
+  index in any check (INDEXER-WORK.md 9.2 asks for one): `SyncRuns Nothing`.
+- The bar (`syncDoc`, `PrettyPrinter/Indexer.hs`) keeps 30 cells at any
+  width: the general screen tests want the same words at every width, so on
+  a narrow screen it moves under its row name, as a long value does.
 - Its `describeFailure` and its log lines name options of its own program
   (`--node-data`, `--dir`, `--yes`). Each one hw can meet gets a sentence of
   hw in `failureSentence`. The set-up runs with a silent log.

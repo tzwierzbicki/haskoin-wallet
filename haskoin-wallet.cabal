@@ -219,6 +219,7 @@ library
       Haskoin.Wallet.Indexer.Address
       Haskoin.Wallet.Indexer.Answer
       Haskoin.Wallet.Indexer.Files
+      Haskoin.Wallet.Indexer.Health
       Haskoin.Wallet.Indexer.Run
       Haskoin.Wallet.Indexer.Systemd
       Haskoin.Wallet.Keys
@@ -446,6 +447,7 @@ test-suite spec
       Haskoin.Wallet.HwTestUtils
       Haskoin.Wallet.Indexer.AddressSpec
       Haskoin.Wallet.Indexer.FilesSpec
+      Haskoin.Wallet.Indexer.HealthSpec
       Haskoin.Wallet.IndexerUtils
       Haskoin.Wallet.Keys.DescriptorSpec
       Haskoin.Wallet.Keys.EntropySpec

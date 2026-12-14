@@ -139,8 +139,9 @@ Wallets and portfolios:
   an index of the accounts of your wallets and a node of the network, which
   `hw` downloads when it is not installed. No server then sees your
   addresses. The indexer runs in the background as a service of systemd.
-  `host-btc = "local"` has `hw` ask it. `indexerstatus`, `stopindexer`,
-  `resyncindexer`, `deleteindexer` and `runindexer` look after it.
+  `host-btc = "local"` has `hw` ask it. `indexerstatus` shows its state, with
+  a bar of how far its sync is. `stopindexer`, `resyncindexer`,
+  `deleteindexer` and `runindexer` look after it.
 
 Addresses:
 

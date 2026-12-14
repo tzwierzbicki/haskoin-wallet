@@ -16,13 +16,13 @@ import Data.List (intersperse)
 import Data.String.Conversions (cs)
 import qualified Data.Text as Text
 import Haskoin (Network (..))
-import Haskoin.Wallet.Cli.Layout (prose, proseIn)
+import Haskoin.Wallet.Cli.Layout (columns, prose, proseIn, spaced)
 import Haskoin.Wallet.Cli.PrettyPrinter.Base (field, styled, text)
 import Haskoin.Wallet.Cli.PrettyPrinter.CommandLine (hwLine, metavarWord, optionWord, shellWord)
 import Haskoin.Wallet.Cli.Style
 import Haskoin.Wallet.Config (Server (..), localHostWord)
 import Haskoin.Wallet.Indexer.Answer
-import Prettyprinter (Doc, align, hsep, indent, vcat)
+import Prettyprinter (Doc, align, annotate, hsep, indent, vcat)
 
 -- | The answer of a command of the indexer
 indexerAnswerDoc :: IndexerAnswer -> Doc Style
@@ -92,7 +92,8 @@ statusDoc status =
                   row "Service" (serviceDoc status.service)
                 ]
               <> lastLinesDoc status.service
-              <> [ row "Health" healthDoc,
+              <> [ row "Sync" (syncDoc status.sync),
+                   row "Health" healthDoc,
                    row "Asked" askedDoc
                  ]
               <> [row "Refused" (proseIn Waiting (show status.refused <> " addresses, until hw resyncindexer reads the chain again")) | status.refused > 0]
@@ -108,6 +109,58 @@ statusDoc status =
       Just LocalIndexer -> text "hw asks this indexer"
       Just (ServerAt address) -> prose ("hw asks " <> cs address <> ", not this indexer")
       Nothing -> prose ("no server, so hw does not sync " <> status.network.name)
+
+-- | How far the sync of the index is: a bar in the colour of its state,
+-- then the state in words. Red when no sync runs that hw can see: the
+-- indexer does not answer, or has read no block yet. Yellow while a sync
+-- runs, with the share of the chain read when the indexer gives both
+-- heights. Green once the index has the node's chain and follows it.
+syncDoc :: Maybe SyncShown -> Doc Style
+syncDoc = \case
+  Nothing -> barLine Failure 0 "no answer" ""
+  Just (SyncEnded height) -> barLine Good barHalves "synced," ("block " <> show height)
+  Just (SyncRuns (Just 0) _) -> barLine Failure 0 "not started" ""
+  Just (SyncRuns (Just height) (Just chain)) ->
+    let tenths = shareOf height chain 1000
+     in barLine Waiting (shareOf height chain barHalves) (show (tenths `div` 10) <> "." <> show (tenths `mod` 10) <> "%,") ("block " <> show height <> " of " <> show chain)
+  Just (SyncRuns (Just height) Nothing) -> barLine Waiting 0 "runs," ("block " <> show height)
+  Just (SyncRuns Nothing _) -> barLine Waiting 0 "runs," "how far is not known"
+  where
+    -- On a narrow screen, the words go under the bar, then the state
+    -- above the heights
+    barLine tone halves state rest =
+      columns [progressBar tone halves, spaced (styled tone state : [text rest | not (null rest)])]
+
+-- | The share of the chain read, in the parts given: rounded down, and
+-- one part short of the whole while the sync runs, so that a sync that
+-- has not ended never shows a full bar or 100%
+shareOf :: (Integral a) => a -> a -> Int -> Int
+shareOf height chain parts
+  | chain <= 0 = 0
+  | otherwise = min (parts - 1) (fromIntegral ((toInteger height * toInteger parts) `div` toInteger chain))
+
+-- | The halves of a cell in a whole bar: a cell may be half full
+barHalves :: Int
+barHalves = 2 * barCells
+
+-- | The width of the bar, in columns. It is one piece of its line, which
+-- never breaks: on a screen too narrow for it beside the name of its
+-- row, it goes on the line below, as any value of a row.
+barCells :: Int
+barCells = 30
+
+-- | A bar in the colour given, with as many halves of a cell full as
+-- given, out of 'barHalves'. A full cell is a heavy line, a half one the
+-- left half of it, and the rest a light line: the bar reads the same
+-- without colours. Styled, the rest is faint, as an empty square of the
+-- logo of the help, but for a bar with nothing full, which is in the
+-- colour of its state.
+progressBar :: Style -> Int -> Doc Style
+progressBar tone halves =
+  annotate tone (text (replicate full '━' <> replicate half '╸') <> empty)
+  where
+    (full, half) = halves `divMod` 2
+    empty = (if halves == 0 then id else annotate Muted) (text (replicate (barCells - full - half) '─'))
 
 indexDoc :: IndexShown -> Doc Style
 indexDoc = \case

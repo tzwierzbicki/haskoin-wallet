@@ -120,6 +120,7 @@ statusSpec =
               "  Folder  : " <> Text.pack (bchregFolder home),
               "  Index   : set up",
               "  Service : none: this computer has no systemd of the user, so hw runindexer runs it",
+              "  Sync    : " <> Text.pack (replicate 30 '─') <> "  no answer",
               "  Health  : no answer: the connection failed",
               "  Asked   : hw asks http://127.0.0.1:1/bchreg/, not this indexer"
             ]

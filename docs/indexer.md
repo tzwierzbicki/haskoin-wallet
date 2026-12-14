@@ -187,10 +187,24 @@ Indexer of btc
   Folder  : /home/you/.hw/indexer/btc
   Index   : set up
   Service : runs
+  Sync    : ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  synced, block 870000
   Health  : follows the chain
   Asked   : hw asks this indexer
 ```
 
+- **Sync** is a bar of how far the index has read the chain. It is red when
+  no sync runs that `hw` can see: the indexer does not answer, or has read
+  no block yet. It is yellow while a sync runs, the first one or one after a
+  stop, with the share of the chain read:
+
+  ```text
+    Sync    : ━━━━━━━╸──────────────────────  25.0%, block 41620 of 166480
+  ```
+
+  It is green once the index has the node's chain and follows it. Without
+  colours, the part read is a heavy line and the rest a light one. While the
+  node downloads the chain, the indexer does not always say how far its index
+  is: the bar is then empty, and says `runs, how far is not known`.
 - **Health** is what the indexer says of itself: `follows the chain`, the
   text of each check that does not pass, such as how far the first sync is,
   or why it does not answer.

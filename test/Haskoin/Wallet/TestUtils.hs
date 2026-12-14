@@ -14,7 +14,7 @@ import Control.Monad (forM, unless, void)
 import Control.Monad.Except (ExceptT, throwError)
 import Control.Monad.Trans (lift, liftIO)
 import Control.Monad.Trans.Except (runExceptT)
-import Data.Aeson (FromJSON (..), eitherDecodeFileStrict, encode, withObject, (.!=), (.:), (.:?))
+import Data.Aeson (FromJSON (..), eitherDecodeFileStrict, encode, object, withObject, (.!=), (.:), (.:?), (.=))
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as C8
 import Data.Default (def)
@@ -40,7 +40,7 @@ import Haskoin.Wallet.Cli.Parser (Command, program)
 import Haskoin.Wallet.Cli.Parser.Refusal (refusalSentence)
 import Haskoin.Wallet.Cli.Parser.Run (Parsed (..), parseArguments, refusalOfArguments)
 import Haskoin.Wallet.Cli.Response (AccountCounts (..), BackupFiles (..), Group (..), Response (..))
-import Haskoin.Wallet.Cli.Style (Style, renderPlain, renderWithin)
+import Haskoin.Wallet.Cli.Style (Output (..), Style, putDoc, renderPlain, renderWithin)
 import Haskoin.Wallet.Config (Config (..), Server (..), configOfText)
 import Haskoin.Wallet.Contacts (Contact (..))
 import Haskoin.Wallet.Database (DB, DBAccount (..), DBAccountId, DBAddress (..), DBPendingTx (..), DBVersion (..), DBWallet (..), DBWalletId, Pool (..), hashBytes, migrateAll, poolNetworkName)
@@ -65,6 +65,7 @@ import Numeric.Natural (Natural)
 import Prettyprinter (Doc)
 import System.Directory (listDirectory)
 import System.FilePath ((</>))
+import qualified System.IO as IO
 import System.Posix.Files (setFileCreationMask)
 import System.Posix.Types (FileMode)
 import Test.Hspec
@@ -267,6 +268,15 @@ linesOnScreen columns = lines . renderWithin (Just columns)
 -- out off a terminal, in a file or a pipe
 linesInFile :: Doc Style -> [String]
 linesInFile = lines . renderWithin Nothing
+
+-- | What hw prints for a document on a terminal, with the codes of its
+-- styles, laid out as for a file
+styledOutput :: Doc Style -> IO String
+styledOutput doc =
+  inScratchDirectory $ \dir -> do
+    let file = dir </> "styled.txt"
+    IO.withFile file IO.WriteMode $ \h -> putDoc h Styled doc
+    IO.readFile' file
 
 -- | Run a test in a fresh directory under the temporary directory, removed
 -- afterwards, for the tests that need database files. The directory has
@@ -1794,6 +1804,30 @@ mempoolWith synced primed restoring dirty known held waiting age = Store.Mempool
 -- node in conflict with the fleet's
 fleetWith :: Bool -> Bool -> Store.FleetHealth
 fleetWith rebuilding conflict = Store.FleetHealth rebuilding True conflict False
+
+{- Health reports of the indexer of hw -}
+
+-- | The health report of the indexer of hw: the check of its service, the
+-- checks given, then the check of its wallet, with the count of the
+-- addresses it refuses and how far a first sync has read, while the index
+-- reads blocks that its node has: the height read, and the node's best
+-- block
+indexerReport :: [Store.Check] -> Integer -> Maybe (BlockHeight, BlockHeight) -> Store.Health
+indexerReport checks refused reading =
+  Store.healthOf ([Store.serviceCheck (Store.ServiceHealth "1.0.0" "btc" 1700000000)] <> checks <> [wallet])
+  where
+    wallet = Store.Check Store.Passing "The wallet index answers for every address that it watches." (Store.OtherDetail "wallet" walletData)
+    walletData =
+      object
+        [ "refused-addresses" .= refused,
+          "first-sync" .= fmap (\(height, node) -> object ["height" .= height, "node-height" .= node]) reading
+        ]
+
+-- | The check of the preparation of the indexer of hw in a first sync,
+-- which fails until the sync ends: its node answers, and has given the
+-- height of its best header, if it has
+firstSyncAt :: Maybe BlockHeight -> Store.Check
+firstSyncAt headers = Store.preparationCheck (Store.PreparationHealth Store.PrepareBootstrap True True headers Nothing Nothing Nothing Nothing Nothing)
 
 -- | The answer of a store to its health check, as it goes over the wire
 healthAnswer :: Store.Health -> Text

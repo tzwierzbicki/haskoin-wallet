@@ -28,6 +28,7 @@ import Haskoin.Wallet.Amounts (AmountUnit (..), UnitChoice (..))
 import Haskoin.Wallet.Cli.Listing (ChunkAt (..))
 import Haskoin.Wallet.Cli.Parser (AddressCode (..), CoinsListed (..), Command (..), NewPortfolio (..), Recover (..), TxShown (..), WordsLayout (..))
 import Haskoin.Wallet.Cli.PrettyPrinter
+import Haskoin.Wallet.Cli.PrettyPrinter.Indexer (indexerAnswerDoc)
 import Haskoin.Wallet.Cli.Response (AccountCounts (..), BackupFiles (..), ChangeFollowed (..), ChangeStop (..), Group (..), JournalSwitch (..), NewSecret (..), Response (..), TxEdit (..))
 import Haskoin.Wallet.Cli.Style (Style, errorDoc, renderPlain)
 import Haskoin.Wallet.Config (Server (..))
@@ -43,7 +44,7 @@ import Haskoin.Wallet.Database.PendingTx (Retag (..))
 import Haskoin.Wallet.Database.Portfolio (AccountRef (..), ActiveAfter (..), Place (..), PortfolioRef (..), WalletNaming (..))
 import Haskoin.Wallet.Database.Tag (TagUse (..), TagWidths (..))
 import Haskoin.Wallet.Database.TxInfo
-import Haskoin.Wallet.Indexer.Answer (IndexShown (..), IndexerAnswer (..), IndexerStatus (..), Runner (..), ServiceShown (..))
+import Haskoin.Wallet.Indexer.Answer (IndexShown (..), IndexerAnswer (..), IndexerStatus (..), Runner (..), ServiceShown (..), SyncShown (..))
 import Haskoin.Wallet.Keys (AccountKind (..), ForeignKind (..), MnemonicPass (..), PoolPath (..), legacyPath)
 import Haskoin.Wallet.Sync (ForeignFunds (..), SyncAfter (..), SyncMode (..), SyncRes (..), nothingToSyncAfter)
 import Haskoin.Wallet.Tags (ShownTag (..), TagColor (..), plainTag)
@@ -2100,10 +2101,14 @@ deletedSpec =
 
 {- The indexer -}
 
--- | The state of an indexer of btc that follows the chain, as systemd
--- runs it and hw asks it
+-- | The state of an indexer of btc that follows the chain, at block
+-- 870000, as systemd runs it and hw asks it
 followingBtc :: IndexerStatus
-followingBtc = IndexerStatus btc "/home/someone/.hw/indexer/btc" IndexReady (UnitIs "active") (Just LocalIndexer) (Right []) 0
+followingBtc = IndexerStatus btc "/home/someone/.hw/indexer/btc" IndexReady (UnitIs "active") (Just LocalIndexer) (Right []) (Just (SyncEnded 870000)) 0
+
+-- | The row of the sync of an indexer of btc, as hw prints it
+syncRowOf :: Maybe SyncShown -> IO [String]
+syncRowOf shown = take 1 . drop 4 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {sync = shown}]))
 
 indexerSpec :: Spec
 indexerSpec =
@@ -2114,35 +2119,82 @@ indexerSpec =
                          "  Folder  : /home/someone/.hw/indexer/btc",
                          "  Index   : set up",
                          "  Service : runs",
+                         "  Sync    : " <> replicate 30 '━' <> "  synced, block 870000",
                          "  Health  : follows the chain",
                          "  Asked   : hw asks this indexer"
                        ]
 
     -- Each check that fails or is degraded says why on a line of its own
     it "shows each check that does not pass under the one before it, and the server hw asks instead" $
-      drop 4 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {health = Right ["The first sync is at block 120000 of 870000.", "The mempool is not read yet."], asked = Just (ServerAt "https://api.haskoin.com/btc/")}]))
+      drop 5 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {health = Right ["The first sync is at block 120000 of 870000.", "The mempool is not read yet."], asked = Just (ServerAt "https://api.haskoin.com/btc/")}]))
         `shouldReturn` [ "  Health  : The first sync is at block 120000 of 870000.",
                          "            The mempool is not read yet.",
                          "  Asked   : hw asks https://api.haskoin.com/btc/, not this indexer"
                        ]
 
     it "says that hw syncs nothing when the configuration names no server for the network" $
-      drop 5 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {asked = Nothing}]))
+      drop 6 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {asked = Nothing}]))
         `shouldReturn` ["  Asked   : no server, so hw does not sync btc"]
 
     -- The last lines of the journal say why it failed
     it "shows the last lines of a service that failed under its state, and why the indexer does not answer" $
-      drop 3 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {service = UnitFailed ["The node stopped.", "", "Run hw resyncindexer --network btc."], health = Left "the connection failed"}]))
+      drop 3 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {service = UnitFailed ["The node stopped.", "", "Run hw resyncindexer --network btc."], health = Left "the connection failed", sync = Nothing}]))
         `shouldReturn` [ "  Service : failed, with these last lines:",
                          "            The node stopped.",
                          "            Run hw resyncindexer --network btc.",
+                         "  Sync    : " <> replicate 30 '─' <> "  no answer",
                          "  Health  : no answer: the connection failed",
                          "  Asked   : hw asks this indexer"
                        ]
 
     it "counts the addresses the indexer refuses, and names the command that takes them" $
-      drop 6 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {refused = 3}]))
+      drop 7 <$> printedLines (ResponseIndexer (IndexerStatuses [followingBtc {refused = 3}]))
         `shouldReturn` ["  Refused : 3 addresses, until hw resyncindexer reads the chain again"]
+
+    -- 41620 of 166480 is a quarter: 7.5 cells of 30, and 25.0%
+    it "fills the bar with the share of the chain the index has read while a sync runs" $
+      syncRowOf (Just (SyncRuns (Just 41620) (Just 166480)))
+        `shouldReturn` ["  Sync    : " <> replicate 7 '━' <> "╸" <> replicate 22 '─' <> "  25.0%, block 41620 of 166480"]
+
+    -- 166479 of 166480 is 99.9994%: the bar is 29.99 cells, which shows
+    -- 29.5, rounded down to a half
+    it "rounds the share of the chain read down, in the bar and in its percentage" $
+      syncRowOf (Just (SyncRuns (Just 166479) (Just 166480)))
+        `shouldReturn` ["  Sync    : " <> replicate 29 '━' <> "╸" <> "  99.9%, block 166479 of 166480"]
+
+    -- The index has the node's best block, and the node downloads more
+    it "never shows a full bar or 100% while a sync runs, even at the node's best header" $
+      syncRowOf (Just (SyncRuns (Just 166480) (Just 166480)))
+        `shouldReturn` ["  Sync    : " <> replicate 29 '━' <> "╸" <> "  99.9%, block 166480 of 166480"]
+
+    it "shows an empty bar, not started, while the index has read no block" $
+      syncRowOf (Just (SyncRuns (Just 0) (Just 166480)))
+        `shouldReturn` ["  Sync    : " <> replicate 30 '─' <> "  not started"]
+
+    it "shows an empty bar, and says how far is not known, when the indexer does not give the height of its index" $
+      syncRowOf (Just (SyncRuns Nothing (Just 166480)))
+        `shouldReturn` ["  Sync    : " <> replicate 30 '─' <> "  runs, how far is not known"]
+
+    it "shows an empty bar, and the height of the index, when the indexer does not give the height of the chain" $
+      syncRowOf (Just (SyncRuns (Just 41620) Nothing))
+        `shouldReturn` ["  Sync    : " <> replicate 30 '─' <> "  runs, block 41620"]
+
+    -- ESC[31m is red, ESC[33m yellow, ESC[32m green
+    it "draws the bar in red when the indexer does not answer, in yellow while a sync runs, in green once it ended" $ do
+      let barOf shown = styledOutput (indexerAnswerDoc (IndexerStatuses [followingBtc {sync = shown}]))
+      barOf Nothing >>= (`shouldSatisfy` isInfixOf ("\ESC[0;31m" <> replicate 30 '─'))
+      barOf (Just (SyncRuns (Just 0) (Just 166480))) >>= (`shouldSatisfy` isInfixOf ("\ESC[0;31m" <> replicate 30 '─'))
+      barOf (Just (SyncRuns (Just 41620) (Just 166480))) >>= (`shouldSatisfy` isInfixOf ("\ESC[0;33m" <> replicate 7 '━' <> "╸"))
+      barOf (Just (SyncEnded 870000)) >>= (`shouldSatisfy` isInfixOf ("\ESC[0;32m" <> replicate 30 '━'))
+
+    -- The bar is one piece of 30 columns, which does not fit beside the
+    -- name of its row: it goes below, and its words below it
+    it "puts the bar under the name of its row on a screen of 40 columns, and its words under the bar" $
+      take 3 (dropWhile (not . isPrefixOf "  Sync") (linesOnScreen 40 (indexerAnswerDoc (IndexerStatuses [followingBtc {sync = Just (SyncRuns (Just 41620) (Just 166480))}]))))
+        `shouldBe` [ "  Sync    :",
+                     "    " <> replicate 7 '━' <> "╸" <> replicate 22 '─',
+                     "      25.0%, block 41620 of 166480"
+                   ]
 
     it "names the command that sets up an indexer when no network has one" $
       printedLines (ResponseIndexer (IndexerStatuses []))
@@ -5064,7 +5116,8 @@ addressBookSpec = do
 -- other specs
 screenFixtures :: [(String, PP.Doc Style)]
 screenFixtures =
-  [ ("compact tx", compactTxDoc paths btc UnitBitcoin Nothing (Just 1208000) (Just seenTimeInCet) labelled),
+  [ ("indexer status", indexerAnswerDoc (IndexerStatuses [followingBtc {sync = Just (SyncRuns (Just 41620) (Just 166480))}])),
+    ("compact tx", compactTxDoc paths btc UnitBitcoin Nothing (Just 1208000) (Just seenTimeInCet) labelled),
     ("compact tx to three payees", compactTxDoc paths btc UnitBitcoin Nothing (Just 1208000) (Just seenTimeInCet) threeWay),
     ("verbose tx", verboseTxDoc paths btc UnitBitcoin [] (Just 1208000) (Just seenTimeInCet) labelled),
     ("verbose tx transfer", verboseTxDoc paths btc UnitBitcoin [] Nothing (Just seenTimeInCet) transfer),

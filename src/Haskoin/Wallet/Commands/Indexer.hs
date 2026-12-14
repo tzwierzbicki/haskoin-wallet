@@ -41,8 +41,6 @@ where
 import Control.Monad (filterM, forM, unless, when)
 import Control.Monad.Except (ExceptT (..), liftEither, throwError, withExceptT)
 import Control.Monad.IO.Class (liftIO)
-import qualified Data.Aeson as Json
-import qualified Data.Aeson.KeyMap as KeyMap
 import Data.Bifunctor (first)
 import Data.Maybe (fromMaybe, isJust)
 import Data.String.Conversions (cs)
@@ -64,6 +62,7 @@ import Haskoin.Wallet.Indexer.Address (indexerAddress, indexerNetworks, indexerP
 import Haskoin.Wallet.Indexer.Answer
 import Haskoin.Wallet.Indexer.Files hiding (newSyncAdvice)
 import qualified Haskoin.Wallet.Indexer.Files as Files
+import Haskoin.Wallet.Indexer.Health (refusedAddresses, syncShown)
 import Haskoin.Wallet.Indexer.Systemd
 import Haskoin.Wallet.Store (healthIn)
 import Haskoin.Wallet.Util (liftEitherIO)
@@ -248,24 +247,13 @@ statusOf cfg net = do
         service = shownService,
         asked = networkServer cfg net,
         health = either (Left . cs) (Right . failingTexts) report,
+        sync = either (const Nothing) (Just . syncShown) report,
         refused = either (const 0) refusedAddresses report
       }
   where
     -- A check that is degraded is one to look at too, as one that fails
     failingTexts :: Store.Health -> [Text]
     failingTexts health = [check.text | check <- health.checks, check.status /= Store.Passing]
-
--- | The addresses the index refuses until a new first sync, which its
--- check wallet counts: a number that haskoin-core does not read, kept in
--- the data of the check
-refusedAddresses :: Store.Health -> Integer
-refusedAddresses health =
-  sum
-    [ round number
-    | check <- health.checks,
-      Store.OtherDetail "wallet" (Json.Object fields) <- [check.detail],
-      Just (Json.Number number) <- [KeyMap.lookup "refused-addresses" fields]
-    ]
 
 {- resyncindexer -}
 

@@ -15,6 +15,7 @@ module Haskoin.Wallet.Indexer.Answer
     IndexerStatus (..),
     IndexShown (..),
     ServiceShown (..),
+    SyncShown (..),
     indexerAnswerPairs,
     parseIndexerAnswer,
     megabytes,
@@ -25,7 +26,7 @@ where
 import Data.Aeson
 import Data.Aeson.Types (Pair, Parser)
 import Data.Text (Text)
-import Haskoin (Network (..))
+import Haskoin (BlockHeight, Network (..))
 import Haskoin.Wallet.Config (Server, hostOfText, hostText)
 import Haskoin.Wallet.Keys (networkNamed)
 
@@ -82,6 +83,18 @@ data ServiceShown
     UnitFailed ![Text]
   deriving (Eq, Show)
 
+-- | How far the index has read the chain, as the health check of the
+-- indexer says it ("Haskoin.Wallet.Indexer.Health")
+data SyncShown
+  = -- | A sync runs, the first one or one after a stop: the height of
+    -- the newest block that the index has read, 0 before the first, and
+    -- the height of the node's best header, each when a check gives it
+    SyncRuns !(Maybe BlockHeight) !(Maybe BlockHeight)
+  | -- | The index has the node's chain, up to the block of this height,
+    -- and follows the node
+    SyncEnded !BlockHeight
+  deriving (Eq, Show)
+
 -- | The state of the indexer of a network
 data IndexerStatus = IndexerStatus
   { network :: !Network,
@@ -96,6 +109,8 @@ data IndexerStatus = IndexerStatus
     -- of each check that fails or is degraded, none when it follows the
     -- chain
     health :: !(Either Text [Text]),
+    -- | how far its sync is, when it answers
+    sync :: !(Maybe SyncShown),
     -- | the addresses it refuses until a new first sync
     refused :: !Integer
   }
@@ -138,6 +153,11 @@ indexerAnswerPairs = \case
         <> indexPairs status.index
         <> servicePairs status.service
         <> either (\why -> ["answers" .= False, "why" .= why]) (\failing -> ["answers" .= True, "failing" .= failing]) status.health
+        <> ["sync" .= fmap syncValue status.sync]
+    syncValue :: SyncShown -> Value
+    syncValue = \case
+      SyncRuns height chain -> object ["synced" .= False, "height" .= height, "chain" .= chain]
+      SyncEnded height -> object ["synced" .= True, "height" .= height]
     indexPairs :: IndexShown -> [Pair]
     indexPairs = \case
       IndexReady -> ["index" .= ("ready" :: Text)]
@@ -179,6 +199,7 @@ parseIndexerAnswer o =
           word -> return (UnitIs word)
       answers <- s .: "answers"
       shownHealth <- if answers then Right <$> s .: "failing" else Left <$> s .: "why"
+      shownSync <- traverse syncOf =<< s .: "sync"
       IndexerStatus
         <$> network s
         <*> s .: "folder"
@@ -186,7 +207,12 @@ parseIndexerAnswer o =
         <*> pure shownService
         <*> asked s
         <*> pure shownHealth
+        <*> pure shownSync
         <*> s .: "refused"
+    syncOf = withObject "sync" $ \s ->
+      s .: "synced" >>= \case
+        True -> SyncEnded <$> s .: "height"
+        False -> SyncRuns <$> s .: "height" <*> s .: "chain"
     network obj = obj .: "network" >>= maybe (fail "not a network") return . networkNamed
     -- The server in the words of the configuration
     asked obj = obj .: "asked" >>= maybe (fail "not a server") return . hostOfText

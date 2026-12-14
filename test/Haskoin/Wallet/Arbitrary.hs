@@ -30,7 +30,7 @@ import Haskoin.Wallet.Database.Portfolio (AccountRef (..), ActiveAfter (..), Pla
 import Haskoin.Wallet.Database.Tag (TagUse (..))
 import Haskoin.Wallet.Database.TxInfo
 import Haskoin.Wallet.Indexer.Address (indexerNetworks)
-import Haskoin.Wallet.Indexer.Answer (IndexShown (..), IndexerAnswer (..), IndexerStatus (..), Runner (..), ServiceShown (..))
+import Haskoin.Wallet.Indexer.Answer (IndexShown (..), IndexerAnswer (..), IndexerStatus (..), Runner (..), ServiceShown (..), SyncShown (..))
 import Haskoin.Wallet.Keys (AccountKind (..), PoolPath (..), accountDeriv, networkKinds, portfolioNetworks)
 import Haskoin.Wallet.Sync
 import Haskoin.Wallet.Tags (ShownTag (..), Tag, readTag, tagColors)
@@ -480,6 +480,7 @@ arbitraryIndexerAnswer =
         <*> oneof [pure NoManager, pure NoUnit, UnitIs <$> elements ["active", "activating", "deactivating", "inactive", "reloading"], UnitFailed <$> resize 5 (listOf arbitraryText)]
         <*> arbitraryServer
         <*> oneof [Left <$> arbitraryText, Right <$> resize 3 (listOf arbitraryText)]
+        <*> arbitraryMaybe (oneof [SyncRuns <$> arbitraryMaybe arbitrary <*> arbitraryMaybe arbitrary, SyncEnded <$> arbitrary])
         <*> (toInteger <$> chooseInt (0, 1000))
 
 arbitraryResponse :: Network -> Gen Response
