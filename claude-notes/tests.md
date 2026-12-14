@@ -47,13 +47,10 @@ are in the working notes of `CLAUDE.md`.
   run left: `podman pod ps --filter label=testbed.run`, then `podman pod rm`.
 - Regtests all fail with "The store of btc is not in step with its node": the
   store did not start, as with an option its version dropped (`regtest/README.md`).
-- Why a whole run takes about 11 minutes, against about 5.5 before
-  2026-12-13: each test process runs `nix build` in a container for each of
-  its four programs (testbed remembers a fetch per process only), under a
-  lock of the machine, and Nix downloads the haskoin-store flake from GitHub
-  each time. The processes queue for that lock: a share of 8 s alone takes
-  36 s beside 6 others. `podman events --format '{{.Time}} {{.Status}}
-  {{.Name}}'` during a run shows the fetch containers one after another.
+- A whole run slow again (11 minutes): count the `nixos/nix` containers
+  with `podman events --format '{{.Status}} {{.Name}} {{.Image}}'`. Since
+  testbed 972bdf5 a pinned flake is fetched once per machine (records in
+  `~/.cache/testbed/flakes`); any other flake queues every process for Nix.
 - Regtests fail with "The regtest pod did not start, on a machine where Podman
   runs containers" (`NoChains`, `onChains`): run the named group with `--match`,
   or `Regtest --jobs 4`. Only no Podman, testbed on Docker or `HW_NO_REGTEST`

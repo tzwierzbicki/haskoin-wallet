@@ -51,4 +51,4 @@ extra-deps:
   # regtest chains, from the Nix flake of haskoin-store, in containers. It
   # is not on Hackage yet: its first release must replace this commit
   - git: https://github.com/jprupp/testbed.git
-    commit: 2321f238ed11d565167f5d54f65b644fae88f215
+    commit: 972bdf57ac959c61ed60fdf07fcb6f3e12a8846f
