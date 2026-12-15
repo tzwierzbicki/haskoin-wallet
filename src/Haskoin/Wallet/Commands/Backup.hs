@@ -55,7 +55,7 @@ import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Backup (CopyStamp (..), autoBackupRetention, backupsShown, copyDatabase, rollBackup, rollDatabaseCopy, rollLabelCopy, userBackup)
 import Haskoin.Wallet.Database.Contact (hasContacts)
 import Haskoin.Wallet.Database.Failure (databaseDamage, setDamagedAside)
-import Haskoin.Wallet.Database.File (DatabaseShown (..), WalletShown (..), databaseHeaderLength, databaseToRestore, heldNow, startsDatabase)
+import Haskoin.Wallet.Database.File (DatabaseShown (..), databaseHeaderLength, databaseToRestore, heldNow, startsDatabase)
 import Haskoin.Wallet.Database.Migration (createDatabase, latestDatabaseVersion)
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.FileIO

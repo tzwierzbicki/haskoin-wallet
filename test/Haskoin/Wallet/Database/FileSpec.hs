@@ -21,9 +21,9 @@ import Database.Persist.Sql (rawExecute)
 import Haskoin (fingerprintToText)
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Backup (copyDatabase)
-import Haskoin.Wallet.Database.File (DatabaseShown (..), PortfolioShown (..), WalletShown (..), databaseHeaderLength, databaseShown, startsDatabase)
+import Haskoin.Wallet.Database.File (DatabaseShown (..), databaseHeaderLength, databaseShown, startsDatabase)
 import Haskoin.Wallet.Database.Migration.TestUtils (otherProgramDatabase, version4Database, version6Database)
-import Haskoin.Wallet.Database.Portfolio (Portfolio (..), setActivePortfolio, setPortfolioDescription, setWalletDescription)
+import Haskoin.Wallet.Database.Portfolio (Portfolio (..), PortfolioShown (..), WalletShown (..), setActivePortfolio, setPortfolioDescription, setWalletDescription)
 import Haskoin.Wallet.FileIO (readFileStart)
 import Haskoin.Wallet.TestUtils
 import Numeric.Natural (Natural)

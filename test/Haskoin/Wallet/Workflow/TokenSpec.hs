@@ -57,18 +57,19 @@ walletSpec =
       withChain (confirmedChain tokenFunding) $ \home _ -> do
         withCashAddress home
         run <- hw home ["sync"] []
-        -- The lines of the other networks follow
+        -- The line of the networks where nothing changed follows
         runOut run
           `shouldSatisfy` Text.isPrefixOf
             ( Text.unlines
-                [ "portfolio0  bch",
+                [ "wallet0  fingerprint bc560f95",
+                  "  * portfolio0",
                   -- The coin of 50000 and the coin of 30000, which holds
                   -- tokens: 50000 + 30000 = 80000
-                  "  total 0.00080000 bch, spendable 0.00050000 bch, unspendable 0.00030000 bch, 2 coins",
-                  "  synced at block 800002",
-                  "  1 transaction and 2 coins updated",
-                  "  1 new coin holds tokens (CashTokens): 0.00030000 bch, which hw never spends",
-                  "    a wallet that handles tokens moves it, with the same mnemonic"
+                  "      bch  total 0.00080000 bch, spendable 0.00050000 bch, unspendable 0.00030000 bch, 2 coins",
+                  "           synced at block 800002",
+                  "           1 transaction and 2 coins updated",
+                  "           1 new coin holds tokens (CashTokens): 0.00030000 bch, which hw never spends",
+                  "             a wallet that handles tokens moves it, with the same mnemonic"
                 ]
             )
 

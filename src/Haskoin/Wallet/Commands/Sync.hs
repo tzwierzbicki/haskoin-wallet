@@ -76,9 +76,10 @@ terminalWatcher line = Watcher {question = scanQuestion line, status = showStep 
 -- that pool is undone, and the syncs of the other networks are kept
 -- ('syncPools'). So is one whose store is not on the chain of the last
 -- sync, which only --new-chain follows
--- ('Haskoin.Wallet.Sync.chainSeen'). The answer names the active
--- portfolio too: the steps after a sync work in it, and a pending
--- transaction in conflict in another portfolio needs a switch first.
+-- ('Haskoin.Wallet.Sync.chainSeen'). The answer gives the wallets with
+-- their portfolios too, read after the sync: it shows each portfolio
+-- synced under the line of its wallet, and the steps after a sync work
+-- in the active portfolio, which they mark.
 cmdSync :: Config -> Maybe Network -> SyncMode -> IO Response
 cmdSync cfg netM mode =
   withStatusLine $ \line ->
@@ -93,8 +94,7 @@ cmdSync cfg netM mode =
       let chosen = [pool | pool <- pools, isShown cfg pool.poolNetwork, maybe True (== pool.poolNetwork) netM]
       storeOn <- liftIO $ webStores cfg
       synced <- syncPools cfg storeOn chosen mode (terminalWatcher line)
-      -- The steps after the sync work in the active portfolio
-      activeM <- activePortfolioRef
+      wallets <- lift walletsShown
       held <- lift $ shownHeldContacts cfg netM
       return $
         ResponseSync
@@ -102,7 +102,7 @@ cmdSync cfg netM mode =
           (syncedNotServed synced)
           [(net, cs failure) | (net, failure) <- syncedDown synced]
           held
-          activeM
+          wallets
 
 -- | The contacts of the address book that a wallet of the database holds
 -- the address of, on the networks hw shows, or on the --network of the

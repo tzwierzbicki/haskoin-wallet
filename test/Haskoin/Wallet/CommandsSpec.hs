@@ -34,7 +34,7 @@ import Haskoin.Wallet.Database.Address (genExtAddress)
 import Haskoin.Wallet.Database.Backup (BackupsShown (..), CopiesShown (..))
 import Haskoin.Wallet.Database.Coin (refreshCoins)
 import Haskoin.Wallet.Database.Contact (addContactDated)
-import Haskoin.Wallet.Database.File (DatabaseShown (..), WalletShown (..))
+import Haskoin.Wallet.Database.File (DatabaseShown (..))
 import Haskoin.Wallet.Database.Migration.TestUtils (version6Database)
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Keys (AccountKind (..))

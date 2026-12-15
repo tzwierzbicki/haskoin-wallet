@@ -29,9 +29,9 @@ import qualified Data.Text as Text
 import qualified Data.Text.IO as TextIO
 import Haskoin
 import Haskoin.Wallet.Cli.Response (Response (..))
-import Haskoin.Wallet.Database.File (DatabaseShown (..), PortfolioShown (..), WalletShown (..))
+import Haskoin.Wallet.Database.File (DatabaseShown (..))
 import Haskoin.Wallet.Database.Migration.TestUtils (version4Database)
-import Haskoin.Wallet.Database.Portfolio (AccountRef (..), Place (..), PortfolioRef (..))
+import Haskoin.Wallet.Database.Portfolio (AccountRef (..), Place (..), PortfolioRef (..), PortfolioShown (..), WalletShown (..))
 import Haskoin.Wallet.Database.TxInfo (TxInfo (..), TxSummary (..), TxType (..))
 import Haskoin.Wallet.HwTestUtils
 import Haskoin.Wallet.Keys (AccountKind (..))

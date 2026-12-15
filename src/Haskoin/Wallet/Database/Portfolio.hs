@@ -27,8 +27,10 @@
 -- This module holds the rows of the two tables, the active portfolio, the
 -- one a command works in ('requireActivePortfolio', 'switchTo'), and how
 -- the answers name a portfolio, a network of it, and an account of it (the
--- types t'PortfolioRef', t'Place' and t'AccountRef'). The accounts
--- themselves are in "Haskoin.Wallet.Database.Account".
+-- types t'PortfolioRef', t'Place' and t'AccountRef'), and the wallets of a
+-- database with their portfolios as the views that list wallets show them
+-- (the type t'WalletShown'). The accounts themselves are in
+-- "Haskoin.Wallet.Database.Account".
 module Haskoin.Wallet.Database.Portfolio where
 
 import Conduit (MonadUnliftIO)
@@ -38,15 +40,15 @@ import Control.Monad.IO.Class (MonadIO (liftIO))
 import Control.Monad.Reader (MonadTrans (lift))
 import Data.Aeson
 import Data.Aeson.Types (Pair, Parser)
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isJust, isNothing, listToMaybe)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
-import Data.Time (getCurrentTime)
+import Data.Time (UTCTime, getCurrentTime)
 import qualified Database.Persist as P
 import Haskoin
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Keys (AccountKind, accountDeriv, indexFits, kindName, networkNamed)
-import Haskoin.Wallet.Util (liftMaybe)
+import Haskoin.Wallet.Util (jsonTime, liftMaybe)
 import Numeric.Natural (Natural)
 
 {- Names -}
@@ -554,3 +556,97 @@ switchCommandText ref = "switch " <> show (refPortfolio ref) <> " --wallet " <> 
 portfolioText :: Portfolio -> String
 portfolioText portfolio =
   cs (portfolioName (portfolioIndex portfolio.portfolioRow)) <> " of " <> cs (walletName (walletIndex portfolio.portfolioWallet))
+
+{- The wallets as the views list them -}
+
+-- | A wallet of a database as the views that list wallets show it: its
+-- index, which names it there, the fingerprint of its seed, which names
+-- it in any database, its description, and its portfolios in the order
+-- of their indexes. show and restoredatabase read it from a database
+-- file ("Haskoin.Wallet.Database.File"), sync and recover from the
+-- database of hw, to put each portfolio synced under the line of its
+-- wallet.
+data WalletShown = WalletShown
+  { walletShownIndex :: !Natural,
+    walletShownFingerprint :: !Fingerprint,
+    walletShownDescription :: !Text,
+    walletShownPortfolios :: ![PortfolioShown]
+  }
+  deriving (Eq, Show)
+
+-- | A portfolio of a wallet as the views that list wallets show it: its
+-- index, whether it is the active portfolio of its database, its
+-- description, and when it was created
+data PortfolioShown = PortfolioShown
+  { portfolioShownIndex :: !Natural,
+    -- | Whether the commands work in it, or would once a database file
+    -- shown is the database of hw
+    portfolioShownActive :: !Bool,
+    portfolioShownDescription :: !Text,
+    portfolioShownCreated :: !UTCTime
+  }
+  deriving (Eq, Show)
+
+-- | Every wallet of the database of the connection with its portfolios,
+-- in the order of their indexes, the active portfolio marked
+walletsShown :: (MonadUnliftIO m) => DB m [WalletShown]
+walletsShown = do
+  activeM <- activePortfolioId
+  mapM (walletShown activeM) =<< getWallets
+
+-- | A wallet of the database of the connection with its portfolios, given
+-- the key of the active portfolio, if the database has one
+walletShown :: (MonadUnliftIO m) => Maybe DBPortfolioId -> (DBWalletId, DBWallet) -> DB m WalletShown
+walletShown activeM (walletId, wallet) = do
+  portfolios <- getPortfolios walletId
+  return
+    WalletShown
+      { walletShownIndex = walletIndex wallet,
+        walletShownFingerprint = walletFingerprint wallet,
+        walletShownDescription = dBWalletDescription wallet,
+        walletShownPortfolios =
+          [ PortfolioShown
+              { portfolioShownIndex = portfolioIndex row,
+                portfolioShownActive = activeM == Just key,
+                portfolioShownDescription = dBPortfolioDescription row,
+                portfolioShownCreated = dBPortfolioCreated row
+              }
+          | (key, row) <- portfolios
+          ]
+      }
+
+-- | The active portfolio among the wallets shown, if one is
+activePortfolioShown :: [WalletShown] -> Maybe PortfolioRef
+activePortfolioShown wallets =
+  listToMaybe
+    [ PortfolioRef (walletShownIndex wallet) (portfolioShownIndex portfolio)
+    | wallet <- wallets,
+      portfolio <- walletShownPortfolios wallet,
+      portfolioShownActive portfolio
+    ]
+
+instance ToJSON WalletShown where
+  toJSON wallet =
+    object
+      [ "wallet" .= walletShownIndex wallet,
+        "fingerprint" .= walletShownFingerprint wallet,
+        "description" .= walletShownDescription wallet,
+        "portfolios" .= walletShownPortfolios wallet
+      ]
+
+instance FromJSON WalletShown where
+  parseJSON = withObject "wallet" $ \o ->
+    WalletShown <$> o .: "wallet" <*> o .: "fingerprint" <*> o .: "description" <*> o .: "portfolios"
+
+instance ToJSON PortfolioShown where
+  toJSON portfolio =
+    object
+      [ "portfolio" .= portfolioShownIndex portfolio,
+        "active" .= portfolioShownActive portfolio,
+        "description" .= portfolioShownDescription portfolio,
+        "created" .= jsonTime (portfolioShownCreated portfolio)
+      ]
+
+instance FromJSON PortfolioShown where
+  parseJSON = withObject "portfolio" $ \o ->
+    PortfolioShown <$> o .: "portfolio" <*> o .: "active" <*> o .: "description" <*> o .: "created"

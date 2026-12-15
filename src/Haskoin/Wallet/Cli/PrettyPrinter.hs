@@ -279,16 +279,16 @@ responsePrinter choice view naming code shown listed layout answer =
           then proseIn Good ("The key of " <> cs addr <> " signed this message")
           else proseIn Failure ("This is not a signature of this message by the key of " <> cs addr)
     -- The networks left out last, where the user sees them
-    ResponseSync results notServed notSynced held _ ->
+    ResponseSync results notServed notSynced held wallets ->
       renderIO . vcat . intersperse mempty $
-        [syncResultsPrinter naming choice results | not (null results)]
+        [syncResultsPrinter choice wallets results | not (null results)]
           <> [heldContactsDoc naming held | not (null held)]
           <> [noServerDoc notServed | not (null notServed)]
           <> [failedNetworksDoc "not synced" notSynced | not (null notSynced)]
     ResponseRecover searched gap walletM created results elsewhere notServed notSearched activeM hintM ->
       renderIO . vcat . intersperse mempty $
-        [vcat (recoveredDoc searched gap walletM created : [activeDoc active | Just active <- [activeM], not (null created)] <> [prose (cs hint) | Just hint <- [hintM]])]
-          <> [syncResultsPrinter naming choice results | not (null results)]
+        [vcat (recoveredDoc searched gap (walletShownIndex <$> walletM) created : [activeDoc active | Just active <- [activeM], not (null created)] <> [prose (cs hint) | Just hint <- [hintM]])]
+          <> [syncResultsPrinter choice (maybeToList walletM) results | not (null results)]
           <> [foreignFundsDoc choice elsewhere | not (null elsewhere)]
           <> [noServerDoc notServed | not (null notServed)]
           <> [failedNetworksDoc "left out" notSearched | not (null notSearched)]

@@ -18,7 +18,9 @@
 -- gets back by putting the copy in place: each wallet, with the
 -- fingerprint of its seed and its description, and each of its
 -- portfolios, with its description, the day it was created, and whether
--- it is the active one.
+-- it is the active one. These are the wallets as every view that lists
+-- wallets shows them (the type t'Haskoin.Wallet.Database.Portfolio.WalletShown'),
+-- read from the file as sync reads them from the database of hw.
 --
 -- The rest of the database is left out on purpose.
 --
@@ -71,8 +73,6 @@ module Haskoin.Wallet.Database.File
 
     -- * What a database file holds
     DatabaseShown (..),
-    WalletShown (..),
-    PortfolioShown (..),
     databaseShown,
     databaseToRestore,
     heldNow,
@@ -84,23 +84,17 @@ module Haskoin.Wallet.Database.File
 where
 
 import Control.Exception (SomeException, displayException, fromException)
-import Control.Monad (forM)
 import Control.Monad.Except (ExceptT, runExceptT, throwError)
 import Control.Monad.Trans (lift)
-import Data.Aeson (FromJSON (..), ToJSON (..), object, withObject, (.:), (.=))
+import Data.Aeson ((.:), (.=))
 import Data.Aeson.Types (Object, Pair, Parser)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as BS
-import Data.Text (Text)
-import Data.Time (UTCTime)
 import Database.Sqlite (Error (..), SqliteException (..))
-import Haskoin (Fingerprint)
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Migration (StoredVersion (..), latestDatabaseVersion, storedVersion)
-import Haskoin.Wallet.Database.Portfolio (activePortfolioId, getPortfolios, getWallets, portfolioIndex, walletFingerprint, walletIndex)
-import Haskoin.Wallet.Util (jsonTime)
-import Numeric.Natural (Natural)
+import Haskoin.Wallet.Database.Portfolio (WalletShown, walletsShown)
 import UnliftIO.Exception (tryAny)
 
 {- Telling a database file -}
@@ -122,36 +116,12 @@ startsDatabase = (databaseHeader `BS.isPrefixOf`)
 {- What a database file holds -}
 
 -- | A database file as show shows it: its format version, and its
--- wallets in the order of their indexes. The version is always the one
+-- wallets in the order of their indexes ('walletsShown'). The version is always the one
 -- of this hw, since show reads no other. The answer carries it so that
 -- the screen and the JSON say which format the file is in.
 data DatabaseShown = DatabaseShown
   { databaseShownVersion :: !Int,
     databaseShownWallets :: ![WalletShown]
-  }
-  deriving (Eq, Show)
-
--- | A wallet of a database file: its index, which names it there, the
--- fingerprint of its seed, which names it in any database, its
--- description, and its portfolios in the order of their indexes
-data WalletShown = WalletShown
-  { walletShownIndex :: !Natural,
-    walletShownFingerprint :: !Fingerprint,
-    walletShownDescription :: !Text,
-    walletShownPortfolios :: ![PortfolioShown]
-  }
-  deriving (Eq, Show)
-
--- | A portfolio of a wallet of a database file: its index, whether it is
--- the active portfolio of that database, its description, and when it
--- was created
-data PortfolioShown = PortfolioShown
-  { portfolioShownIndex :: !Natural,
-    -- | Whether the commands would work in it once the file is the
-    -- database of hw
-    portfolioShownActive :: !Bool,
-    portfolioShownDescription :: !Text,
-    portfolioShownCreated :: !UTCTime
   }
   deriving (Eq, Show)
 
@@ -212,31 +182,7 @@ heldBy reader = do
     NoVersion -> throwError "it does not give a format version, so it is not a database of hw"
     AtVersion version
       | version /= latestDatabaseVersion -> throwError (otherVersion reader version)
-      | otherwise -> lift $ do
-          activeM <- activePortfolioId
-          wallets <- getWallets
-          DatabaseShown version <$> forM wallets (walletShown activeM)
-
--- | A wallet of the database of the connection with its portfolios, given
--- the key of the active portfolio, if the database has one
-walletShown :: Maybe DBPortfolioId -> (DBWalletId, DBWallet) -> DB IO WalletShown
-walletShown activeM (walletId, wallet) = do
-  portfolios <- getPortfolios walletId
-  return
-    WalletShown
-      { walletShownIndex = walletIndex wallet,
-        walletShownFingerprint = walletFingerprint wallet,
-        walletShownDescription = dBWalletDescription wallet,
-        walletShownPortfolios =
-          [ PortfolioShown
-              { portfolioShownIndex = portfolioIndex row,
-                portfolioShownActive = activeM == Just key,
-                portfolioShownDescription = dBPortfolioDescription row,
-                portfolioShownCreated = dBPortfolioCreated row
-              }
-          | (key, row) <- portfolios
-          ]
-      }
+      | otherwise -> lift (DatabaseShown version <$> walletsShown)
 
 -- | Why a command does not read a database at another format version
 -- than the one of this hw. It speaks of that command alone: whether hw
@@ -280,29 +226,3 @@ databaseShownPairs shown =
 -- | A database file back from the keys 'databaseShownPairs' writes
 parseDatabaseShown :: Object -> Parser DatabaseShown
 parseDatabaseShown o = DatabaseShown <$> o .: "version" <*> o .: "wallets"
-
-instance ToJSON WalletShown where
-  toJSON wallet =
-    object
-      [ "wallet" .= walletShownIndex wallet,
-        "fingerprint" .= walletShownFingerprint wallet,
-        "description" .= walletShownDescription wallet,
-        "portfolios" .= walletShownPortfolios wallet
-      ]
-
-instance FromJSON WalletShown where
-  parseJSON = withObject "wallet of a database file" $ \o ->
-    WalletShown <$> o .: "wallet" <*> o .: "fingerprint" <*> o .: "description" <*> o .: "portfolios"
-
-instance ToJSON PortfolioShown where
-  toJSON portfolio =
-    object
-      [ "portfolio" .= portfolioShownIndex portfolio,
-        "active" .= portfolioShownActive portfolio,
-        "description" .= portfolioShownDescription portfolio,
-        "created" .= jsonTime (portfolioShownCreated portfolio)
-      ]
-
-instance FromJSON PortfolioShown where
-  parseJSON = withObject "portfolio of a database file" $ \o ->
-    PortfolioShown <$> o .: "portfolio" <*> o .: "active" <*> o .: "description" <*> o .: "created"

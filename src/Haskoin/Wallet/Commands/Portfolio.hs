@@ -32,7 +32,7 @@ import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Class (lift)
 import Data.Bifunctor (first)
 import Data.Foldable (for_)
-import Data.List (genericTake)
+import Data.List (find, genericTake)
 import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
@@ -324,11 +324,14 @@ cmdRecover cfg opts =
       let elsewhere = concat [funds | Right funds <- fundsSearched]
           failed = failedInRecovery <> [(net, failure) | (net, Left failure) <- zip (upAfter failedInRecovery) fundsSearched]
       active <- activeAfterFrom activeBefore
+      -- The wallet of the seed with its portfolios, for its syncs
+      wallets <- lift walletsShown
+      let walletOf index = find ((== index) . walletShownIndex) wallets
       return $
         ResponseRecover
           (upAfter failed)
           opts.portfolioGap
-          (recoveredWallet recovered)
+          (walletOf =<< recoveredWallet recovered)
           (recoveredPortfolios recovered)
           (recoveredSyncs recovered)
           elsewhere

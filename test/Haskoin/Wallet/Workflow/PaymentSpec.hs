@@ -643,7 +643,7 @@ receivingSpec = do
         replacedAfterLock home network
         run <- hw home ["sync"] []
         Text.lines (runOut run)
-          `shouldContain` [Text.pack ("  lock moved from " <> shortCoinArg unsettledPayment 0 <> " to " <> shortCoinArg raisedFeePayment 0 <> ", the coin that replaced it")]
+          `shouldContain` [Text.pack ("           lock moved from " <> shortCoinArg unsettledPayment 0 <> " to " <> shortCoinArg raisedFeePayment 0 <> ", the coin that replaced it")]
 
     it "is given by sync in JSON with the coin that took its lock" $
       withChain chain $ \home network -> do

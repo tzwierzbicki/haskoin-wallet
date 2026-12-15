@@ -67,7 +67,7 @@ nextStepsPrinter cmd res =
         -- The active portfolio is none of those found paid: an older
         -- one, or the portfolio0 that a new wallet always gets
         [ switchStep (PortfolioRef wallet (minimum created))
-        | Just wallet <- [walletM],
+        | Just wallet <- [walletShownIndex <$> walletM],
           Just active <- [activeM],
           not (null created),
           active.activeAfterRef `notElem` (PortfolioRef wallet <$> created)
@@ -126,10 +126,10 @@ nextStepsPrinter cmd res =
                  first : _ <- [importCreated report]
                ]
     -- A sync that synced nothing has nothing new to see
-    (CommandSync {}, ResponseSync results _ _ _ activeM)
+    (CommandSync {}, ResponseSync results _ _ _ wallets)
       | not (null results) ->
           case troubleSteps results of
-            [] -> stepsPrinter (txsSteps activeM (nub [placePortfolio (syncResPlace result) | result <- results, syncResTxUpdates result > 0]))
+            [] -> stepsPrinter (txsSteps (activePortfolioShown wallets) (nub [placePortfolio (syncResPlace result) | result <- results, syncResTxUpdates result > 0]))
             steps -> stepsPrinter steps
     _ -> Nothing
   where

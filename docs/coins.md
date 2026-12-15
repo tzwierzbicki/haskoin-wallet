@@ -207,11 +207,12 @@ the lock to that coin, and names both coins:
 
 ```console
 $ hw sync
-portfolio0  btc
-  total 0.03000000 btc, spendable 0.00000000 btc, unspendable 0.03000000 btc, 1 coin
-  synced at block 975304
-  2 transactions and 2 coins updated
-  lock moved from 527a7424:1 to eb711dff:0, the coin that replaced it
+wallet0  fingerprint bc560f95
+  * portfolio0
+      btc  total 0.03000000 btc, spendable 0.00000000 btc, unspendable 0.03000000 btc, 1 coin
+           synced at block 975304
+           2 transactions and 2 coins updated
+           lock moved from 527a7424:1 to eb711dff:0, the coin that replaced it
 ```
 
 `unlockcoin` then takes the new id. The lock goes away with the coin in the
@@ -296,12 +297,13 @@ shows it and counts it:
 
   ```console
   $ hw sync
-  portfolio0  bch
-    total 0.00080000 bch, spendable 0.00050000 bch, unspendable 0.00030000 bch, 2 coins
-    synced at block 800002
-    1 transaction and 2 coins updated
-    1 new coin holds tokens (CashTokens): 0.00030000 bch, which hw never spends
-      a wallet that handles tokens moves it, with the same mnemonic
+  wallet0  fingerprint bc560f95
+    * portfolio0
+        bch  total 0.00080000 bch, spendable 0.00050000 bch, unspendable 0.00030000 bch, 2 coins
+             synced at block 800002
+             1 transaction and 2 coins updated
+             1 new coin holds tokens (CashTokens): 0.00030000 bch, which hw never spends
+               a wallet that handles tokens moves it, with the same mnemonic
   ```
 
 - [`coins`](#hw-coins) lists it as `locked by tokens`.

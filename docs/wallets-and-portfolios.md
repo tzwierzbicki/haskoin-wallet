@@ -920,7 +920,9 @@ becomes the [active one](#the-active-portfolio). That is `portfolio0` of the
 new wallet, even when only a later portfolio was paid. `recover` then prints,
 as the next step, the `switch` command to the first portfolio it found paid.
 In a database that has an active portfolio, that portfolio stays active.
-`recover` says so, and prints the same next step.
+`recover` says so, and prints the same next step. Below that, `recover` shows
+the syncs of the portfolios of the wallet as [`sync`](#hw-sync) shows them,
+under the line of the wallet.
 
 The search stops after 10 portfolios in a row where nothing was found.
 `--portfolio-gap` sets another number. [BIP44] says to stop at the first
@@ -2544,27 +2546,33 @@ comes after them. The count starts at the last used address, not at the last
 address `receive` gave out. So two computers with the same mnemonic and the
 same `gap` find the same payments. To look further, raise `gap` for one sync.
 
-Each portfolio and network that holds something, or where something changed,
-gets a few lines of its own: the total that the portfolio holds there and what
-it can spend of it, as [`portfolios`](#hw-portfolios) gives them, the block it
-is synced to, and what changed. The networks where a portfolio holds nothing
-and nothing changed share one line. So do the networks without
-[a server](configuration.md#a-server-for-each-network). With several wallets in the database,
-each line names the wallet of its portfolio, as in `portfolio0 of wallet0
-btc`. In this example, the database has one wallet, and `hw` shows `btc`,
-`bch`, `btctest4` and `btcreg`:
+The answer is laid out as the one of [`portfolios`](#hw-portfolios): each
+wallet on its line, with its fingerprint and its description, and under it
+each of its portfolios, with the `*` of the active one and its description.
+Under a portfolio, each network that holds something, or where something
+changed, gets a few lines of its own: the total that the portfolio holds there
+and what it can spend of it, as `portfolios` gives them, the block it is
+synced to, and what changed. These lines start under the amounts, so that the
+networks of a portfolio line up. The networks where the portfolio holds
+nothing and nothing changed share one line under it. The networks without
+[a server](configuration.md#a-server-for-each-network) share one line too, after the wallets. In
+this example, the database has one wallet, and `hw` shows `btc`, `bch`,
+`btctest4` and `btcreg`:
 
 ```console
 $ hw sync
-portfolio0  btc
-  total 0.00150000 btc, spendable 0.00150000 btc, 3 coins
-  synced at block 975304
-  1 transaction and 1 coin updated
+wallet0  fingerprint bc560f95  "paper backup in the safe"
+  * portfolio0  "daily spending"
+      btc  total 0.00150000 btc, spendable 0.00150000 btc, 3 coins
+           synced at block 975304
+           1 transaction and 1 coin updated
+      nothing on bch and btctest4
 
-portfolio0  nothing on bch and btctest4
-portfolio1  nothing on btc, bch and btctest4
+    portfolio1  "savings"
+      nothing on btc, bch and btctest4
 
-No server set for: btcreg. To set one: hw setconfig --host NETWORK=URL
+No server set for: btcreg. To set one:
+  hw setconfig --host NETWORK=URL
 ```
 
 A transaction counts as updated when `sync` finds it new or in another block.
@@ -2610,10 +2618,11 @@ said:
 
 ```console
 $ hw sync
-portfolio0  btc
-  total 0.00100000 btc, spendable 0.00100000 btc, 1 coin
-  synced at block 975310
-  3f2a9c1e not sent again: The store at https://api.haskoin.com/ refused the transaction: The transaction spends an output that a confirmed transaction has spent: 3b273748d0c04a80d77cc5530af411b3b907480b5d25f1146ae684dd9ef753ab:0 by 747fbb653f5e226ed66c8b59d2d60c90c342dd6b641bd64f4a02b553c8303964
+wallet0  fingerprint bc560f95  "paper backup in the safe"
+  * portfolio0  "daily spending"
+      btc  total 0.00100000 btc, spendable 0.00100000 btc, 1 coin
+           synced at block 975310
+           3f2a9c1e not sent again: The store at https://api.haskoin.com/ refused the transaction: The transaction spends an output that a confirmed transaction has spent: 3b273748d0c04a80d77cc5530af411b3b907480b5d25f1146ae684dd9ef753ab:0 by 747fbb653f5e226ed66c8b59d2d60c90c342dd6b641bd64f4a02b553c8303964
 
 Next, delete the pending transaction that was not sent again, to free its coins:
   hw deletetx 3f2a9c1e
@@ -2627,10 +2636,11 @@ as sent again and not listed, and does not say that it was not sent:
 
 ```console
 $ hw sync
-portfolio0  btc
-  total 0.00050000 btc, spendable 0.00000000 btc, unspendable 0.00050000 btc, 1 coin
-  synced at block 800002
-  3f2a9c1e sent again, not listed: The transaction was handed to the network but the store has not seen it after 10 seconds
+wallet0  fingerprint bc560f95  "paper backup in the safe"
+  * portfolio0  "daily spending"
+      btc  total 0.00050000 btc, spendable 0.00000000 btc, unspendable 0.00050000 btc, 1 coin
+           synced at block 800002
+           3f2a9c1e sent again, not listed: The transaction was handed to the network but the store has not seen it after 10 seconds
 
 To give up the pending transaction that the server does not list:
   hw deletetx 3f2a9c1e
@@ -2660,7 +2670,9 @@ that network as it was, and says why:
 
 ```console
 $ hw sync
-portfolio0  nothing on bch
+wallet0  fingerprint bc560f95  "paper backup in the safe"
+  * portfolio0  "daily spending"
+      nothing on bch
 
 btc  not synced: The store at http://localhost:3000/ has reached block 412230 of
 btc only, and the wallet synced as far as block 975304. A store that is new or

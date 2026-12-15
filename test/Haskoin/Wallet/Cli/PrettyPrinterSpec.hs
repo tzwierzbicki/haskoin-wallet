@@ -39,9 +39,9 @@ import Haskoin.Wallet.Database.Account (CoinTotals (..), NetworkView (..), Portf
 import Haskoin.Wallet.Database.Address (AddressFunds (..), CoinBalance (..))
 import Haskoin.Wallet.Database.Backup (BackupsShown (..), CopiesShown (..))
 import Haskoin.Wallet.Database.Coin (CoinLock (..), HeldBack (..), JsonCoin (..), LeftCoin (..), LeftReason (..))
-import Haskoin.Wallet.Database.File (DatabaseShown (..), PortfolioShown (..), WalletShown (..))
+import Haskoin.Wallet.Database.File (DatabaseShown (..))
 import Haskoin.Wallet.Database.PendingTx (Retag (..))
-import Haskoin.Wallet.Database.Portfolio (AccountRef (..), ActiveAfter (..), Place (..), PortfolioRef (..), WalletNaming (..))
+import Haskoin.Wallet.Database.Portfolio (AccountRef (..), ActiveAfter (..), Place (..), PortfolioRef (..), PortfolioShown (..), WalletNaming (..), WalletShown (..))
 import Haskoin.Wallet.Database.Tag (TagUse (..), TagWidths (..))
 import Haskoin.Wallet.Database.TxInfo
 import Haskoin.Wallet.Indexer.Answer (IndexShown (..), IndexerAnswer (..), IndexerStatus (..), Runner (..), ServiceShown (..), SyncShown (..))
@@ -982,16 +982,6 @@ heldWallet = WalletImport 0 testFingerprint False Nothing [PortfolioImport 0 Fal
 databaseOf :: [WalletShown] -> DatabaseShown
 databaseOf = DatabaseShown 5
 
--- | Wallet 0 of a database file, with the fingerprint of the test wallet
--- and no description, and the portfolios given
-shownWallet :: [PortfolioShown] -> WalletShown
-shownWallet = WalletShown 0 testFingerprint ""
-
--- | Portfolio 0 of a wallet of a database file, the active one, without
--- a description, created at 'seenTime'
-shownPortfolio :: PortfolioShown
-shownPortfolio = PortfolioShown 0 True "" seenTime
-
 databaseFileSpec :: Spec
 databaseFileSpec =
   describe "A database file as show shows it" $ do
@@ -1781,16 +1771,17 @@ syncSpec :: Spec
 syncSpec =
   describe "The sync of a portfolio as hw shows it" $ do
     -- quietSync: the 3 coins of portfolio0 on btc are worth 5100000, and
-    -- it can spend 4900000: 5100000 - 4900000 = 200000 it cannot
-    it "gives where it is, what the portfolio holds there, the block it is synced to, and each kind of change on a line" $
-      renderedLines (syncResultDoc WithoutWallets (DefaultUnit UnitBitcoin) quietSync {syncResTxUpdates = 2, syncResCoinUpdates = 3, syncResRebroadcast = 1, syncResConflicted = 1, syncResNewAddrs = 4})
-        `shouldBe` [ "portfolio0  btc",
-                     "  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
-                     "  synced at block 800002",
-                     "  2 transactions and 3 coins updated",
-                     "  1 transaction sent again",
-                     "  1 pending transaction conflicted",
-                     "  4 new addresses found"
+    -- it can spend 4900000: 5100000 - 4900000 = 200000 it cannot. The
+    -- lines under the first start under the figures: "btc" and two spaces
+    -- take 5 columns.
+    it "gives the network, what the portfolio holds there, the block it is synced to, and each kind of change on a line under the figures" $
+      renderedLines (syncResultDoc (DefaultUnit UnitBitcoin) 0 quietSync {syncResTxUpdates = 2, syncResCoinUpdates = 3, syncResRebroadcast = 1, syncResConflicted = 1, syncResNewAddrs = 4})
+        `shouldBe` [ "btc  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
+                     "     synced at block 800002",
+                     "     2 transactions and 3 coins updated",
+                     "     1 transaction sent again",
+                     "     1 pending transaction conflicted",
+                     "     4 new addresses found"
                    ]
 
     -- The command sent a transaction: that a sync was done, at which
@@ -1855,49 +1846,47 @@ syncSpec =
 
     -- The portfolio holds 80000 on Bitcoin Cash in 2 coins. The sync
     -- stored both, and the one of 30000 holds tokens: 80000 - 30000 =
-    -- 50000 can be spent.
+    -- 50000 can be spent. The second line of the tokens is 2 columns in
+    -- from the others.
     it "says how many of the new coins hold tokens, what they hold, that hw never spends them, and what moves them" $
-      renderedLines (syncResultDoc WithoutWallets (DefaultUnit UnitBitcoin) (quietOn mainPortfolioRef bch) {syncResConfirmed = 80000, syncResCoins = 2, syncResTotal = 80000, syncResSpendable = 50000, syncResCoinUpdates = 2, syncResTokenCoins = [30000]})
-        `shouldBe` [ "portfolio0  bch",
-                     "  total 0.00080000 bch, spendable 0.00050000 bch, unspendable 0.00030000 bch, 2 coins",
-                     "  synced at block 800002",
-                     "  2 coins updated",
-                     "  1 new coin holds tokens (CashTokens): 0.00030000 bch, which hw never spends",
-                     "    a wallet that handles tokens moves it, with the same mnemonic"
+      renderedLines (syncResultDoc (DefaultUnit UnitBitcoin) 0 (quietOn mainPortfolioRef bch) {syncResConfirmed = 80000, syncResCoins = 2, syncResTotal = 80000, syncResSpendable = 50000, syncResCoinUpdates = 2, syncResTokenCoins = [30000]})
+        `shouldBe` [ "bch  total 0.00080000 bch, spendable 0.00050000 bch, unspendable 0.00030000 bch, 2 coins",
+                     "     synced at block 800002",
+                     "     2 coins updated",
+                     "     1 new coin holds tokens (CashTokens): 0.00030000 bch, which hw never spends",
+                     "       a wallet that handles tokens moves it, with the same mnemonic"
                    ]
 
     -- 1000 + 2000 = 3000
     it "adds up what several new coins with tokens hold" $
-      drop 4 (renderedLines (syncResultDoc WithoutWallets (DefaultUnit UnitBitcoin) (quietOn mainPortfolioRef bch) {syncResCoins = 2, syncResCoinUpdates = 2, syncResTokenCoins = [1000, 2000]}))
-        `shouldBe` [ "  2 new coins hold tokens (CashTokens): 0.00003000 bch, which hw never spends",
-                     "    a wallet that handles tokens moves them, with the same mnemonic"
+      drop 3 (renderedLines (syncResultDoc (DefaultUnit UnitBitcoin) 0 (quietOn mainPortfolioRef bch) {syncResCoins = 2, syncResCoinUpdates = 2, syncResTokenCoins = [1000, 2000]}))
+        `shouldBe` [ "     2 new coins hold tokens (CashTokens): 0.00003000 bch, which hw never spends",
+                     "       a wallet that handles tokens moves them, with the same mnemonic"
                    ]
 
     -- The transaction stays pending. Its short id names it for deletetx,
     -- and what the store said follows, whole.
     it "names a transaction the store did not publish when it was sent again, with what the store said" $
-      renderedLines (syncResultDoc WithoutWallets (DefaultUnit UnitBitcoin) quietSync {syncResNotPublished = [(fakeTxHash 9, "The store at https://api.haskoin.com/ refused the transaction: The fee is too low")]})
-        `shouldBe` [ "portfolio0  btc",
-                     "  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
-                     "  synced at block 800002",
-                     "  00000000 not sent again: The store at https://api.haskoin.com/ refused the transaction: The fee is too low"
+      renderedLines (syncResultDoc (DefaultUnit UnitBitcoin) 0 quietSync {syncResNotPublished = [(fakeTxHash 9, "The store at https://api.haskoin.com/ refused the transaction: The fee is too low")]})
+        `shouldBe` [ "btc  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
+                     "     synced at block 800002",
+                     "     00000000 not sent again: The store at https://api.haskoin.com/ refused the transaction: The fee is too low"
                    ]
 
     -- The network may have the transaction, so the line does not say
     -- that it was not sent
     it "names a transaction the store took again and does not list as sent again and not listed, with what hw knows" $
-      renderedLines (syncResultDoc WithoutWallets (DefaultUnit UnitBitcoin) quietSync {syncResNotListed = [(fakeTxHash 9, "The transaction was handed to the network but the store has not seen it after 10 seconds")]})
-        `shouldBe` [ "portfolio0  btc",
-                     "  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
-                     "  synced at block 800002",
-                     "  00000000 sent again, not listed: The transaction was handed to the network but the store has not seen it after 10 seconds"
+      renderedLines (syncResultDoc (DefaultUnit UnitBitcoin) 0 quietSync {syncResNotListed = [(fakeTxHash 9, "The transaction was handed to the network but the store has not seen it after 10 seconds")]})
+        `shouldBe` [ "btc  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
+                     "     synced at block 800002",
+                     "     00000000 sent again, not listed: The transaction was handed to the network but the store has not seen it after 10 seconds"
                    ]
 
     -- The payment of a coin the user locked was replaced: its coin went
     -- and the coin of the replacement came, which makes two coins updated
     it "names a coin that lost its lock to the coin that replaced it, both by their short ids, below the coins updated" $
       renderedLines
-        ( syncResultDoc WithoutWallets (DefaultUnit UnitBitcoin) $
+        ( syncResultDoc (DefaultUnit UnitBitcoin) 0 $
             quietSync
               { syncResCoinUpdates = 2,
                 syncResLocksMoved =
@@ -1907,55 +1896,108 @@ syncSpec =
                   ]
               }
         )
-        `shouldBe` [ "portfolio0  btc",
-                     "  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
-                     "  synced at block 800002",
-                     "  2 coins updated",
-                     "  lock moved from 655a1a87:0 to 64253442:1, the coin that replaced it"
+        `shouldBe` [ "btc  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
+                     "     synced at block 800002",
+                     "     2 coins updated",
+                     "     lock moved from 655a1a87:0 to 64253442:1, the coin that replaced it"
                    ]
 
     it "says nothing new when nothing changed" $
-      renderedLines (syncResultDoc WithoutWallets (DefaultUnit UnitBitcoin) quietSync)
-        `shouldBe` [ "portfolio0  btc",
-                     "  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
-                     "  synced at block 800002, nothing new"
+      renderedLines (syncResultDoc (DefaultUnit UnitBitcoin) 0 quietSync)
+        `shouldBe` [ "btc  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
+                     "     synced at block 800002, nothing new"
                    ]
 
     it "counts the transactions updated alone when no coin was" $
-      drop 2 (renderedLines (syncResultDoc WithoutWallets (DefaultUnit UnitBitcoin) quietSync {syncResTxUpdates = 1}))
-        `shouldBe` [ "  synced at block 800002",
-                     "  1 transaction updated"
+      drop 1 (renderedLines (syncResultDoc (DefaultUnit UnitBitcoin) 0 quietSync {syncResTxUpdates = 1}))
+        `shouldBe` [ "     synced at block 800002",
+                     "     1 transaction updated"
                    ]
 
-    it "names the wallet of the portfolio in a database of several wallets" $
-      take 1 (renderedLines (syncResultDoc WithWallets (DefaultUnit UnitBitcoin) quietSync {syncResPlace = Place otherRef btc}))
-        `shouldBe` ["portfolio1 of wallet2  btc"]
+    -- The networks of a portfolio start 6 columns in, as in the listing
+    -- of the portfolios: 2 for the wallet, 4 for the portfolio. "btc" and
+    -- two spaces take 5 more: 6 + 5 = 11.
+    it "puts a portfolio synced under the line of its wallet, with its fingerprint, in a database of one wallet too" $
+      renderedLines (syncResultsPrinter (DefaultUnit UnitBitcoin) [shownWallet [shownPortfolio]] [quietSync])
+        `shouldBe` [ "wallet0  fingerprint bc560f95",
+                     "  * portfolio0",
+                     "      btc  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
+                     "           synced at block 800002, nothing new"
+                   ]
 
-    it "names wallet0 too in a database of several wallets" $
-      take 1 (renderedLines (syncResultDoc WithWallets (DefaultUnit UnitBitcoin) quietSync))
-        `shouldBe` ["portfolio0 of wallet0  btc"]
-
-    -- A portfolio has accounts on eight networks, most of which hold
-    -- nothing: those are named in one line for each portfolio
-    -- The sync went over wallet0 and wallet2, so each line names its
-    -- wallet
-    it "names the networks where a portfolio holds nothing and nothing changed in one line for each portfolio, below the others" $
-      renderedLines (syncResultsPrinter WithWallets (DefaultUnit UnitBitcoin) [quietSync, quietOn mainPortfolioRef bch, quietOn otherRef btc, quietOn mainPortfolioRef btcTestnet3])
-        `shouldBe` [ "portfolio0 of wallet0  btc",
-                     "  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
-                     "  synced at block 800002, nothing new",
+    it "marks the active portfolio with a *, starts the others with a space, and puts a blank line between two portfolios" $
+      renderedLines (syncResultsPrinter (DefaultUnit UnitBitcoin) [shownWallet [shownPortfolio, shownPortfolio {portfolioShownIndex = 1, portfolioShownActive = False}]] [quietOn mainPortfolioRef bch, quietOn portfolio1Ref bch])
+        `shouldBe` [ "wallet0  fingerprint bc560f95",
+                     "  * portfolio0",
+                     "      nothing on bch",
                      "",
-                     "portfolio0 of wallet0  nothing on bch and btctest",
-                     "portfolio1 of wallet2  nothing on btc"
+                     "    portfolio1",
+                     "      nothing on bch"
                    ]
 
-    it "leaves the wallet out of the line of the networks where nothing changed in a database of one wallet" $
-      renderedLines (syncResultsPrinter WithoutWallets (DefaultUnit UnitBitcoin) [quietOn mainPortfolioRef bch])
-        `shouldBe` ["portfolio0  nothing on bch"]
+    it "gives the description of the wallet after its fingerprint, and that of a portfolio after its name" $
+      let described = (shownWallet [shownPortfolio {portfolioShownDescription = "daily spending"}]) {walletShownDescription = "Family"}
+       in take 2 (renderedLines (syncResultsPrinter (DefaultUnit UnitBitcoin) [described] [quietOn mainPortfolioRef bch]))
+            `shouldBe` [ "wallet0  fingerprint bc560f95  \"Family\"",
+                         "  * portfolio0  \"daily spending\""
+                       ]
+
+    it "gives each wallet synced its own lines, a blank line between two wallets" $
+      let wallet2 = (shownWallet [shownPortfolio {portfolioShownIndex = 1, portfolioShownActive = False}]) {walletShownIndex = 2, walletShownFingerprint = testFingerprint2}
+       in renderedLines (syncResultsPrinter (DefaultUnit UnitBitcoin) [shownWallet [shownPortfolio], wallet2] [quietOn mainPortfolioRef bch, quietOn otherRef btc])
+            `shouldBe` [ "wallet0  fingerprint bc560f95",
+                         "  * portfolio0",
+                         "      nothing on bch",
+                         "",
+                         "wallet2  fingerprint 4435aa1c",
+                         "    portfolio1",
+                         "      nothing on btc"
+                       ]
+
+    -- A portfolio has accounts on every network, most of which hold
+    -- nothing. bch comes first among the syncs, and its name still goes
+    -- below the network that has a block.
+    it "names the networks where a portfolio holds nothing and nothing changed in one line under it, after the others" $
+      drop 2 (renderedLines (syncResultsPrinter (DefaultUnit UnitBitcoin) [shownWallet [shownPortfolio]] [quietOn mainPortfolioRef bch, quietSync, quietOn mainPortfolioRef btcTestnet3]))
+        `shouldBe` [ "      btc  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
+                     "           synced at block 800002, nothing new",
+                     "      nothing on bch and btctest"
+                   ]
+
+    -- btctest4 has 8 letters: btc takes 5 more spaces, and the lines
+    -- under the figures start at 6 + 8 + 2 = 16
+    it "lines up the details of each network after the widest network name of the portfolio" $
+      drop 2 (renderedLines (syncResultsPrinter (DefaultUnit UnitBitcoin) [shownWallet [shownPortfolio]] [quietSync, (quietOn mainPortfolioRef btcTest4) {syncResNewAddrs = 1}]))
+        `shouldBe` [ "      btc       total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
+                     "                synced at block 800002, nothing new",
+                     "      btctest4  total 0.00000000 btc, spendable 0.00000000 btc, no coins",
+                     "                synced at block 800002",
+                     "                1 new address found"
+                   ]
+
+    it "pads the network names of a portfolio to its own widest name, and not to that of another portfolio" $
+      drop 8 (renderedLines (syncResultsPrinter (DefaultUnit UnitBitcoin) [shownWallet [shownPortfolio, shownPortfolio {portfolioShownIndex = 1, portfolioShownActive = False}]] [quietSync, (quietOn mainPortfolioRef btcTest4) {syncResNewAddrs = 1}, quietSync {syncResPlace = Place portfolio1Ref btc}]))
+        `shouldBe` [ "    portfolio1",
+                     "      btc  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
+                     "           synced at block 800002, nothing new"
+                   ]
 
     it "gives a block of its own to a network where the sync found something, though the portfolio holds nothing there" $
-      take 1 (renderedLines (syncResultsPrinter WithoutWallets (DefaultUnit UnitBitcoin) [(quietOn mainPortfolioRef bch) {syncResNewAddrs = 1}]))
-        `shouldBe` ["portfolio0  bch"]
+      drop 2 (renderedLines (syncResultsPrinter (DefaultUnit UnitBitcoin) [shownWallet [shownPortfolio]] [(quietOn mainPortfolioRef bch) {syncResNewAddrs = 1}]))
+        `shouldBe` [ "      bch  total 0.00000000 bch, spendable 0.00000000 bch, no coins",
+                     "           synced at block 800002",
+                     "           1 new address found"
+                   ]
+
+    -- A sync of bch alone: its store failed during the sync of portfolio1
+    -- of wallet0, which was undone, and wallet2 comes after it
+    it "leaves out a portfolio without a sync, and a wallet left without one" $
+      let wallet2 = (shownWallet [shownPortfolio {portfolioShownIndex = 1, portfolioShownActive = False}]) {walletShownIndex = 2, walletShownFingerprint = testFingerprint2}
+       in renderedLines (syncResultsPrinter (DefaultUnit UnitBitcoin) [shownWallet [shownPortfolio, shownPortfolio {portfolioShownIndex = 1, portfolioShownActive = False}], wallet2] [quietOn mainPortfolioRef bch])
+            `shouldBe` [ "wallet0  fingerprint bc560f95",
+                         "  * portfolio0",
+                         "      nothing on bch"
+                       ]
 
     -- The user gave these networks no server: no failure
     it "names the networks without a server in one line, then the command that sets one on a line to copy" $
@@ -1990,12 +2032,12 @@ syncSpec =
                    ]
 
     it "answers with the syncs, then the networks not served, then those down, a blank line between them" $
-      printedLines (ResponseSync [quietSync, quietOn mainPortfolioRef bch] [btcTest4] [(bchTest4, downStore)] [] (Just mainPortfolioRef))
-        `shouldReturn` [ "portfolio0  btc",
-                         "  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
-                         "  synced at block 800002, nothing new",
-                         "",
-                         "portfolio0  nothing on bch",
+      printedLines (ResponseSync [quietSync, quietOn mainPortfolioRef bch] [btcTest4] [(bchTest4, downStore)] [] [shownWallet [shownPortfolio]])
+        `shouldReturn` [ "wallet0  fingerprint bc560f95",
+                         "  * portfolio0",
+                         "      btc  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
+                         "           synced at block 800002, nothing new",
+                         "      nothing on bch",
                          "",
                          "No server set for: btctest4. To set one:",
                          "  hw setconfig --host NETWORK=URL",
@@ -2030,6 +2072,15 @@ syncSpec =
 recoverSpec :: Spec
 recoverSpec =
   describe "What recover found, as its answer shows it" $ do
+    -- The database had no portfolio, and portfolio0 became active
+    it "shows its syncs under the line of the wallet of the seed" $
+      drop 3 <$> printedLines (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio])) [0] [quietSync] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing)
+        `shouldReturn` [ "wallet0  fingerprint bc560f95",
+                         "  * portfolio0",
+                         "      btc  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
+                         "           synced at block 800002, nothing new"
+                       ]
+
     it "names the portfolios it recovered and their wallet" $
       renderedLines (recoveredDoc [btc, bch] 10 (Just 0) [0, 1])
         `shouldBe` ["Recovered portfolio0 and portfolio1 of wallet0"]
@@ -2045,11 +2096,11 @@ recoverSpec =
     -- The database had portfolio0 of wallet0, which stays active, and
     -- recover created wallet1
     it "says which portfolio is still active when the portfolios it recovered are not" $
-      take 2 <$> printedLines (ResponseRecover [btc] 10 (Just 1) [0] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing)
+      take 2 <$> printedLines (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio {portfolioShownActive = False}]) {walletShownIndex = 1}) [0] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing)
         `shouldReturn` ["Recovered portfolio0 of wallet1", "The active portfolio is still portfolio0 of wallet0."]
 
     it "says nothing of the active portfolio when it recovered none" $
-      printedLines (ResponseRecover [btc] 10 (Just 0) [] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing)
+      printedLines (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio])) [] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing)
         `shouldReturn` ["No new portfolio of the mnemonic was paid on btc. The search ended after 10 portfolios in a row without a payment."]
 
     it "says what to check, on a line of its own, when it found nothing of a secret that takes a passphrase" $
@@ -2062,13 +2113,14 @@ recoverSpec =
     -- the syncs after it. The database had no portfolio, and portfolio0
     -- became active.
     it "answers with what it found and the active portfolio, then the syncs, the networks not served, and those left out with why" $
-      printedLines (ResponseRecover [btc] 10 (Just 0) [0] [quietSync] [] [btcTest4] [(bch, downStore)] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing)
+      printedLines (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio])) [0] [quietSync] [] [btcTest4] [(bch, downStore)] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing)
         `shouldReturn` [ "Recovered portfolio0 of wallet0",
                          "portfolio0 of wallet0 is the active portfolio: the commands work in it.",
                          "",
-                         "portfolio0  btc",
-                         "  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
-                         "  synced at block 800002, nothing new",
+                         "wallet0  fingerprint bc560f95",
+                         "  * portfolio0",
+                         "      btc  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
+                         "           synced at block 800002, nothing new",
                          "",
                          "No server set for: btctest4. To set one:",
                          "  hw setconfig --host NETWORK=URL",
@@ -4068,7 +4120,7 @@ nextStepsSpec = do
 
   describe "The next steps after a sync" $ do
     -- portfolio0 of wallet0 is the active portfolio
-    let synced results = renderedLines <$> nextStepsPrinter (CommandSync Nothing Incremental) (ResponseSync results [] [] [] (Just mainPortfolioRef))
+    let synced results = renderedLines <$> nextStepsPrinter (CommandSync Nothing Incremental) (ResponseSync results [] [] [] [shownWallet [shownPortfolio]])
         holdingIn ref = quietSync {syncResPlace = Place ref btc}
         conflictIn ref net = quietSync {syncResPlace = Place ref net, syncResConflicted = 1}
         updatedIn ref = quietSync {syncResPlace = Place ref btc, syncResTxUpdates = 2}
@@ -4235,18 +4287,18 @@ nextStepsSpec = do
     -- recover created portfolios 0 and 2 of wallet1, and portfolio0 of
     -- wallet0 stays active
     it "are the switch to the first portfolio recover created, when another one stays active" $
-      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just 1) [0, 2] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing))
+      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio {portfolioShownActive = False}, shownPortfolio {portfolioShownIndex = 2, portfolioShownActive = False}]) {walletShownIndex = 1}) [0, 2] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing))
         `shouldBe` Just ["To work in portfolio0 of wallet1, make it the active one:", "  hw switch 0 --wallet 1"]
 
     -- A new wallet always gets portfolio0, which becomes the active one
     -- in a database without a portfolio. recover found portfolio3 alone
     -- paid, and the user who lists the active portfolio would see nothing.
     it "are the switch to the portfolio recover found paid, when the empty portfolio0 of its new wallet became the active one" $
-      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just 0) [3] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing))
+      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio, shownPortfolio {portfolioShownIndex = 3, portfolioShownActive = False}])) [3] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing))
         `shouldBe` Just ["To work in portfolio3 of wallet0, make it the active one:", "  hw switch 3 --wallet 0"]
 
     it "are none when recover made a portfolio it created the active one" $
-      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just 0) [0] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing))
+      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio])) [0] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing))
         `shouldBe` Nothing
 
     it "are the switch to the first portfolio importwallet created, when another one stays active" $
@@ -4876,7 +4928,7 @@ addressBookSpec = do
         nameless = Contact "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4" "" [] seenTime
         holder = Holder mainPortfolioRef (PoolPath Bip84 (Deriv :/ idx 0 :/ idx 3))
         answering contactM = addressAnswerDoc WithoutWallets WithoutCode (DefaultUnit UnitBitcoin) (Just mainPortfolioRef) segwitAccountRef segwitAddressRow (Holds (CoinTotals 0 0)) [] contactM Nothing
-        syncedHolding held = drop 4 <$> printedLines (ResponseSync [quietSync] [] [] held (Just mainPortfolioRef))
+        syncedHolding held = drop 5 <$> printedLines (ResponseSync [quietSync] [] [] held [shownWallet [shownPortfolio]])
 
     it "has a third line in the compact view: the path of the address with its portfolio, and to delete the contact" $
       (renderedLines <$> listedContactDoc WithoutWallets Compact (alice, Just holder))
@@ -5133,13 +5185,13 @@ screenFixtures =
     ("bumpfee reduced", reducedDoc btc UnitBitcoin 25 (Just (HeldBack 2 5000)) [Reduction (OneRecipient 0) 300 [(account1Addr, 50000, 49700), (account2Addr, 20000, 20000)], Reduction AllRecipients 300 [(account1Addr, 50000, 49850), (account2Addr, 20000, 19850)]]),
     ("bumpfee children", childrenDoc []),
     ("next steps", maybe mempty id (nextStepsPrinter (CommandImportWallet wholeFile "wallet.jsonl") (ResponseImport ((importedWith [] []) {reportCoinsMissing = 1}) Nothing))),
-    ("address with change", maybe mempty id (nextStepsPrinter (CommandSync Nothing Incremental) (ResponseSync [quietSync {syncResTxUpdates = 2}] [] [] [] (Just (PortfolioRef 0 1))))),
+    ("address with change", maybe mempty id (nextStepsPrinter (CommandSync Nothing Incremental) (ResponseSync [quietSync {syncResTxUpdates = 2}] [] [] [] [shownWallet [shownPortfolio {portfolioShownActive = False}, shownPortfolio {portfolioShownIndex = 1}]]))),
     ("setconfig", PP.vcat (keyRowsDoc [("host-btctest4", "offline"), ("host-btc", "https://btc.haskoin.com/api")] <> [journalSwitchDoc (JournalSwitch True "/home/someone/.hw/journal.ledger")])),
     ("recovered", recoveredDoc [btc, bch, btcTest4] 10 (Just 0) [0, 1, 2]),
     ("recovered none", recoveredDoc [btc, bch, btcTest4] 10 Nothing []),
     ("foreign funds", foreignFundsDoc (DefaultUnit UnitBitcoin) [(btc, ForeignFunds Bip49 0 3 70000), (btc, ForeignFunds Bip86 0 1 0)]),
-    ("quiet syncs", syncResultsPrinter WithWallets (DefaultUnit UnitBitcoin) [quietSync, quietOn mainPortfolioRef bch, quietOn otherRef btc]),
-    ("sync", syncResultsPrinter WithWallets (DefaultUnit UnitBitcoin) [quietSync {syncResTxUpdates = 2, syncResCoinUpdates = 3}]),
+    ("quiet syncs", syncResultsPrinter unitB [shownWallet [shownPortfolio], (shownWallet [shownPortfolio {portfolioShownIndex = 1, portfolioShownActive = False}]) {walletShownIndex = 2, walletShownFingerprint = testFingerprint2}] [quietSync, quietOn mainPortfolioRef bch, quietOn otherRef btc]),
+    ("sync", syncResultsPrinter unitB [(shownWallet [shownPortfolio {portfolioShownDescription = "daily spending"}]) {walletShownDescription = "Family"}] [quietSync {syncResTxUpdates = 2, syncResCoinUpdates = 3}, (quietOn mainPortfolioRef btcTest4) {syncResConfirmed = 80000, syncResCoins = 2, syncResTotal = 80000, syncResSpendable = 50000, syncResCoinUpdates = 2}]),
     ("held contacts", heldContactsDoc WithoutWallets [(btc, [(Contact "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4" "Alice" [plainTag kycTag, plainTag rentTag] seenTime, Holder (PortfolioRef 0 1) (PoolPath Bip84 (Deriv :/ idx 0 :/ idx 3)))])]),
     ("first contact", maybe mempty id (firstStepDoc (ResponseContacts [])))
   ]

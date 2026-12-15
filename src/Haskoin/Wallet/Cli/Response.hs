@@ -69,7 +69,7 @@ import Haskoin.Wallet.Database.Backup (BackupsShown, backupsShownPairs, parseBac
 import Haskoin.Wallet.Database.Coin (JsonCoin, LeftCoin)
 import Haskoin.Wallet.Database.File (DatabaseShown, databaseShownPairs, parseDatabaseShown)
 import Haskoin.Wallet.Database.PendingTx (Retag (..))
-import Haskoin.Wallet.Database.Portfolio (AccountRef (..), ActiveAfter, Place (..), PortfolioRef (..), accountRefNetwork, parsePlace, parsePortfolioRef, placePairs, portfolioRefPairs)
+import Haskoin.Wallet.Database.Portfolio (AccountRef (..), ActiveAfter, Place (..), PortfolioRef (..), WalletShown, accountRefNetwork, parsePlace, parsePortfolioRef, placePairs, portfolioRefPairs)
 import Haskoin.Wallet.Database.Tag (TagUse)
 import Haskoin.Wallet.Database.TxInfo (ListedTx, TxInfo)
 import Haskoin.Wallet.Indexer.Answer (IndexerAnswer, indexerAnswerPairs, parseIndexerAnswer)
@@ -465,15 +465,16 @@ data Response
     -- failure of its store, the contacts of the address book that a
     -- wallet of the database holds the address of, by network, each with
     -- that address of the wallet ("Haskoin.Wallet.Contacts"), and the
-    -- active portfolio, if the database has one. A sync covers every
-    -- portfolio. txs, a step after it, lists the
+    -- wallets of the database with their portfolios, the active one
+    -- marked. A sync covers every portfolio, and the answer shows each
+    -- under the line of its wallet. txs, a step after it, lists the
     -- active portfolio alone, so new transactions in another portfolio
     -- need a switch first. pendingtxs lists every portfolio, so a pending
     -- transaction in conflict needs none.
-    ResponseSync ![SyncRes] ![Network] ![(Network, Text)] ![(Network, [(Contact, Holder)])] !(Maybe PortfolioRef)
+    ResponseSync ![SyncRes] ![Network] ![(Network, Text)] ![(Network, [(Contact, Holder)])] ![WalletShown]
   | -- | What recover found of a seed. In order: the networks searched;
-    -- the gap of portfolios the search ended on; the wallet of the seed,
-    -- if it has one now; the indexes of the portfolios created; the sync
+    -- the gap of portfolios the search ended on; the wallet of the seed
+    -- with its portfolios, if it has one now; the indexes of the portfolios created; the sync
     -- of each portfolio of the wallet on each network searched; the funds
     -- of the seed at the
     -- accounts hw does not hold, each with its network; the networks
@@ -481,7 +482,7 @@ data Response
     -- of its store; the active portfolio after it, if the database has
     -- one; and what to check when nothing at all was found of a secret
     -- that takes a passphrase.
-    ResponseRecover ![Network] !Natural !(Maybe Natural) ![Natural] ![SyncRes] ![(Network, ForeignFunds)] ![Network] ![(Network, Text)] !(Maybe ActiveAfter) !(Maybe Text)
+    ResponseRecover ![Network] !Natural !(Maybe WalletShown) ![Natural] ![SyncRes] ![(Network, ForeignFunds)] ![Network] ![(Network, Text)] !(Maybe ActiveAfter) !(Maybe Text)
   | -- | The fee rates recent blocks paid, on the network asked
     ResponseFees !Network !FeeRates
   | -- | Tags of the database, each with its colour and with how many
@@ -727,14 +728,14 @@ instance ToJSON Response where
       typed "signmsg" ["message" .= message, "signature" .= signature, "address" .= addr]
     ResponseVerifyMsg message signature addr valid ->
       typed "verifymsg" ["message" .= message, "signature" .= signature, "address" .= addr, "valid" .= valid]
-    ResponseSync results notServed notSynced held activeM ->
+    ResponseSync results notServed notSynced held wallets ->
       typed
         "sync"
         [ "syncres" .= (syncResJson <$> results),
           "notserved" .= ((.name) <$> notServed),
           "notsynced" .= (failedNetworkJson <$> notSynced),
           "contactsheld" .= [contactGroupJson (net, [(contact, Just holder) | (contact, holder) <- contacts]) | (net, contacts) <- held],
-          "activeportfolio" .= activeM
+          "wallets" .= wallets
         ]
     ResponseRecover searched gap walletM created results elsewhere notServed notSearched active hintM ->
       typed
@@ -834,7 +835,7 @@ instance FromJSON Response where
           <*> (mapM networkNamed =<< o .: "notserved")
           <*> (mapM parseFailedNetwork =<< o .: "notsynced")
           <*> (mapM heldGroup =<< o .:? "contactsheld" .!= [])
-          <*> o .:? "activeportfolio"
+          <*> o .: "wallets"
       "recover" ->
         ResponseRecover
           <$> (mapM networkNamed =<< o .: "networks")

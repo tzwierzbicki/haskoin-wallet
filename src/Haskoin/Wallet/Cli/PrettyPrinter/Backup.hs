@@ -18,14 +18,13 @@ import Data.List (genericLength, intersperse)
 import Data.Maybe (isNothing)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
-import qualified Data.Text as Text
 import Data.Time (UTCTime, ZonedTime, utcToLocalZonedTime)
-import Haskoin.Wallet.Cli.PrettyPrinter.Base (agoText, cellsLine, columns, counted, dayText, field, fileHeadingDoc, flow, labelWord, leftCell, plainCell, prose, proseIn, styled, text, withStyle, wordsOf)
-import Haskoin.Wallet.Cli.PrettyPrinter.Portfolio (activeMarkDoc, walletLine)
+import Haskoin.Wallet.Cli.PrettyPrinter.Base (agoText, cellsLine, columns, counted, dayText, field, fileHeadingDoc, flow, leftCell, plainCell, prose, proseIn, styled, text, withStyle, wordsOf)
+import Haskoin.Wallet.Cli.PrettyPrinter.Portfolio (activeMarkDoc, describedBy, walletLine)
 import Haskoin.Wallet.Cli.Response
 import Haskoin.Wallet.Cli.Style
 import Haskoin.Wallet.Database.Backup (BackupsShown (..), CopiesShown (..))
-import Haskoin.Wallet.Database.File (DatabaseShown (..), PortfolioShown (..), WalletShown (..))
+import Haskoin.Wallet.Database.File (DatabaseShown (..))
 import Haskoin.Wallet.Database.Portfolio
 import Numeric.Natural (Natural)
 import Prettyprinter (Doc, align, indent, vcat, (<+>))
@@ -80,7 +79,7 @@ databaseFileDoc file shown created =
 shownWalletDoc :: WalletShown -> [ZonedTime] -> Doc Style
 shownWalletDoc wallet created =
   vcat $
-    walletLine (walletShownIndex wallet) (walletShownFingerprint wallet) [labelWord description | let description = walletShownDescription wallet, not (Text.null description)]
+    walletLine (walletShownIndex wallet) (walletShownFingerprint wallet) (describedBy (walletShownDescription wallet))
       : (indent 2 <$> zipWith portfolioDoc portfolios created)
   where
     portfolios = walletShownPortfolios wallet
@@ -92,7 +91,7 @@ shownWalletDoc wallet created =
           ( [ leftCell pad (nameOf p) (text (nameOf p) `withStyle` Account),
               plainCell (flow ["created", text (dayText day)])
             ]
-              <> [plainCell (labelWord description) | let description = portfolioShownDescription p, not (Text.null description)]
+              <> (plainCell <$> describedBy (portfolioShownDescription p))
           )
 
 {- Backups -}

@@ -46,7 +46,7 @@ import Haskoin.Wallet.Contacts (Contact (..))
 import Haskoin.Wallet.Database (DB, DBAccount (..), DBAccountId, DBAddress (..), DBPendingTx (..), DBVersion (..), DBWallet (..), DBWalletId, Pool (..), hashBytes, migrateAll, poolNetworkName)
 import Haskoin.Wallet.Database.Account (AccountKeys (..), NetworkView (..), PortfolioView (..), createPortfolio, nextPortfolioIndex, poolAccountOf, seedWallet)
 import Haskoin.Wallet.Database.Coin (JsonCoin (..))
-import Haskoin.Wallet.Database.Portfolio (AccountRef (..), Place (..), Portfolio (..), PortfolioRef (..), getWallets, insertWallet, portfolioAt, portfolioPool, walletIndex)
+import Haskoin.Wallet.Database.Portfolio (AccountRef (..), Place (..), Portfolio (..), PortfolioRef (..), PortfolioShown (..), WalletShown (..), getWallets, insertWallet, portfolioAt, portfolioPool, walletIndex)
 import Haskoin.Wallet.Database.TxInfo (ChainStatus (..), HeldElsewhere (..), MyInputs (..), MyOutputs (..), PendingStatus (..), TxInfo (..), TxStatus (..), TxSummary (..), TxType (..), noTxTags, pendingSigned, summaryFeeRate)
 import Haskoin.Wallet.Export.Sheet (Cell (..), Sheet (..))
 import Haskoin.Wallet.Keys (AccountKind (..), ForeignKind (..), MnemonicPass (..), PoolPath (..), PublicSeed (..), SeedSecret (..), foreignAddress, keyAddress, kindNamed, legacyPath, pathStep, portfolioNetworks, seedOf, signingKey)
@@ -628,6 +628,17 @@ coinViewAt path coin =
 -- coins, 0.051 btc in all, and can spend 0.049 btc now
 quietSync :: SyncRes
 quietSync = SyncRes mainPlace 5000000 100000 3 5100000 4900000 (fakeBlockHash 2) 800002 0 0 [] [] 0 [] [] 0 0
+
+-- | Wallet 0, as the views that list wallets show it, with the
+-- fingerprint of the test wallet and no description, and the portfolios
+-- given
+shownWallet :: [PortfolioShown] -> WalletShown
+shownWallet = WalletShown 0 testFingerprint ""
+
+-- | Portfolio 0 of a wallet as the views that list wallets show it, the
+-- active one, without a description, created at 'seenTime'
+shownPortfolio :: PortfolioShown
+shownPortfolio = PortfolioShown 0 True "" seenTime
 
 {- Transaction summaries -}
 

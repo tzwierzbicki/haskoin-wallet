@@ -39,8 +39,11 @@ The amounts `hw` shows for a portfolio on a network: the line of
   `portfolioColumns` and the JSON key `synced` branch on it.
 - `portfolios` nests: `listedWalletDocs` (`Cli/PrettyPrinter/Portfolio.hs`)
   groups the views by wallet, and `walletDoc` puts the portfolios under
-  `walletLine`. That line is also the one of `show FILE`, `importwallet` and
-  `restoredatabase`: search the tests and the manual for `fingerprint bc560f95`.
+  `walletLine`. That line is also the one of `show FILE`, `importwallet`,
+  `restoredatabase`, `sync` and `recover`: search tests and manual for `fingerprint bc560f95`.
+- `sync` and `recover` nest their syncs too (`syncResultsPrinter`), from the
+  `[WalletShown]` of their answer (`walletsShown`, `Database/Portfolio.hs`).
+  `portfolioLine` takes the active flag, the index and the description.
 - `balances`, `coins`, `txs`: `groupSynced` of `Group` (`Cli/Response.hs`, JSON
   key `synced`). `sectionSync` of `Commands/Answer.hs` gives a network that
   never synced, with addresses, a group without rows. Such a section shows only

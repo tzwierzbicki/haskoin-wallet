@@ -1760,17 +1760,19 @@ syncAnswerSpec =
   describe "The answer of sync" $
     -- portfolio0 holds the coin of 50000 on btc, and nothing else. The
     -- sync before found it, so this one finds nothing new.
-    it "shows each network a portfolio holds something on, then the quiet networks of each portfolio in one line" $
+    it "shows each portfolio under the line of its wallet, with each network it holds something on, then its quiet networks in one line" $
       withChain paidChain $ \home _ -> do
         syncedTwoPortfolios home
         run <- hw home ["sync"] []
-        take 6 (Text.lines (runOut run))
-          `shouldBe` [ "portfolio0  btc",
-                       "  total 0.00050000 btc, spendable 0.00050000 btc, 1 coin",
-                       "  synced at block 800002, nothing new",
+        take 8 (Text.lines (runOut run))
+          `shouldBe` [ "wallet0  fingerprint bc560f95",
+                       "  * portfolio0",
+                       "      btc  total 0.00050000 btc, spendable 0.00050000 btc, 1 coin",
+                       "           synced at block 800002, nothing new",
+                       "      nothing on bch, btctest, btctest4, btcreg, bchtest3, bchtest4 and bchreg",
                        "",
-                       "portfolio0  nothing on bch, btctest, btctest4, btcreg, bchtest3, bchtest4 and bchreg",
-                       "portfolio1  nothing on btc, bch, btctest, btctest4, btcreg, bchtest3, bchtest4 and bchreg"
+                       "    portfolio1",
+                       "      nothing on btc, bch, btctest, btctest4, btcreg, bchtest3, bchtest4 and bchreg"
                      ]
 
 {- The pager -}

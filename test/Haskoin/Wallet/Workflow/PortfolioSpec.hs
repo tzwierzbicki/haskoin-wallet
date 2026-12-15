@@ -1377,9 +1377,10 @@ portfoliosSpec =
         twoUnconfirmed home chain
         syncing <- hw home ["sync"] []
         balances <- hw home ["balances"] []
-        (take 2 (Text.lines (runOut syncing)), take 1 (Text.lines (runOut balances)))
-          `shouldBe` ( [ "portfolio0  btc",
-                         "  total 0.00047740 btc, spendable 0.00027740 btc, unspendable 0.00020000 btc, 2 coins"
+        (take 3 (Text.lines (runOut syncing)), take 1 (Text.lines (runOut balances)))
+          `shouldBe` ( [ "wallet0  fingerprint bc560f95",
+                         "  * portfolio0",
+                         "      btc  total 0.00047740 btc, spendable 0.00027740 btc, unspendable 0.00020000 btc, 2 coins"
                        ],
                        ["portfolio0  btc  total 0.00047740 btc, spendable 0.00027740 btc, unspendable 0.00020000 btc"]
                      )
@@ -4018,7 +4019,7 @@ syncSpec =
       withChain paidChain $ \home _ -> do
         synced home
         run <- hw home ["sync"] []
-        run `shouldSatisfy` printed "\nportfolio0  nothing on bch, btctest, btctest4, btcreg, bchtest3, bchtest4 and bchreg\n"
+        run `shouldSatisfy` printed "\n      nothing on bch, btctest, btctest4, btcreg, bchtest3, bchtest4 and bchreg\n"
 
     -- The store answers every question about Bitcoin Cash with the error
     -- page of a proxy, as when the store behind the proxy is down

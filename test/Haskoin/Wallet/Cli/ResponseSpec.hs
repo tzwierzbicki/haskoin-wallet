@@ -14,7 +14,7 @@ import Haskoin.Wallet.Arbitrary (arbitraryResponse)
 import Haskoin.Wallet.Cli.Response (Response (..), responseFailed)
 import Haskoin.Wallet.Database.Portfolio (ActiveAfter (..), PortfolioRef (..))
 import Haskoin.Wallet.Sync (SyncAfter (..))
-import Haskoin.Wallet.TestUtils (fakeTxHash, mainPortfolioRef, quietSync)
+import Haskoin.Wallet.TestUtils (fakeTxHash, mainPortfolioRef, quietSync, shownPortfolio, shownWallet)
 import Test.Hspec
 
 spec :: Spec
@@ -33,13 +33,13 @@ spec = do
   -- network, as the public one serves no regtest, is no failure.
   describe "An answer hw exits with a failure for" $ do
     it "is a sync that left out a network whose store is down" $
-      responseFailed (ResponseSync [quietSync] [] [(bch, downStore)] [] (Just mainPortfolioRef)) `shouldBe` True
+      responseFailed (ResponseSync [quietSync] [] [(bch, downStore)] [] [shownWallet [shownPortfolio]]) `shouldBe` True
 
     it "is not a sync that left out a network the host does not serve" $
-      responseFailed (ResponseSync [quietSync] [btcTest4] [] [] (Just mainPortfolioRef)) `shouldBe` False
+      responseFailed (ResponseSync [quietSync] [btcTest4] [] [] [shownWallet [shownPortfolio]]) `shouldBe` False
 
     it "is not a sync of every network" $
-      responseFailed (ResponseSync [quietSync] [] [] [] (Just mainPortfolioRef)) `shouldBe` False
+      responseFailed (ResponseSync [quietSync] [] [] [] [shownWallet [shownPortfolio]]) `shouldBe` False
 
     -- The transaction is sent: a failure would tell a script that it is
     -- not
@@ -47,10 +47,10 @@ spec = do
       responseFailed (ResponseSentTx btc (fakeTxHash 1) (SyncAfter [] (Just downStore))) `shouldBe` False
 
     it "is a recover that left out a network whose store is down" $
-      responseFailed (ResponseRecover [btc] 10 (Just 0) [0] [quietSync] [] [] [(bch, downStore)] recoveredActive Nothing) `shouldBe` True
+      responseFailed (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio])) [0] [quietSync] [] [] [(bch, downStore)] recoveredActive Nothing) `shouldBe` True
 
     it "is not a recover that left out a network the host does not serve" $
-      responseFailed (ResponseRecover [btc] 10 (Just 0) [0] [quietSync] [] [btcTest4] [] recoveredActive Nothing) `shouldBe` False
+      responseFailed (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio])) [0] [quietSync] [] [btcTest4] [] recoveredActive Nothing) `shouldBe` False
 
     it "is an error" $
       responseFailed (ResponseError "There are no portfolios in the wallet") `shouldBe` True

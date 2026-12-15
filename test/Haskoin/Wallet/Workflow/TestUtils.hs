@@ -204,7 +204,7 @@ import Haskoin.Wallet.Database (DBAddress (..))
 import Haskoin.Wallet.Database.Account (AccountKeys (..), NetworkView (..), PortfolioView (..))
 import Haskoin.Wallet.Database.Address (AddressFunds)
 import Haskoin.Wallet.Database.Coin (CoinLock (..), JsonCoin (..), LeftCoin (..), LeftReason (..))
-import Haskoin.Wallet.Database.Portfolio (AccountRef (..), Place (..), PortfolioRef (..), accountRefNetwork)
+import Haskoin.Wallet.Database.Portfolio (AccountRef (..), Place (..), PortfolioRef (..), WalletShown (..), accountRefNetwork)
 import Haskoin.Wallet.Database.Tag (TagUse (..))
 import Haskoin.Wallet.Database.TxInfo
 import Haskoin.Wallet.HwTestUtils
@@ -757,7 +757,7 @@ locksMovedOf other = Left (show other)
 -- | What recover found of a seed: the index of its wallet, if it has one
 -- now, and the indexes of the portfolios it created
 recoveredOf :: Response -> Either String (Maybe Natural, [Natural])
-recoveredOf (ResponseRecover _ _ walletM created _ _ _ _ _ _) = Right (walletM, created)
+recoveredOf (ResponseRecover _ _ walletM created _ _ _ _ _ _) = Right (walletShownIndex <$> walletM, created)
 recoveredOf other = Left (show other)
 
 -- | The networks recover names as searched, by their names

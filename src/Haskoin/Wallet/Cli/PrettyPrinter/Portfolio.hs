@@ -13,6 +13,8 @@ module Haskoin.Wallet.Cli.PrettyPrinter.Portfolio
     secretSheetDoc,
     masterKeyDoc,
     walletLine,
+    describedBy,
+    portfolioLine,
     listedWalletDocs,
     listedPortfolioDoc,
     walletDoc,
@@ -161,6 +163,11 @@ walletLine index fingerprint cells =
     ]
       <> cells
 
+-- | The description of a wallet or of a portfolio, as a cell of its line
+-- ('walletLine', 'portfolioLine'): none when it has none
+describedBy :: Text -> [Doc Style]
+describedBy description = [labelWord description | not (Text.null description)]
+
 {- Portfolios -}
 
 -- | The portfolios of a listing, in the view asked for: a document for
@@ -196,7 +203,7 @@ listedPortfolioDoc choice portfolio = vcat <$> listedWalletDocs Compact choice [
 walletDoc :: View -> UnitChoice -> NonEmpty (ZonedTime, PortfolioView) -> Doc Style
 walletDoc view choice portfolios =
   vcat $
-    walletLine (refWallet (viewRef first)) (viewFingerprint first) [labelWord description | let description = viewWalletDescription first, not (Text.null description)]
+    walletLine (refWallet (viewRef first)) (viewFingerprint first) (describedBy (viewWalletDescription first))
       : intersperse mempty [indent 2 (portfolioDoc created portfolio) | (created, portfolio) <- NonEmpty.toList portfolios]
   where
     -- Any of them names the wallet
@@ -206,25 +213,24 @@ walletDoc view choice portfolios =
       -- The table is laid out by sectionsPrinter ('portfolioRowDocs')
       _ -> compactPortfolioDoc choice
 
--- | The first line of a portfolio: the mark of the active one, its name,
+-- | The first line of a portfolio, given whether it is the active one,
+-- its index and its description: the mark of the active one, its name,
 -- and its description when it has one. The line of its wallet is above
 -- it ('walletDoc'). The mark is a column of its own before the name, a *
 -- for the active portfolio and a space for the others, so that the names
 -- line up and the eye finds the active one at the edge of the portfolios.
 -- The lines under the first one are indented past the mark.
-portfolioLine :: PortfolioView -> Doc Style
-portfolioLine portfolio =
-  activeMark portfolio
-    <+> columns
-      ( (pretty (portfolioName (refPortfolio (viewRef portfolio))) `withStyle` Account)
-          : [labelWord description | let description = viewDescription portfolio, not (Text.null description)]
-      )
+--
+-- The listing of the portfolios starts a portfolio with it, and so does
+-- the answer of sync and recover, which puts the syncs of each portfolio
+-- under it.
+portfolioLine :: Bool -> Natural -> Text -> Doc Style
+portfolioLine active index description =
+  activeMarkDoc active <+> columns ((pretty (portfolioName index) `withStyle` Account) : describedBy description)
 
--- | The mark of the active portfolio, the one the commands work in: a *
--- in the colour of what is as it should be, or a space for another
--- portfolio
-activeMark :: PortfolioView -> Doc Style
-activeMark = activeMarkDoc . viewActive
+-- | The first line of a portfolio of a listing ('portfolioLine')
+viewLine :: PortfolioView -> Doc Style
+viewLine portfolio = portfolioLine (viewActive portfolio) (refPortfolio (viewRef portfolio)) (viewDescription portfolio)
 
 -- | The mark of a portfolio, given whether it is the active one
 activeMarkDoc :: Bool -> Doc Style
@@ -269,7 +275,7 @@ networkFigures choice net
 compactPortfolioDoc :: UnitChoice -> ZonedTime -> PortfolioView -> Doc Style
 compactPortfolioDoc choice created portfolio =
   vcat $
-    portfolioLine portfolio
+    viewLine portfolio
       : (indent 4 <$> (flow ["created", text (dayText created)] : networks))
   where
     active = activeNetworks portfolio
@@ -300,7 +306,7 @@ compactPortfolioDoc choice created portfolio =
 verbosePortfolioDoc :: UnitChoice -> ZonedTime -> PortfolioView -> Doc Style
 verbosePortfolioDoc choice created portfolio =
   vcat $
-    portfolioLine portfolio
+    viewLine portfolio
       : ( indent 4
             <$> ((field 11 "Created" <> text (secondText created)) : concatMap networkBlock (viewNetworks portfolio))
         )
@@ -397,13 +403,13 @@ portfolioRowDocs choice headed portfolio =
       where
         unit = unitOn (networkViewNetwork net) choice
     named =
-      [ activeMark portfolio,
+      [ activeMarkDoc (viewActive portfolio),
         pretty (walletName (refWallet (viewRef portfolio))),
         pretty (fingerprintToText (viewFingerprint portfolio)),
         pretty (portfolioName (refPortfolio (viewRef portfolio))) `withStyle` Account
       ]
     describedCell =
-      hsep [labelWord description | let description = viewDescription portfolio, not (Text.null description)]
+      hsep (describedBy (viewDescription portfolio))
 
 {- New portfolios -}
 

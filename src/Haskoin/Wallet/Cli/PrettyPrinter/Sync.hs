@@ -3,8 +3,9 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | The answers of a sync: what each portfolio holds after it, what is new,
--- the networks that failed or that have no server, and the
--- funds found at addresses of a kind hw cannot spend.
+-- each portfolio under the line of its wallet, the networks that failed
+-- or that have no server, and the funds found at addresses of a kind hw
+-- cannot spend.
 module Haskoin.Wallet.Cli.PrettyPrinter.Sync
   ( syncResultsPrinter,
     syncResultDoc,
@@ -16,19 +17,21 @@ module Haskoin.Wallet.Cli.PrettyPrinter.Sync
   )
 where
 
-import Data.List (intercalate, intersperse, nub)
+import Data.List (genericLength, intercalate, intersperse)
 import Data.Text (Text)
 import Haskoin
 import Haskoin.Wallet.Amounts
 import Haskoin.Wallet.Cli.PrettyPrinter.Balance (shortBalanceFigures)
-import Haskoin.Wallet.Cli.PrettyPrinter.Base (amountPrinter, andList, cellsLine, columns, commaList, counted, endingWith, flow, leftCell, plainCell, prose, proseIn, styled, text, withStyle, wordsOf)
+import Haskoin.Wallet.Cli.PrettyPrinter.Base (amountPrinter, andList, block, cellsLine, commaList, counted, endingWith, flow, leftCell, plainCell, prose, proseIn, styled, text, wordsOf)
 import Haskoin.Wallet.Cli.PrettyPrinter.CommandLine (hwLine, metavarWord, optionWord)
-import Haskoin.Wallet.Cli.PrettyPrinter.Place (placeLine, portfolioWords)
+import Haskoin.Wallet.Cli.PrettyPrinter.Place (placeLine)
+import Haskoin.Wallet.Cli.PrettyPrinter.Portfolio (describedBy, portfolioLine, walletLine)
 import Haskoin.Wallet.Cli.Style
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Keys (foreignKindDescription)
 import Haskoin.Wallet.ShortId (shortCoinText, shortHashText)
 import Haskoin.Wallet.Sync
+import Numeric.Natural (Natural)
 import Prettyprinter (Doc, indent, vcat, (<+>))
 
 -- | Whether a sync is worth a block of its own: the portfolio holds
@@ -47,30 +50,82 @@ syncWorthShowing result =
     || syncResConflicted result > 0
     || syncResNewAddrs result > 0
 
--- | The syncs worth showing, each with its results, a blank line between
--- them, then one line for each portfolio that names its networks where
--- nothing is held and nothing changed. A sync goes over the portfolios of
--- every wallet, and each is named as the views name one
--- ('portfolioWords').
-syncResultsPrinter :: WalletNaming -> UnitChoice -> [SyncRes] -> Doc Style
-syncResultsPrinter naming choice results =
-  vcat . intersperse mempty $ (syncResultDoc naming choice <$> shown) <> [vcat quietLines | not (null quietLines)]
+-- | The syncs of a sync or of a recover, laid out as the listing of the
+-- portfolios: each wallet on its line, with its fingerprint
+-- ('walletLine'), and under it each portfolio synced on its line, with
+-- the mark of the active one ('portfolioLine'), then a block for each
+-- network worth showing (@syncedPortfolioDoc@). A blank line sets two
+-- wallets apart, and two portfolios of a wallet. The wallets and their
+-- portfolios come in the order of their indexes, the networks in the
+-- order of the syncs.
+--
+-- The answer was once flat: a block for each portfolio and network,
+-- named as "portfolio0 of wallet0  btc", then a line for each portfolio
+-- with the networks where nothing happened. A sync goes over every
+-- portfolio of every wallet, and the user read the same names again and
+-- again. Nested, each name is said once, and the answer reads as the
+-- listing the user knows.
+--
+-- A portfolio without a sync is left out, and so is a wallet without
+-- one: the store of a network that fails during the sync of a portfolio
+-- leaves the portfolios after it on that network unsynced ('syncEach'),
+-- and a sync of one network may then leave whole portfolios without a
+-- sync.
+syncResultsPrinter :: UnitChoice -> [WalletShown] -> [SyncRes] -> Doc Style
+syncResultsPrinter choice wallets results =
+  vcat . intersperse mempty $
+    [ vcat $
+        walletLine (walletShownIndex wallet) (walletShownFingerprint wallet) (describedBy (walletShownDescription wallet))
+          : intersperse mempty [indent 2 (syncedPortfolioDoc choice portfolio synced) | (portfolio, synced) <- portfolios]
+    | wallet <- wallets,
+      let portfolios = syncedPortfolios wallet,
+      not (null portfolios)
+    ]
   where
-    shown = filter syncWorthShowing results
-    quiet = filter (not . syncWorthShowing) results
-    quietLines =
-      [ columns [text (portfolioWords naming ref) `withStyle` Account, proseIn Muted ("nothing on " <> andList [(placeNetwork (syncResPlace r)).name | r <- quiet, placePortfolio (syncResPlace r) == ref])]
-      | ref <- nub (placePortfolio . syncResPlace <$> quiet)
+    syncedPortfolios wallet =
+      [ (portfolio, synced)
+      | portfolio <- walletShownPortfolios wallet,
+        let ref = PortfolioRef (walletShownIndex wallet) (portfolioShownIndex portfolio),
+        let synced = [result | result <- results, placePortfolio (syncResPlace result) == ref],
+        not (null synced)
       ]
 
--- | A portfolio synced on a network: where it is, what it holds there,
--- the block it is synced to, and what changed, one kind of change a
--- line. What did not change is left out, and a sync that changed nothing
--- says so.
-syncResultDoc :: WalletNaming -> UnitChoice -> SyncRes -> Doc Style
-syncResultDoc naming choice result =
-  vcat $ placeLine naming (syncResPlace result) : (indent 2 <$> syncHoldsDoc unit result : synced : changes)
+-- | A portfolio synced on its networks: its line ('portfolioLine'), then
+-- a block for each network worth showing ('syncWorthShowing'), and one
+-- line that names the networks where it holds nothing and nothing
+-- changed. A portfolio has accounts on every network, most of which hold
+-- nothing. The names of the networks with a block are padded to the
+-- widest of them, so that their details line up, as in the listing of
+-- the portfolios.
+syncedPortfolioDoc :: UnitChoice -> PortfolioShown -> [SyncRes] -> Doc Style
+syncedPortfolioDoc choice portfolio results =
+  vcat $
+    portfolioLine (portfolioShownActive portfolio) (portfolioShownIndex portfolio) (portfolioShownDescription portfolio)
+      : (indent 4 <$> (syncResultDoc choice width <$> shown) <> [proseIn Muted ("nothing on " <> andList quiet) | not (null quiet)])
   where
+    shown = filter syncWorthShowing results
+    quiet = [(placeNetwork (syncResPlace result)).name | result <- results, not (syncWorthShowing result)]
+    width = maximum (0 : [genericLength (placeNetwork (syncResPlace result)).name | result <- shown])
+
+-- | A network of a portfolio synced: its name, padded to the width
+-- given, then what the portfolio holds there, the block it is synced
+-- to, and what changed, one kind of change a line. What did not change
+-- is left out, and a sync that changed nothing says so. The lines after
+-- the first start under the figures.
+--
+-- The figures stay beside the name and go on as those of the listing of
+-- the portfolios do ('commaList'). The lines under them are indented by
+-- the width of the name, and not aligned to the figures: on a narrow
+-- screen, the figures go on two columns in from the name when they do
+-- not fit under themselves, and an alignment would take that from them.
+syncResultDoc :: UnitChoice -> Natural -> SyncRes -> Doc Style
+syncResultDoc choice width result =
+  vcat
+    [ text name <> "  " <> syncHoldsDoc unit result,
+      indent (length name + 2) (vcat (synced : changes))
+    ]
+  where
+    name = block width (placeNetwork (syncResPlace result)).name
     unit = syncedUnit choice result
     synced
       | null changes = prose ("synced at block " <> height <> ", nothing new")

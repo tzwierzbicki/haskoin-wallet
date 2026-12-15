@@ -24,9 +24,9 @@ import Haskoin.Wallet.Database.Account
 import Haskoin.Wallet.Database.Address
 import Haskoin.Wallet.Database.Backup (BackupsShown (..), CopiesShown (..))
 import Haskoin.Wallet.Database.Coin
-import Haskoin.Wallet.Database.File (DatabaseShown (..), PortfolioShown (..), WalletShown (..))
+import Haskoin.Wallet.Database.File (DatabaseShown (..))
 import Haskoin.Wallet.Database.PendingTx (Retag (..))
-import Haskoin.Wallet.Database.Portfolio (AccountRef (..), ActiveAfter (..), Place (..), PortfolioRef (..))
+import Haskoin.Wallet.Database.Portfolio (AccountRef (..), ActiveAfter (..), Place (..), PortfolioRef (..), PortfolioShown (..), WalletShown (..))
 import Haskoin.Wallet.Database.Tag (TagUse (..))
 import Haskoin.Wallet.Database.TxInfo
 import Haskoin.Wallet.Indexer.Address (indexerNetworks)
@@ -563,11 +563,11 @@ arbitraryResponse net =
         <*> (resize 3 $ listOf arbitraryNetwork)
         <*> (resize 3 $ listOf arbitraryFailedNetwork)
         <*> resize 2 (listOf ((,) net <$> resize 3 (listOf ((,) <$> arbitraryContact net <*> arbitraryHolder))))
-        <*> arbitraryMaybe arbitraryPortfolioRef,
+        <*> resize 3 (listOf arbitraryWalletShown),
       ResponseRecover
         <$> (resize 2 $ listOf arbitraryNetwork)
         <*> arbitraryNatural
-        <*> arbitraryMaybe arbitraryNatural
+        <*> arbitraryMaybe arbitraryWalletShown
         <*> resize 3 (listOf arbitraryNatural)
         <*> (resize 10 $ listOf $ arbitrarySyncRes net)
         <*> (resize 10 $ listOf $ (,) <$> arbitraryNetwork <*> arbitraryForeignFunds)
@@ -690,9 +690,13 @@ arbitraryBackupsShown =
 
 arbitraryDatabaseShown :: Gen DatabaseShown
 arbitraryDatabaseShown =
-  DatabaseShown <$> chooseInt (1, 9) <*> resize 3 (listOf wallet)
+  DatabaseShown <$> chooseInt (1, 9) <*> resize 3 (listOf arbitraryWalletShown)
+
+-- | A wallet with its portfolios, as the views that list wallets show it
+arbitraryWalletShown :: Gen WalletShown
+arbitraryWalletShown =
+  WalletShown <$> arbitraryNatural <*> arbitraryFingerprint <*> arbitraryText <*> resize 3 (listOf portfolio)
   where
-    wallet = WalletShown <$> arbitraryNatural <*> arbitraryFingerprint <*> arbitraryText <*> resize 3 (listOf portfolio)
     portfolio = PortfolioShown <$> arbitraryNatural <*> arbitrary <*> arbitraryText <*> arbitraryUTCTime
 
 -- | A record of a file of BIP 329, of any type the BIP defines
