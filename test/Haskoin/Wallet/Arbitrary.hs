@@ -477,7 +477,7 @@ arbitraryIndexerAnswer =
         <*> oneof [pure IndexReady, pure IndexMissing, IndexUnusable <$> arbitraryText]
         -- The states systemctl is-active gives, but for failed, which
         -- comes with the last lines
-        <*> oneof [pure NoManager, pure NoUnit, UnitIs <$> elements ["active", "activating", "deactivating", "inactive", "reloading"], UnitFailed <$> resize 5 (listOf arbitraryText)]
+        <*> oneof [pure NoManager, pure UnitUnreached, pure NoUnit, UnitIs <$> elements ["active", "activating", "deactivating", "inactive", "reloading"], UnitFailed <$> resize 5 (listOf arbitraryText)]
         <*> arbitraryHost
         <*> oneof [Left <$> arbitraryText, Right <$> resize 3 (listOf arbitraryText)]
         <*> arbitraryMaybe (oneof [SyncRuns <$> arbitraryMaybe arbitrary <*> arbitraryMaybe arbitrary, SyncEnded <$> arbitrary])

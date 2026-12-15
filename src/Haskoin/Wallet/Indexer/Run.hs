@@ -16,59 +16,55 @@
 -- A failure that comes again at each start until a person acts ends it
 -- with its own exit code ('needsPersonExit'), which the unit does not
 -- start again: the service then fails, and indexerstatus shows its last
--- lines, which say what to do.
+-- lines, which say what to do. Its own refusals, before the library
+-- runs, are such failures: no index, no file of the accounts, an account
+-- refused, no node.
+--
+-- A new first sync that resyncindexer asked for is a request that the
+-- library keeps in the index, and takes at the start that begins it
+-- ('Haskoin.Indexer.Embedded.requestNewSync'): runindexer passes nothing
+-- for it.
 module Haskoin.Wallet.Indexer.Run
   ( runIndexer,
   )
 where
 
-import Control.Monad (when)
 import Control.Monad.Except (ExceptT (..), runExceptT, throwError, withExceptT)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bifunctor (first)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
-import qualified Data.Text.IO as Text
 import GHC.Conc (getNumProcessors)
 import Haskoin (Network (..))
 import Haskoin.Indexer.Embedded (Failure, Folders (..), IndexState (..), NodeProgram (..), RunOptions (..), findNode, indexState, needsPerson, parseDescriptor, runWalletIndex)
-import Haskoin.Wallet.Commands.Indexer (failureSentence, indexerNetwork, indexerSettings)
+import Haskoin.Wallet.Commands.Indexer (failureSentence, indexerNetwork, indexerSettings, lineOnStderr, noNodeSentence)
 import Haskoin.Wallet.Config (Config)
 import Haskoin.Wallet.FileIO (readTextFile)
-import Haskoin.Wallet.Indexer.Files (accountsFile, accountsOfFile, indexerFolders, needsPersonExit, newSyncMark)
-import System.Directory (doesFileExist, removeFile)
+import Haskoin.Wallet.Indexer.Files (accountsFile, accountsOfFile, indexerFolders, needsPersonExit)
 import System.Exit (ExitCode (..))
-import System.IO (hFlush, stderr)
 
 -- | Run the indexer of the network given, or of the default network,
 -- until a signal stops it: what went wrong, with the exit code, or
 -- nothing when a signal stopped it
 runIndexer :: Config -> Maybe Network -> IO (Either (ExitCode, String) ())
 runIndexer cfg netM = runExceptT $ do
-  net <- withExceptT plain (indexerNetwork cfg netM)
+  net <- withExceptT needsAPerson (indexerNetwork cfg netM)
   let folders = indexerFolders cfg net
   liftIO (indexState folders.index) >>= \case
     WalletIndex _ -> return ()
-    _ -> throwError (plain ("hw has no index of " <> net.name <> " in " <> folders.index <> ". To set one up:\n  hw startindexer --network " <> net.name))
-  text <- withExceptT plain (ExceptT (readTextFile (accountsFile cfg net)))
-  accounts <- withExceptT plain (ExceptT (return (first (refused net) (mapM (parseDescriptor net) (accountsOfFile text)))))
+    _ -> throwError (needsAPerson ("hw has no index of " <> net.name <> " in " <> folders.index <> ". To set one up:\n  hw startindexer --network " <> net.name))
+  text <- withExceptT needsAPerson (ExceptT (readTextFile (accountsFile cfg net)))
+  accounts <- withExceptT needsAPerson (ExceptT (return (first (refused net) (mapM (parseDescriptor net) (accountsOfFile text)))))
   program <-
     liftIO (findNode folders net) >>= \case
       Just found -> return found
-      Nothing -> throwError (plain ("No bitcoind of " <> net.name <> " is on the PATH or in " <> folders.programs <> ". hw startindexer --network " <> net.name <> " downloads one."))
-  -- The mark of a new first sync is for this start alone: a later start,
-  -- after a crash for instance, must not read the chain a third time
-  let mark = newSyncMark cfg net
-  newSync <- liftIO (doesFileExist mark)
-  when newSync $ liftIO (removeFile mark)
+      Nothing -> throwError (needsAPerson (noNodeSentence folders net <> " hw startindexer --network " <> net.name <> " downloads one."))
   cores <- liftIO (min 4 <$> getNumProcessors)
   withExceptT (failed net) . ExceptT $
-    runWalletIndex (indexerSettings cfg net program.path lineOnStderr) RunOptions {newSync = newSync, cores = cores} accounts
+    runWalletIndex (indexerSettings cfg net program.path lineOnStderr) RunOptions {cores = cores} accounts
   where
-    -- One line at a time, at once: the journal of systemd keeps each as
-    -- it comes
-    lineOnStderr line = Text.hPutStrLn stderr line >> hFlush stderr
-    plain message = (ExitFailure 1, message)
+    -- A refusal before the library runs comes again at each start
+    needsAPerson message = (ExitFailure needsPersonExit, message)
     refused :: Network -> Text -> String
     refused net why = "The indexer of " <> net.name <> " refuses an account of the file " <> accountsFile cfg net <> ": " <> cs why
     failed :: Network -> Failure -> (ExitCode, String)

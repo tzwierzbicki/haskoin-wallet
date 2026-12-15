@@ -171,6 +171,7 @@ indexDoc = \case
 serviceDoc :: ServiceShown -> Doc Style
 serviceDoc = \case
   NoManager -> prose "none: this computer has no systemd of the user, so hw runindexer runs it"
+  UnitUnreached -> prose "a service of the systemd of the user, which this shell cannot reach"
   NoUnit -> prose "none: hw startindexer starts it"
   UnitIs word
     | word == "active" -> proseIn Good "runs"

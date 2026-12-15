@@ -4,7 +4,8 @@
 {-# LANGUAGE NoFieldSelectors #-}
 
 -- | What the tests of the indexer of hw share: hw run with a bitcoind
--- alone on its PATH. And what its regtest needs
+-- alone on its PATH, a folder locked by another process, a unit of
+-- systemd in a home that has no systemd. And what its regtest needs
 -- ("Haskoin.Wallet.Regtest.IndexerSpec"): a bitcoind of Bitcoin Core, a
 -- home whose hw asks its indexer of btcreg, that indexer run by hw
 -- runindexer in the background, and the calls of its node.
@@ -18,6 +19,8 @@
 -- indexers are never used.
 module Haskoin.Wallet.IndexerUtils
   ( hwWithNode,
+    holdingLock,
+    placeUnit,
     testBitcoind,
     withIndexerHome,
     IndexerRun,
@@ -54,13 +57,33 @@ import System.Exit (ExitCode)
 import System.FilePath ((</>))
 import System.IO (IOMode (..), openFile, withFile)
 import qualified System.Process as Process
-import System.Process.Typed (Process, getExitCode, nullStream, proc, setEnv, setStderr, setStdin, setStdout, startProcess, stopProcess, unsafeProcessHandle, useHandleClose, waitExitCode)
+import System.Process.Typed (Process, createPipe, getExitCode, getStdout, nullStream, proc, setEnv, setStderr, setStdin, setStdout, startProcess, stopProcess, unsafeProcessHandle, useHandleClose, waitExitCode, withProcessTerm)
 import qualified Toml
 
 -- | Run hw in a home with the folder bin of the home alone on its PATH,
 -- which holds the bitcoind of the test
 hwWithNode :: FilePath -> [String] -> IO Run
 hwWithNode home args = hwWithEnv [("PATH", home </> "bin")] home args []
+
+-- | Run an action while another process holds the lock of the file given,
+-- as the indexer locks the folders that a run uses: flock(2), which the
+-- program flock takes. Its shell ends when its input closes, so nothing
+-- holds the lock after the action.
+holdingLock :: FilePath -> IO a -> IO a
+holdingLock file action =
+  withProcessTerm (setStdin createPipe . setStdout createPipe $ proc "flock" ["--close", file, "sh", "-c", "echo held; read line"]) $ \holder -> do
+    -- flock runs the shell once it holds the lock
+    _ <- C8.hGetLine (getStdout holder)
+    action
+
+-- | Place the unit of systemd of the indexer of a network, by its name,
+-- in a home, where startindexer writes it: a home of the tests has no
+-- systemd, so the unit stands for a service that hw cannot reach
+placeUnit :: FilePath -> String -> IO ()
+placeUnit home name = do
+  let folder = home </> ".config" </> "systemd" </> "user"
+  createDirectoryIfMissing True folder
+  writeFile (folder </> ("hw-indexer-" <> name <> ".service")) ""
 
 -- | A bitcoind of Bitcoin Core for the regtest of the indexer, or why
 -- there is none

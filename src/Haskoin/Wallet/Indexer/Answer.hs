@@ -74,6 +74,9 @@ data IndexShown
 data ServiceShown
   = -- | the computer has no systemd of the user
     NoManager
+  | -- | the unit of the indexer is there, but this shell does not reach
+    -- the systemd of the user, as a shell of sudo does not
+    UnitUnreached
   | -- | systemd has no unit of the indexer
     NoUnit
   | -- | the state of the service, as systemctl is-active says it:
@@ -166,6 +169,7 @@ indexerAnswerPairs = \case
     servicePairs :: ServiceShown -> [Pair]
     servicePairs = \case
       NoManager -> ["service" .= ("no-systemd" :: Text)]
+      UnitUnreached -> ["service" .= ("unreachable" :: Text)]
       NoUnit -> ["service" .= ("none" :: Text)]
       UnitIs word -> ["service" .= word]
       UnitFailed lines' -> ["service" .= ("failed" :: Text), "last-lines" .= lines']
@@ -194,6 +198,7 @@ parseIndexerAnswer o =
       shownService <-
         (s .: "service" :: Parser Text) >>= \case
           "no-systemd" -> return NoManager
+          "unreachable" -> return UnitUnreached
           "none" -> return NoUnit
           "failed" -> UnitFailed <$> s .: "last-lines"
           word -> return (UnitIs word)

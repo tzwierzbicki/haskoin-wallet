@@ -36,14 +36,10 @@ deprecated.
 ## How `hw` uses it
 
 Each indexer has its folder, `~/.hw/indexer/NET`, which holds its index, the
-blocks of its node in `node`, and two files of `hw`:
-
-- `hw-accounts`, the accounts the indexer follows: every account of every
-  portfolio on the network, as a descriptor of public keys. `hw` writes it
-  again after each command that adds portfolios, and the indexer reads it at
-  each start.
-- `hw-new-sync`, which is there when the next start must read the whole chain
-  again ([`resyncindexer`](#hw-resyncindexer)).
+blocks of its node in `node`, and `hw-accounts`, the file of `hw` with the
+accounts the indexer follows: every account of every portfolio on the
+network, as a descriptor of public keys. `hw` writes it again after each
+command that adds portfolios, and the indexer reads it at each start.
 
 The indexer answers `hw` at a port of this computer, `127.0.0.1`, as a
 haskoin-store answers:
@@ -90,6 +86,34 @@ minutes. A message on stderr says so. An account with no transaction yet is
 followed from that start. An account that has transactions before the first
 sync of the indexer needs a new first sync: [`indexerstatus`](#hw-indexerstatus)
 counts the addresses the indexer refuses until then.
+
+**A wallet to bring back.** [`recover`](wallets-and-portfolios.md#hw-recover)
+cannot search with the indexer: the indexer knows only the portfolios that it
+follows, and a set-up needs a wallet first. So add each portfolio of the
+mnemonic that you used with
+[`newportfolio --existing`](wallets-and-portfolios.md#hw-newportfolio), one at
+a time, then run [`startindexer`](#hw-startindexer): its first sync reads the
+whole past of each. A portfolio that you add after the first sync, and that
+has transactions from before, needs [`resyncindexer`](#hw-resyncindexer).
+When no indexer answers, `recover` with only the indexer refuses before it asks
+for the mnemonic, and names these commands:
+
+```console
+$ hw recover
+Error: The store at http://127.0.0.1:3100/ could not be reached: the connection
+failed. It is the indexer that hw runs for btc, which may not run. To see why:
+  hw indexerstatus --network btc
+recover cannot search with the indexer of hw, which knows only the portfolios
+that it follows. Add each portfolio of the mnemonic that you used, one at a
+time, then start the indexer:
+  hw newportfolio --existing
+  hw startindexer --network btc
+```
+
+To search for the portfolios, you can instead give the network a server for
+the time of `recover`, with [`setconfig --host`](wallets-and-portfolios.md#hw-setconfig),
+and `local` again after. That server then sees every address of the wallet,
+which the indexer is there to avoid.
 
 ## `hw startindexer`
 
@@ -165,7 +189,24 @@ best once its first sync ends:
 ```
 
 **Once set up.** `startindexer` on an indexer set up already asks nothing. It
-writes the accounts again, and starts the service when it does not run.
+writes the accounts again, and starts the service when it does not run. When
+the node program is gone, as a `bitcoind` that left the `PATH`, it downloads
+one, after a question of its own, and keeps the index; `--yes` answers it.
+A service that failed is started again, even after five failed starts in half
+an hour, which would make systemd refuse it.
+
+**A shell that cannot reach systemd.** A shell of `sudo` or `su` does not reach
+the systemd of your user. When the service of the indexer is there,
+`startindexer`, `stopindexer`, `resyncindexer` and `deleteindexer` refuse in
+such a shell, before they change anything: by hand, they would miss the
+service.
+
+```console
+$ hw stopindexer --network btc
+Error: The indexer of btc is a service of the systemd of the user, which this
+shell cannot reach, as a shell of sudo or su cannot. Run the command again in
+your own login session.
+```
 
 ## `hw stopindexer`
 
@@ -207,7 +248,8 @@ Indexer of btc
   text of each check that does not pass, such as how far the first sync is,
   or why it does not answer.
 - **Service** is the state of its service. When the service failed, the last
-  lines of its journal follow, which say why and what to do.
+  lines of its journal follow, which say why and what to do. In a shell that
+  does not reach the systemd of your user, it says so.
 - **Asked** says whether `hw` asks this indexer about the network, or which
   server it asks.
 - **Refused**, when there is one, counts the addresses that the indexer
@@ -222,6 +264,11 @@ indexer until it ends. It asks first, and `--yes` answers yes. It then
 starts the service again. Without systemd, start your `hw runindexer` again:
 the new first sync begins at its next start.
 
+The index keeps the request until a start begins the new first sync. A start
+that fails before, such as one refused while another `hw runindexer` holds
+the index, leaves it for the next start. A start that crashes after it has
+begun does not begin it again.
+
 Run it when [`indexerstatus`](#hw-indexerstatus) counts refused addresses, or
 when the last lines of a failed service ask for it.
 
@@ -230,8 +277,24 @@ when the last lines of a failed service ask for it.
 `hw deleteindexer` deletes the indexer of a network: its service, its index
 and the blocks of its node, in `~/.hw/indexer/NET`. It asks first, with the
 size of the folder, and `--yes` answers yes. The programs of the nodes in
-`~/.hw/indexer/programs` stay, for the other networks. It refuses while a
-`hw runindexer` that you started runs.
+`~/.hw/indexer/programs` stay, for the other networks.
+
+It stops the service first, then deletes the folder while it holds the locks
+that a run of the indexer takes. So it refuses while a `hw runindexer` that
+you started holds the index, even while it starts or stops and answers
+nothing:
+
+```console
+$ hw deleteindexer --network btc --yes
+Error: The indexer of btc runs. Stop the hw runindexer --network btc that you
+started, with Ctrl-C or kill, then delete it.
+```
+
+A node that a killed `hw runindexer` left running is stopped first, which can
+take minutes. A deletion that stopped half way, on a file it could not delete,
+leaves a folder that no start uses: run `deleteindexer` again once the cause
+is gone. It refuses a folder that holds a whole index of haskoin-indexer,
+which `hw` never makes: move that folder away.
 
 It changes no setting. When `host-NET` is `local`, `hw` still asks the indexer,
 which no longer answers. Give the network a server with
@@ -249,6 +312,7 @@ only on a computer without systemd of the user. It holds no database of `hw`,
 so the other commands run beside it. It reads the accounts at each start.
 
 It ends with exit code 0 when a signal stopped it, and 1 on a failure. It
-ends with 2 when the indexer stopped on a failure that comes again at each
-start, until you act: its last line says what to do. The service does not
-start it again after a 2.
+ends with 2 on a failure that comes again at each start, until you act: no
+index, no node program, an account that the indexer refuses, or a failure of
+that kind that stopped the indexer. Its last line says what to do. The
+service does not start it again after a 2.

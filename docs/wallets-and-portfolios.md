@@ -974,6 +974,12 @@ of `hw` with a wallet that holds such accounts.
 >   searches the other networks, then exits with an error. It cannot find a
 >   portfolio that was paid on that network only. Run `recover` again once the
 >   server answers. The second run skips the portfolios found the first time.
+> - **The indexer of `hw` cannot search.** It knows only the portfolios that
+>   it follows. When every network has the [indexer](indexer.md#how-hw-uses-it)
+>   of `hw` for its server, and none answers, `recover` refuses before it asks
+>   for the mnemonic, and names what works instead:
+>   [`newportfolio --existing`](#hw-newportfolio) for each portfolio that you
+>   used, then `startindexer`.
 > - **A server `hw` cannot reach counts as down for every network it has.**
 >   When the connection fails or times out, or the TLS handshake fails,
 >   `recover` checks no other network whose address names the same server:

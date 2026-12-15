@@ -11,16 +11,18 @@
 -- regtest runs the indexer of btcreg, at port 3104, at the same time.
 module Haskoin.Wallet.Workflow.IndexerSpec (spec) where
 
+import Control.Monad (forM_)
 import qualified Data.Text as Text
 import qualified Data.Text.IO as Text.IO
 import Haskoin.Wallet.HwTestUtils
-import Haskoin.Wallet.IndexerUtils (hwWithNode)
+import Haskoin.Wallet.IndexerUtils (holdingLock, hwWithNode, placeUnit)
 import Haskoin.Wallet.TestUtils
 import Haskoin.Wallet.Workflow.TestUtils
-import System.Directory (canonicalizePath, createDirectory, doesDirectoryExist, doesFileExist, getPermissions, setOwnerExecutable, setPermissions)
+import System.Directory (canonicalizePath, createDirectory, doesDirectoryExist, doesFileExist, getPermissions, listDirectory, removeFile, setOwnerExecutable, setPermissions)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import Test.Hspec
+import qualified Toml
 
 spec :: Spec
 spec = do
@@ -28,6 +30,8 @@ spec = do
   statusSpec
   accountsSpec
   laterSpec
+  unreachedSpec
+  recoverSpec
 
 -- | A home with the test wallet, and a bitcoind of Bitcoin Cash Node on
 -- its PATH that says its version, and does nothing else
@@ -88,6 +92,25 @@ startSpec =
         runErr run `shouldSatisfy` Text.isSuffixOf "Set up the indexer of bchreg? [y/N] \n"
         unwrapped (runOut run) `shouldBe` "Error: Cancelled: the input ended before the answer. In a script, --yes answers this question."
         doesDirectoryExist (bchregFolder home) `shouldReturn` False
+
+    -- The program of the node may move away from the PATH, or the folder
+    -- of the programs be emptied: runindexer then names startindexer
+    it "asks before it downloads the node program of an index set up already, when that program is gone" $
+      withNodeHome $ \home -> do
+        _ <- hwWithNode home ["startindexer", "--network", "bchreg", "--yes"]
+        removeFile (home </> "bin" </> "bitcoind")
+        run <- hwWithNode home ["startindexer", "--network", "bchreg"]
+        runErr run `shouldSatisfy` Text.isSuffixOf "Download Bitcoin Cash Node for the indexer of bchreg? [y/N] \n"
+        unwrapped (runOut run) `shouldBe` "Error: Cancelled: the input ended before the answer. In a script, --yes answers this question."
+
+    it "downloads nothing for an index set up already without an answer to its question" $
+      withNodeHome $ \home -> do
+        _ <- hwWithNode home ["startindexer", "--network", "bchreg", "--yes"]
+        removeFile (home </> "bin" </> "bitcoind")
+        let programs = home </> ".hw" </> "indexer" </> "programs"
+        held <- listDirectory programs
+        _ <- hwWithNode home ["startindexer", "--network", "bchreg"]
+        listDirectory programs `shouldReturn` held
 
     -- haskoin-indexer has no node of testnet3
     it "is refused on a network the indexer does not run on, with those it runs on" $
@@ -152,13 +175,14 @@ laterSpec =
         (errorOf <$> hwJson home ["stopindexer", "--network", "bchreg"] [])
           `shouldReturn` Right "This computer has no systemd of the user, so hw runs no service of the indexer. Stop the hw runindexer --network bchreg that you started, with Ctrl-C or kill."
 
-    -- The mark is read at the next start of the indexer
+    -- The index keeps the request in its file new-sync-request, which
+    -- the start that begins the new first sync takes (haskoin-indexer)
     it "reads the whole chain again from its next start after resyncindexer --yes" $
       withNodeHome $ \home -> do
         _ <- hwWithNode home ["startindexer", "--network", "bchreg", "--yes"]
         run <- hwWithNode home ["resyncindexer", "--network", "bchreg", "--yes"]
         take 1 (Text.lines (runOut run)) `shouldBe` ["The indexer of bchreg reads the whole chain again from its next start."]
-        doesFileExist (bchregFolder home </> "hw-new-sync") `shouldReturn` True
+        doesFileExist (bchregFolder home </> "new-sync-request") `shouldReturn` True
 
     -- The programs of the nodes serve the other networks
     it "is deleted by deleteindexer --yes, with its folder" $
@@ -169,10 +193,21 @@ laterSpec =
         doesDirectoryExist (bchregFolder home) `shouldReturn` False
         doesDirectoryExist (home </> ".hw" </> "indexer" </> "programs") `shouldReturn` True
 
+    -- A run holds the lock of the folder while it starts and while it
+    -- stops, when nothing answers at its port: flock stands for it
+    it "is not deleted by deleteindexer while another process holds its folder, though nothing answers at its port" $
+      withNodeHome $ \home -> do
+        _ <- hwWithNode home ["startindexer", "--network", "bchreg", "--yes"]
+        run <- holdingLock (bchregFolder home </> "lock") $ hwWithNode home ["deleteindexer", "--network", "bchreg", "--yes"]
+        unwrapped (runOut run) `shouldBe` "Error: The indexer of bchreg runs. Stop the hw runindexer --network bchreg that you started, with Ctrl-C or kill, then delete it."
+        doesDirectoryExist (bchregFolder home) `shouldReturn` True
+
+    -- Exit code 2 is the failure that needs a person, which the unit of
+    -- systemd does not start again
     it "is not run by runindexer before startindexer, which is named" $
       withNodeHome $ \home -> do
         run <- hwWithNode home ["runindexer", "--network", "bchreg"]
-        runExit run `shouldBe` ExitFailure 1
+        runExit run `shouldBe` ExitFailure 2
         unwrappedParagraphs (runErr run) `shouldBe` "hw has no index of bchreg in " <> Text.pack (bchregFolder home) <> ". To set one up:\n  hw startindexer --network bchreg\n"
 
     -- hw asks the indexer at its port, where nothing answers until
@@ -183,3 +218,50 @@ laterSpec =
         _ <- answer home ["setconfig", "--host", "bchreg=local"] []
         (errorOf <$> hwJson home ["sync", "--network", "bchreg"] [])
           `shouldReturn` Right "The store at http://127.0.0.1:3105/ could not be reached: the connection failed. It is the indexer that hw runs for bchreg, which may not run. To see why:\n  hw indexerstatus --network bchreg"
+
+    it "is not run by runindexer once its node program is gone, which ends with the exit code of a failure that needs a person" $
+      withNodeHome $ \home -> do
+        _ <- hwWithNode home ["startindexer", "--network", "bchreg", "--yes"]
+        removeFile (home </> "bin" </> "bitcoind")
+        run <- hwWithNode home ["runindexer", "--network", "bchreg"]
+        runExit run `shouldBe` ExitFailure 2
+
+-- | A unit of the indexer, in a shell that does not reach the systemd of
+-- the user, as one of sudo does not: the tests run hw with no runtime
+-- folder, so hw finds no systemd there
+unreachedSpec :: Spec
+unreachedSpec =
+  describe "A service of the indexer that this shell cannot reach" $ do
+    forM_ [["startindexer", "--yes"], ["stopindexer"], ["resyncindexer", "--yes"], ["deleteindexer", "--yes"]] $ \command ->
+      it ("refuses " <> unwords command <> ", and keeps the index") $
+        withNodeHome $ \home -> do
+          _ <- hwWithNode home ["startindexer", "--network", "bchreg", "--yes"]
+          placeUnit home "bchreg"
+          run <- hwWithNode home (command <> ["--network", "bchreg"])
+          unwrapped (runOut run) `shouldBe` "Error: The indexer of bchreg is a service of the systemd of the user, which this shell cannot reach, as a shell of sudo or su cannot. Run the command again in your own login session."
+          doesDirectoryExist (bchregFolder home) `shouldReturn` True
+
+    it "is shown by indexerstatus as a service that this shell cannot reach" $
+      withNodeHome $ \home -> do
+        _ <- hwWithNode home ["startindexer", "--network", "bchreg", "--yes"]
+        placeUnit home "bchreg"
+        run <- hwWithNode home ["indexerstatus"]
+        filter (Text.isPrefixOf "  Service") (Text.lines (runOut run))
+          `shouldBe` ["  Service : a service of the systemd of the user, which this shell cannot reach"]
+
+-- | recover in a home whose only network is served by the indexer of hw,
+-- with no wallet yet: the indexer cannot set up without one
+recoverSpec :: Spec
+recoverSpec =
+  describe "recover with the indexer of hw alone" $
+    -- Nothing answers at the port of the indexer of bchreg
+    it "is refused before the mnemonic, with the way to add the portfolios and start the indexer" $
+      withHome $ \home -> do
+        setShownNetworks home ["bchreg"]
+        setConfigKey home "host-bchreg" (Toml.Text "local")
+        setDefaultNetwork home (Just "bchreg")
+        (errorOf <$> hwJson home ["recover"] [])
+          `shouldReturn` Right
+            ( "The store at http://127.0.0.1:3105/ could not be reached: the connection failed. It is the indexer that hw runs for bchreg, which may not run. To see why:\n  hw indexerstatus --network bchreg\n"
+                <> "recover cannot search with the indexer of hw, which knows only the portfolios that it follows. Add each portfolio of the mnemonic that you used, one at a time, then start the indexer:\n  hw newportfolio --existing\n  hw startindexer --network bchreg"
+            )

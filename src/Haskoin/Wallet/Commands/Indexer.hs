@@ -19,7 +19,17 @@
 -- systemd runs the indexer, as a service of the user: hw runs for one
 -- command and ends ("Haskoin.Wallet.Indexer.Systemd"). On a computer
 -- without it, startindexer sets the index up, and gives the command line
--- that the user runs in their own way.
+-- that the user runs in their own way. A shell that does not reach the
+-- systemd of the user, while the unit of the indexer is there, is refused
+-- by the commands that change the service (@reachableManager@): what they
+-- would do by hand there would miss the service.
+--
+-- The library holds the locks of the folders of an index while a run
+-- uses them. So a new first sync is a request that the library keeps in
+-- the index ('requestNewSync'), and deleteindexer deletes through the
+-- library ('deleteWalletIndex'), which holds those locks while it
+-- deletes: a runindexer that starts then is refused, and one that runs
+-- refuses the deletion.
 --
 -- These commands change nothing in the configuration. The key host-NET
 -- says which server hw asks about the network, and the word local there
@@ -35,6 +45,8 @@ module Haskoin.Wallet.Commands.Indexer
     indexerNetwork,
     indexerSettings,
     failureSentence,
+    noNodeSentence,
+    lineOnStderr,
   )
 where
 
@@ -42,10 +54,11 @@ import Control.Monad (filterM, forM, unless, when)
 import Control.Monad.Except (ExceptT (..), liftEither, throwError, withExceptT)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bifunctor (first)
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
 import qualified Data.Text as Text
+import qualified Data.Text.IO as Text.IO
 import Haskoin (Network (..))
 import Haskoin.Indexer.Embedded
 import qualified Haskoin.Store.Data as Store
@@ -56,7 +69,7 @@ import Haskoin.Wallet.Config
 import Haskoin.Wallet.Database (runDB)
 import Haskoin.Wallet.Database.Failure (catchDatabaseFailure)
 import Haskoin.Wallet.Database.Portfolio (noWallets)
-import Haskoin.Wallet.FileIO (privateDirectory, replaceTextFile)
+import Haskoin.Wallet.FileIO (privateDirectory)
 import Haskoin.Wallet.Indexer.Accounts (networkDescriptors, writeAccounts)
 import Haskoin.Wallet.Indexer.Address (indexerAddress, indexerNetworks, indexerPort, runsIndexer)
 import Haskoin.Wallet.Indexer.Answer
@@ -66,7 +79,7 @@ import Haskoin.Wallet.Indexer.Health (refusedAddresses, syncShown)
 import Haskoin.Wallet.Indexer.Systemd
 import Haskoin.Wallet.Store (healthIn)
 import Haskoin.Wallet.Util (liftEitherIO)
-import System.Directory (doesDirectoryExist, doesFileExist, getFileSize, listDirectory, pathIsSymbolicLink, removeDirectoryRecursive)
+import System.Directory (doesDirectoryExist, doesFileExist, getFileSize, listDirectory, pathIsSymbolicLink)
 import System.FilePath ((</>))
 import System.IO (hFlush, hIsTerminalDevice, hPutStr, hPutStrLn, stderr)
 import Prelude hiding (log)
@@ -78,6 +91,11 @@ import Prelude hiding (log)
 -- the user, who gets the command line. Its question comes after every
 -- refusal, and before anything is written or downloaded.
 --
+-- An index set up already needs no question, unless its node program is
+-- gone: the program found on the PATH may have moved, or the folder of
+-- the programs been emptied. startindexer then downloads one, after its
+-- own question, as runindexer says it does, and keeps the index.
+--
 -- The accounts are read from the database in a transaction of their own,
 -- which ends before the question: a set-up may wait on its user, and
 -- download for minutes, while other commands of hw run.
@@ -85,10 +103,10 @@ cmdStartIndexer :: Config -> Maybe Network -> Bool -> IO Response
 cmdStartIndexer cfg netM yes =
   runResponse $ do
     net <- indexerNetwork cfg netM
+    manager <- reachableManager net
     descriptors <- ExceptT (catchDatabaseFailure cfg (runDB cfg (networkDescriptors net)))
     when (null descriptors) $ throwError noWallets
     accounts <- liftEither (first (accountsRefusal net) (mapM (parseDescriptor net) descriptors))
-    manager <- liftIO hasUserManager
     hw <- liftIO hwPath
     when manager $ mapM_ throwError (serviceRefusal hw)
     let folders = indexerFolders cfg net
@@ -102,7 +120,7 @@ cmdStartIndexer cfg netM yes =
           -- runner below does
           withExceptT (failureSentence net) . ExceptT $ setUpWalletIndex (indexerSettings cfg net program.path (\_ -> return ())) accounts
           return True
-        WalletIndex _ -> return False
+        WalletIndex _ -> False <$ nodeOfIndex cfg net yes
         other -> throwError (unusableIndex cfg net other)
     added <- liftEitherIO (writeAccounts cfg net descriptors)
     runner <- startRunner net manager hw (not setUp && not (null added))
@@ -120,11 +138,40 @@ prepareSetUp cfg net yes manager = do
   withExceptT (failureSentence net) (ExceptT (checkRoom net folders))
   found <- liftIO (findNode folders net)
   confirm yes (setUpNotice cfg net found manager) ("Set up the indexer of " <> net.name <> "?") "Nothing was set up"
-  case found of
-    Just program -> return program
-    Nothing -> do
-      downloaded <- liftIO (downloadNode folders net =<< progressOn (nodeName net))
-      withExceptT (failureSentence net) (ExceptT (return downloaded))
+  maybe (downloadedNode folders net) return found
+
+-- | The node program of an index set up already: the one found, or else
+-- one downloaded after a question, which says that the index stays
+nodeOfIndex :: Config -> Network -> Bool -> ExceptT String IO NodeProgram
+nodeOfIndex cfg net yes = do
+  let folders = indexerFolders cfg net
+  liftIO (makeShared cfg)
+  found <- liftIO (findNode folders net)
+  when (isNothing found) $
+    confirm
+      yes
+      [ noNodeSentence folders net,
+        downloadSentence folders net,
+        "The index in " <> folders.index <> " stays as it is."
+      ]
+      ("Download " <> nodeName net <> " for the indexer of " <> net.name <> "?")
+      "Nothing was downloaded"
+  maybe (downloadedNode folders net) return found
+
+-- | Download the node program of a network, with its progress on the
+-- terminal
+downloadedNode :: Folders -> Network -> ExceptT String IO NodeProgram
+downloadedNode folders net = do
+  downloaded <- liftIO (downloadNode folders net =<< progressOn (nodeName net))
+  withExceptT (failureSentence net) (ExceptT (return downloaded))
+
+-- | That no node program of a network is there to run
+noNodeSentence :: Folders -> Network -> String
+noNodeSentence folders net = "No bitcoind of " <> net.name <> " is on the PATH or in " <> folders.programs <> "."
+
+-- | What hw does when no node program is there
+downloadSentence :: Folders -> Network -> String
+downloadSentence folders net = "hw downloads " <> nodeName net <> " from its publisher into " <> folders.programs <> ", and checks it."
 
 -- | What startindexer says before its question
 setUpNotice :: Config -> Network -> Maybe NodeProgram -> Bool -> [String]
@@ -133,7 +180,7 @@ setUpNotice cfg net found manager =
     chainSentence,
     "An account with transactions that you add after the first sync needs a new first sync, which hw resyncindexer starts. An account with no transaction yet can be added at any time.",
     case found of
-      Nothing -> "hw downloads " <> nodeName net <> " from its publisher into " <> folders.programs <> ", and checks it."
+      Nothing -> downloadSentence folders net
       Just program -> "The node is " <> program.path <> maybe "" (\version -> ", version " <> cs version) program.version <> ".",
     if manager
       then "The indexer then runs in the background, as a service of systemd, which starts it at each login."
@@ -175,6 +222,8 @@ startRunner net manager hw restart =
     then return (ByHand (Text.pack <$> hw : runIndexerArguments net))
     else do
       state <- liftIO (serviceState net)
+      -- A service that hit its limit of starts refuses even this one
+      when (state == ServiceFailed) $ liftEitherIO (resetFailed net)
       liftEitherIO (installService hw net)
       when (restart && state == ServiceIs "active") $ liftEitherIO (restartService False net)
       return AsService
@@ -195,7 +244,7 @@ cmdStopIndexer cfg netM =
 -- | Refuse a network whose indexer no service of systemd runs
 hasService :: Network -> ExceptT String IO ()
 hasService net = do
-  manager <- liftIO hasUserManager
+  manager <- reachableManager net
   unless manager $
     throwError ("This computer has no systemd of the user, so hw runs no service of the indexer. Stop the hw runindexer --network " <> net.name <> " that you started, with Ctrl-C or kill.")
   state <- liftIO (serviceState net)
@@ -230,9 +279,10 @@ statusOf cfg net = do
       WalletIndex _ -> return IndexReady
       other -> return (IndexUnusable (cs (unusableIndex cfg net other)))
   manager <- hasUserManager
+  unit <- doesFileExist =<< unitFile net
   shownService <-
     if not manager
-      then return NoManager
+      then return (if unit then UnitUnreached else NoManager)
       else
         serviceState net >>= \case
           NoService -> return NoUnit
@@ -258,13 +308,17 @@ statusOf cfg net = do
 {- resyncindexer -}
 
 -- | Have the indexer of a network read the whole chain again at its next
--- start, after a question that says what it costs, and start it again
+-- start, after a question that says what it costs, and start it again.
+-- The request stays in the index until a start begins the new first sync:
+-- a start that fails before, as one refused while another run holds the
+-- index, keeps it for the next.
 cmdResyncIndexer :: Config -> Maybe Network -> Bool -> IO Response
 cmdResyncIndexer cfg netM yes =
   runResponse $ do
     net <- indexerNetwork cfg netM
-    let folder = (indexerFolders cfg net).index
-    liftIO (indexState folder) >>= \case
+    manager <- reachableManager net
+    let folders = indexerFolders cfg net
+    liftIO (indexState folders.index) >>= \case
       WalletIndex _ -> return ()
       NotSetUp -> throwError (noIndexer net)
       other -> throwError (unusableIndex cfg net other)
@@ -275,8 +329,7 @@ cmdResyncIndexer cfg netM yes =
       ]
       ("Start a new first sync of the indexer of " <> net.name <> "?")
       "Nothing was changed"
-    liftEitherIO (replaceTextFile (newSyncMark cfg net) "")
-    manager <- liftIO hasUserManager
+    withExceptT (failureSentence net) (ExceptT (requestNewSync folders))
     state <- liftIO (if manager then serviceState net else return NoService)
     runner <-
       if state == NoService
@@ -291,21 +344,32 @@ cmdResyncIndexer cfg netM yes =
 -- | Delete the indexer of a network: its service, its index and the
 -- blocks of its node, after a question that says how much goes. The
 -- programs of the nodes stay, for the indexers of the other networks.
+--
+-- The library deletes, under the locks that a run takes
+-- ('deleteWalletIndex'): a runindexer that the user started holds them,
+-- in its start and its stop too, when nothing answers at its port, and
+-- refuses the deletion. Its service, if any, stops first. The unit goes
+-- last, once the folders are gone: a deletion refused or stopped half
+-- way leaves the unit, and the command, run again, finishes it.
 cmdDeleteIndexer :: Config -> Maybe Network -> Bool -> IO Response
 cmdDeleteIndexer cfg netM yes =
   runResponse $ do
     net <- indexerNetwork cfg netM
-    let folder = (indexerFolders cfg net).index
+    let folders = indexerFolders cfg net
+        folder = folders.index
     there <- liftIO (doesDirectoryExist folder)
     unit <- liftIO (doesFileExist =<< unitFile net)
     unless (there || unit) $ throwError (noIndexer net)
-    manager <- liftIO hasUserManager
-    -- An indexer that no service runs may run by the hand of the user,
-    -- and holds the folder then: it answers at its address
-    unless (manager && unit) $ do
-      answering <- liftIO (maybe (return False) (fmap (either (const False) (const True)) . healthIn net) (indexerAddress net))
-      when answering $
-        throwError ("The indexer of " <> net.name <> " runs. Stop the hw runindexer --network " <> net.name <> " that you started, with Ctrl-C or kill, then delete it.")
+    _ <- reachableManager net
+    -- The library does not delete a whole index, which hw never makes
+    liftIO (indexState folder) >>= \case
+      WholeIndex -> throwError (unusableIndex cfg net WholeIndex)
+      _ -> return ()
+    -- A service that runs holds the locks, and stops after the question.
+    -- Any other holder is a run that the user started.
+    service <- liftIO (if unit then serviceState net else return NoService)
+    unless (mayRun service) $
+      liftIO (indexInUse folders) >>= mapM_ (throwError . deletionRefusal net)
     bytes <- liftIO (if there then folderBytes folder else return 0)
     confirm
       yes
@@ -313,15 +377,28 @@ cmdDeleteIndexer cfg netM yes =
         if (roomNeeded net).node == 0
           then "The chain of its node goes with it."
           else "A new indexer of " <> net.name <> " downloads the whole chain again.",
-        "The programs of the nodes in " <> (indexerFolders cfg net).programs <> " stay."
+        "The programs of the nodes in " <> folders.programs <> " stay."
       ]
       ("Delete the indexer of " <> net.name <> "?")
       "Nothing was deleted"
-    when (manager && unit) $ do
+    when unit $ do
       liftIO $ hPutStrLn stderr ("The indexer of " <> net.name <> " stops its node first, which can take minutes.")
-      liftEitherIO (removeService net)
-    liftIO (when there (removeDirectoryRecursive folder))
+      liftEitherIO (stopService net)
+    withExceptT (deletionRefusal net) (ExceptT (deleteWalletIndex folders lineOnStderr))
+    when unit $ liftEitherIO (removeUnit net)
     return (ResponseIndexer (IndexerDeleted net folder bytes (networkServer cfg net == Just LocalIndexer)))
+  where
+    mayRun = \case
+      ServiceIs word -> word /= "inactive"
+      _ -> False
+
+-- | Why the indexer of a network is not deleted: a run that the user
+-- started holds it, or what the library says
+deletionRefusal :: Network -> Failure -> String
+deletionRefusal net = \case
+  FolderLocked _ _ HeldElsewhere ->
+    "The indexer of " <> net.name <> " runs. Stop the hw runindexer --network " <> net.name <> " that you started, with Ctrl-C or kill, then delete it."
+  failure -> failureSentence net failure
 
 -- | The bytes of the files of a folder and of the folders in it. A link
 -- counts as itself, never as what it leads to.
@@ -346,6 +423,23 @@ indexerNetwork cfg netM = do
     throwError ("The indexer of hw does not run on " <> net.name <> ". It runs on " <> networksText indexerNetworks <> ".")
   return net
 
+-- | Whether the systemd of the user runs the indexer here, after the
+-- refusal of a network whose unit is there while this shell does not
+-- reach that systemd, as a shell of sudo or su does not: a command that
+-- changes the service would then miss it, and go on by hand beside it.
+reachableManager :: Network -> ExceptT String IO Bool
+reachableManager net = do
+  manager <- liftIO hasUserManager
+  unit <- liftIO (doesFileExist =<< unitFile net)
+  when (unit && not manager) $
+    throwError ("The indexer of " <> net.name <> " is a service of the systemd of the user, which this shell cannot reach, as a shell of sudo or su cannot. Run the command again in your own login session.")
+  return manager
+
+-- | Write a line of the indexer on stderr at once: the journal of systemd
+-- keeps each as it comes, and a person sees why the command waits
+lineOnStderr :: Text -> IO ()
+lineOnStderr line = Text.IO.hPutStrLn stderr line >> hFlush stderr
+
 -- | The settings of the indexer of a network, given its node and where its
 -- lines go: its folders, its port, and the command that starts a new first
 -- sync, in its sentences
@@ -366,7 +460,9 @@ failureSentence :: Network -> Failure -> String
 failureSentence net = \case
   CannotServe host port True _ ->
     "Another program takes the port " <> show port <> " of " <> host <> ", which the indexer of " <> net.name <> " answers at. Stop it, then start the indexer again."
-  FolderLocked _ folder _ ->
+  -- A folder that cannot be locked is no other indexer: the library says
+  -- why
+  FolderLocked _ folder HeldElsewhere ->
     "Another indexer of " <> net.name <> " runs on " <> folder <> " already."
   -- The indexer of the network as one, with its node and its index, as
   -- the notice of the set-up names them

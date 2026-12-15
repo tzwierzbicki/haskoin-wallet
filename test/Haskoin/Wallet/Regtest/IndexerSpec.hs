@@ -13,13 +13,18 @@ module Haskoin.Wallet.Regtest.IndexerSpec (spec) where
 
 import Control.Monad (void)
 import qualified Data.Aeson as Json
+import qualified Data.Text as Text
+import qualified Data.Text.IO as Text.IO
 import Haskoin.Wallet.Cli.Response (Response (..))
+import Haskoin.Wallet.HwTestUtils (Run (..), unwrapped)
 import Haskoin.Wallet.Indexer.Answer (IndexerAnswer (..), IndexerStatus (..), SyncShown (..))
 import Haskoin.Wallet.IndexerUtils
 import Haskoin.Wallet.RegtestUtils (Chain (..), coinsOn, receiveOn)
 import Haskoin.Wallet.Workflow.TestUtils (answer, newTestPortfolio, switchTo)
+import System.Directory (doesDirectoryExist)
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..))
+import System.FilePath ((</>))
 import Test.Hspec
 
 spec :: Spec
@@ -78,6 +83,29 @@ spec =
               _ <- answer home ["sync", "--network", "btcreg"] []
               coinsOn home Btc
             coins `shouldBe` [(5000000000, 1, False)]
+
+      -- The second runindexer is refused at once: the first holds the
+      -- index. Its lines go to its own stderr, not to the file of the
+      -- lines of the runs of withIndexerRun.
+      it "begins a new first sync that resyncindexer asked for at the next start, after a start refused in between" $
+        onNode $ \bitcoind ->
+          withIndexerHome bitcoind $ \home -> do
+            _ <- hwWithNode home ["startindexer", "--network", "btcreg", "--yes"]
+            withIndexerRun home $ \_ -> do
+              _ <- hwWithNode home ["resyncindexer", "--network", "btcreg", "--yes"]
+              void (hwWithNode home ["runindexer", "--network", "btcreg"])
+            withIndexerRun home (const (return ()))
+            said <- Text.lines <$> Text.IO.readFile (home </> "indexer.log")
+            filter (== "A new first sync of the wallet index was requested, and this start begins it.") said
+              `shouldBe` ["A new first sync of the wallet index was requested, and this start begins it."]
+
+      it "is not deleted by deleteindexer while hw runindexer runs" $
+        onNode $ \bitcoind ->
+          withIndexerHome bitcoind $ \home -> do
+            _ <- hwWithNode home ["startindexer", "--network", "btcreg", "--yes"]
+            run <- withIndexerRun home (const (hwWithNode home ["deleteindexer", "--network", "btcreg", "--yes"]))
+            unwrapped (runOut run) `shouldBe` "Error: The indexer of btcreg runs. Stop the hw runindexer --network btcreg that you started, with Ctrl-C or kill, then delete it."
+            doesDirectoryExist (home </> ".hw" </> "indexer" </> "btcreg") `shouldReturn` True
 
 -- | Run the tests with a bitcoind of Bitcoin Core, or with why there is
 -- none: HW_NO_REGTEST set, or no bitcoind found nor downloaded

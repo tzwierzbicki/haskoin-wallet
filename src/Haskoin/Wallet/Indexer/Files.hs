@@ -3,8 +3,7 @@
 
 -- | The files of the indexer that hw runs on this computer, and the texts
 -- hw writes into them: where the indexer of a network keeps its index and
--- its node, the accounts it follows, the mark of a new first sync, and
--- the unit of systemd that runs it.
+-- its node, the accounts it follows, and the unit of systemd that runs it.
 --
 -- = One indexer for each network
 --
@@ -32,10 +31,12 @@
 -- = A new first sync
 --
 -- resyncindexer asks for a new first sync, which reads the whole chain
--- again, at the next start of the indexer alone. Given at every start, it
--- would read the chain again at each restart. So resyncindexer writes a
--- mark beside the index ('newSyncMark'), and the start that finds it
--- deletes it, then asks the library for the new first sync.
+-- again, at the next start of the indexer alone. The library keeps the
+-- request in the index ('Haskoin.Indexer.Embedded.requestNewSync'), and
+-- the start that begins the new first sync takes it in the same write:
+-- a start that fails before keeps it, and no later start reads the chain
+-- again. hw keeps no file of its own for it: a file that the start of hw
+-- deleted first was lost when the start then failed.
 --
 -- = The service
 --
@@ -51,7 +52,6 @@ module Haskoin.Wallet.Indexer.Files
     programsFolder,
     indexerFolders,
     accountsFile,
-    newSyncMark,
 
     -- * The accounts
     accountsFileText,
@@ -105,11 +105,6 @@ indexerFolders cfg net =
 accountsFile :: Config -> Network -> FilePath
 accountsFile cfg net = (indexerFolders cfg net).index </> "hw-accounts"
 
--- | The mark of a new first sync at the next start of the indexer of a
--- network, beside its index
-newSyncMark :: Config -> Network -> FilePath
-newSyncMark cfg net = (indexerFolders cfg net).index </> "hw-new-sync"
-
 {- The accounts -}
 
 -- | The file of the accounts of a network, given the descriptor of each:
@@ -139,12 +134,13 @@ runIndexerArguments net = ["runindexer", "--network", net.name]
 newSyncAdvice :: Network -> Text
 newSyncAdvice net = "run hw resyncindexer --network " <> Text.pack net.name
 
--- | The exit code of runindexer when the indexer stopped on a failure
--- that comes again at each start until a person acts
--- ('Haskoin.Indexer.Embedded.needsPerson'): the unit does not start it
--- again then, and its state says that it failed. Every other failure is
--- 1, as for every command, and systemd starts the indexer again, five
--- times at most in half an hour.
+-- | The exit code of runindexer on a failure that comes again at each
+-- start until a person acts: the indexer stopped on one
+-- ('Haskoin.Indexer.Embedded.needsPerson'), or runindexer refused to
+-- start it, with no index, no node or an account refused. The unit does
+-- not start it again then, and its state says that it failed. Every other
+-- failure is 1, as for every command, and systemd starts the indexer
+-- again, five times at most in half an hour.
 needsPersonExit :: Int
 needsPersonExit = 2
 

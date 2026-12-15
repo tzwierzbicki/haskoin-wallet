@@ -35,9 +35,8 @@ foldersSpec =
         `shouldBe` ("/home/someone/.hw/indexer/programs", "/home/someone/.hw/indexer/programs")
 
     -- The indexer reads only its own files there
-    it "keep the files of hw beside the index, with names that start with hw" $
-      (accountsFile someone bch, newSyncMark someone bch)
-        `shouldBe` ("/home/someone/.hw/indexer/bch/hw-accounts", "/home/someone/.hw/indexer/bch/hw-new-sync")
+    it "keep the file of hw beside the index, with a name that starts with hw" $
+      accountsFile someone bch `shouldBe` "/home/someone/.hw/indexer/bch/hw-accounts"
 
 -- | Two descriptors of accounts of btcreg
 twoAccounts :: [Text.Text]

@@ -12,6 +12,12 @@
 -- does, by the socket of the manager in the runtime folder of the user
 -- ('hasUserManager'), and asks nothing of systemd there. The user then
 -- runs @hw runindexer@ in their own way.
+--
+-- A shell may also not reach a systemd of the user that runs: one of sudo
+-- or su, say, which has not the runtime folder of the user. The unit is
+-- there then, and hw finds no manager: the commands that change the
+-- service refuse, rather than leave it as it is
+-- ("Haskoin.Wallet.Commands.Indexer").
 module Haskoin.Wallet.Indexer.Systemd
   ( hasUserManager,
     unitFile,
@@ -20,7 +26,8 @@ module Haskoin.Wallet.Indexer.Systemd
     installService,
     stopService,
     restartService,
-    removeService,
+    resetFailed,
+    removeUnit,
     lastLines,
     hwPath,
   )
@@ -126,16 +133,22 @@ stopService net = systemctl ["disable", "--now", serviceName net]
 restartService :: Bool -> Network -> IO (Either String ())
 restartService waiting net = systemctl (["--no-block" | not waiting] <> ["restart", serviceName net])
 
--- | Stop the service of the indexer of a network, and delete its unit
-removeService :: Network -> IO (Either String ())
-removeService net = do
+-- | Forget that the service of the indexer of a network failed: systemd
+-- refuses a start, for half an hour, of a service that hit its limit of
+-- starts (StartLimitBurst of 'Haskoin.Wallet.Indexer.Files.unitText'),
+-- even a start that the user asks for
+resetFailed :: Network -> IO (Either String ())
+resetFailed net = systemctl ["reset-failed", serviceName net]
+
+-- | Delete the unit of the indexer of a network, once its service is
+-- stopped ('stopService'), and have systemd forget it
+removeUnit :: Network -> IO (Either String ())
+removeUnit net = do
   file <- unitFile net
   there <- doesFileExist file
   if not there
     then return (Right ())
-    else andThen (stopService net) $ do
-      removeFile file
-      systemctl ["daemon-reload"]
+    else removeFile file >> systemctl ["daemon-reload"]
 
 -- | The last lines the indexer of a network wrote, as the journal of the
 -- user keeps them, at most the number given: nothing when the journal

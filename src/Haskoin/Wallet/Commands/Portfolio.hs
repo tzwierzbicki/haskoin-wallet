@@ -306,7 +306,7 @@ cmdRecover cfg opts =
       let watch = terminalWatcher line
       -- An offline computer hears it before the mnemonic is typed
       served <- liftIO $ servedNetworks (networkHost cfg) (checkingHealth (watch.status "recover") storeOn) (shownNetworks cfg)
-      liftEither $ requireSomeNetwork served
+      liftEither $ first (indexerRecovery cfg served) (requireSomeNetwork served)
       -- The question for the mnemonic starts on a clean line
       liftIO $ eraseStatus line
       let searched = servedUp served
@@ -339,6 +339,22 @@ cmdRecover cfg opts =
           [(net, cs failure) | (net, failure) <- servedDown served <> failed]
           active
           (if isNothing (recoveredWallet recovered) && null elsewhere then passphraseHint secret else Nothing)
+
+-- | The refusal of recover when no network can be searched, with the way
+-- that works when the indexer of hw serves every network that was asked.
+-- That indexer knows only the portfolios that it follows, so recover
+-- cannot find others with it, even once it answers: the user adds the
+-- portfolios of the mnemonic, then starts the indexer, which follows them.
+indexerRecovery :: Config -> Served -> String -> String
+indexerRecovery cfg served refusal
+  | not (null unsearched) && all onIndexer unsearched =
+      refusal
+        <> "\nrecover cannot search with the indexer of hw, which knows only the portfolios that it follows. Add each portfolio of the mnemonic that you used, one at a time, then start the indexer:\n  hw newportfolio --existing"
+        <> concat ["\n  hw startindexer --network " <> cs (networkName net) | net <- unsearched]
+  | otherwise = refusal
+  where
+    unsearched = servedNot served <> map fst (servedDown served)
+    onIndexer net = networkServer cfg net == Just LocalIndexer
 
 -- | What recover adds when it found nothing of a secret that takes a
 -- passphrase: no portfolio, and no funds at the paths hw does not hold.
