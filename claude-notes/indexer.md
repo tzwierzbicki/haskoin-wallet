@@ -44,3 +44,6 @@ The built-in haskoin-indexer: `host-NET = "local"`, the commands
   cache), `runindexer` in the background, `nodeCall` with the cookie.
 - Workflow tests use bchreg (3105) with a fake bitcoind that answers
   `--version`; the regtest uses btcreg (3104): both run at the same time.
+- After mining, wait with `waitIndexed`, never for health alone: since
+  5e5ee37 the indexer has no age limit on regtest (`max-age` -1), so it is
+  healthy at block 0 before it hears of the new blocks.

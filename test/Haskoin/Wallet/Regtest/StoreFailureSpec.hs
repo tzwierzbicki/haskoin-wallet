@@ -104,7 +104,7 @@ spec = aroundAll withRegtest $ do
     it "says how old the last block of the store is, and what the store allows" $
       onChains $ \chains ->
         paidOnBoth chains $ \home -> do
-          startStoreWith chains Btc 1 4000000000
+          startStoreWith chains Btc (Just 1) 4000000000
           failure <- notSyncedOn Btc =<< syncNow home
           failure `shouldSatisfy` maybe False (Text.isPrefixOf (store chains <> " says it is not healthy: its last block is "))
           failure `shouldSatisfy` maybe False (Text.isSuffixOf " old, and it allows 1 second")
@@ -114,7 +114,7 @@ spec = aroundAll withRegtest $ do
     it "syncs the wallet from a store whose last transaction is older than it allows" $
       onChains $ \chains ->
         paidOnBoth chains $ \home -> do
-          startStoreWith chains Btc 4000000000 1
+          startStoreWith chains Btc Nothing 1
           waitSynced chains Btc
           _ <- syncNow home
           spendableOf home Btc `shouldReturn` 100000

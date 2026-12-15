@@ -33,13 +33,14 @@ import System.Info (arch)
 import Testbed.Container (Builds (..), FlakeProgram (..), Image (..), flakeProgram)
 
 -- | The commit of haskoin-store whose flake gives the programs. It must
--- pin the haskoin-core of @stack.yaml@.
+-- pin the haskoin-core of @stack.yaml@, or a commit of it with the same
+-- library: cc09fef9 pins 69feb02f, whose library is that of 4801127a.
 --
 -- Not every commit will do: from 15cbd158 to eb8ce92f, a store never moves
 -- the tip of its fleet from none, so on a new Valkey it answers from no
 -- block, and every regtest waits for it in vain.
 storeCommit :: String
-storeCommit = "154efffbd041fb2d0d37d78a2bce4513f06d667b"
+storeCommit = "cc09fef939b8731e837f8e769b5115e05dde3f45"
 
 -- | The flake of haskoin-store at 'storeCommit', as Nix fetches it
 storeFlake :: String

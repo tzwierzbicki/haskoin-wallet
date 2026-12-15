@@ -117,8 +117,9 @@ missing.
 ## Change the commit of haskoin-store
 
 The commit is `storeCommit` of `test/Haskoin/Wallet/RegtestPrograms.hs`. It
-must pin the haskoin-core that `stack.yaml` pins: move them together. The
-next run fetches the programs of the new commit.
+must pin the haskoin-core that `stack.yaml` pins, or a commit of it with the
+same library: move them together. The next run fetches the programs of the
+new commit.
 
 Not every commit of haskoin-store gives a store that the tests can use:
 its comment names commits whose store never answers its best block on a
@@ -199,12 +200,14 @@ them, so a test that uses the helpers keeps them too.
   starts again is given its clock again: it refuses to start when its best
   block is more than two hours ahead of it.
 - **A node here is always far behind the clock of the world.** The clock of
-  the tests is in 2026. `-maxtipage` of some sixty years keeps the node from
-  saying that it is still loading the chain, which a store waits out.
+  the tests is in 2026. `-maxtipage` of some sixty years keeps the node out
+  of its initial block download, which a store before haskoin-store
+  `cc09fef9` waited out.
 - **The store never calls itself unhealthy for a quiet chain here.** A
   haskoin-store fails its health check when the last block is older than
-  its `--block-timeout`. The stores here run with a hundred years, and a
-  test of that failure starts a store with one second.
+  its `--block-timeout`. On regtest it has no such limit unless it is given
+  one: its `/health` says `"max-age": -1`. The stores here are given none,
+  and a test of that failure starts a store with one second.
 - **Mine 50 blocks at most between two waits.** `mineTo` waits for the
   store after each 50 blocks, as a store that moved far at once may take a
   moment more to say that its mempool is synced.

@@ -5,15 +5,15 @@
 
 packages:
 - completed:
-    commit: a5176e154524e8936cac33d4d2b3731e33ff42f6
+    commit: 4801127ab19443ba9cdbde8bfa563a4d08a3fbf2
     git: https://github.com/jprupp/haskoin-core.git
     name: haskoin-core
     pantry-tree:
-      sha256: 6921f3a733546e1018fab4e231958d0528bd593c91e4f8c2a94c25ad05fad913
+      sha256: 88c3e9e50b318a96886aef5ae2cb298bd48650cbf52aa9ef94fbd4a2feb86a0a
       size: 18046
     version: 4.0.0
   original:
-    commit: a5176e154524e8936cac33d4d2b3731e33ff42f6
+    commit: 4801127ab19443ba9cdbde8bfa563a4d08a3fbf2
     git: https://github.com/jprupp/haskoin-core.git
 - completed:
     commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
@@ -38,20 +38,20 @@ packages:
     commit: ecf9999aa5687b0750b343c04104128814e901d2
     git: https://github.com/jprupp/warpy.git
 - completed:
-    commit: 68ea1c9299a99dadb4e1f308659c6297f79ceb94
+    commit: 5e5ee371814f62940041b92d26e81f1930a583dd
     git: https://github.com/tzwierzbicki/haskoin-indexer.git
     name: haskoin-indexer
     pantry-tree:
-      sha256: f7f1e68579143ea6acaf2221beb7484bc6308089bf6cae3fd155066c39fb4b8f
-      size: 46984
+      sha256: 15558311dae91b5918986d4eeda8ab15d4258bf8053a2e0ec3ba7b07216b751c
+      size: 47390
     subdir: .
     version: 0.1.0
   original:
-    commit: 68ea1c9299a99dadb4e1f308659c6297f79ceb94
+    commit: 5e5ee371814f62940041b92d26e81f1930a583dd
     git: https://github.com/tzwierzbicki/haskoin-indexer.git
     subdir: .
 - completed:
-    commit: 68ea1c9299a99dadb4e1f308659c6297f79ceb94
+    commit: 5e5ee371814f62940041b92d26e81f1930a583dd
     git: https://github.com/tzwierzbicki/haskoin-indexer.git
     name: recv
     pantry-tree:
@@ -60,19 +60,19 @@ packages:
     subdir: vendor/recv-0.1.2
     version: 0.1.2
   original:
-    commit: 68ea1c9299a99dadb4e1f308659c6297f79ceb94
+    commit: 5e5ee371814f62940041b92d26e81f1930a583dd
     git: https://github.com/tzwierzbicki/haskoin-indexer.git
     subdir: vendor/recv-0.1.2
 - completed:
-    commit: 4eb6fc9b570a7d900afddfa8bd51842a5dec18ff
+    commit: ee69c8fe046daecc19893d2b0f2980248484face
     git: https://github.com/jprupp/warpy-server.git
     name: warpy-server
     pantry-tree:
-      sha256: 86a98d89650bf545e194595071115952e9f146115195d93dd66d416c3066d0e1
+      sha256: 6709e74d011b9384debbf939707bfaa7a0c8a7cf4409416a44d587cc7237bac6
       size: 2308
     version: 0.1.0
   original:
-    commit: 4eb6fc9b570a7d900afddfa8bd51842a5dec18ff
+    commit: ee69c8fe046daecc19893d2b0f2980248484face
     git: https://github.com/jprupp/warpy-server.git
 - completed:
     hackage: time-manager-0.4.2@sha256:18b4b2304eca880948a42e6bc677ae0a7fcba6afdef8522d0125f202bca19087,1550

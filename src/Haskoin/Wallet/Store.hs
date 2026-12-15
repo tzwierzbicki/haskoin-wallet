@@ -179,7 +179,8 @@ storeIsWell health = health.ok
 -- block is older than the store allows. A test network can stay that
 -- quiet for hours, with a store that has all of its chain. The message
 -- gives the two ages then, so that the user sees that nothing else is
--- wrong.
+-- wrong. A store of a regtest chain allows any age, unless its operator
+-- gives it a limit.
 unhealthyStore :: Text -> Store.Health -> String
 unhealthyStore host health =
   "The store at " <> cs host <> " says it is not healthy" <> known <> inItsWords
@@ -238,11 +239,16 @@ nodeReasons node =
 
 -- | What fails the check of the blocks of a store: its index is further
 -- behind the best block of its node than it allows, or that block is
--- older than it allows
+-- older than it allows. A store may allow any age, as one on a regtest
+-- chain does by default (@max-age@ of @-1@, read as 'Nothing'): its last
+-- block is then never too old.
 blocksReasons :: Store.BlocksHealth -> [String]
 blocksReasons blocks =
   [behind | maybe True (> toInteger blocks.maxLag) lag]
-    <> ["its last block is " <> spanText (toInteger blocks.age) <> " old, and it allows " <> spanText (toInteger blocks.maxAge) | blocks.age > blocks.maxAge]
+    <> [ "its last block is " <> spanText (toInteger blocks.age) <> " old, and it allows " <> spanText (toInteger limit)
+       | Just limit <- [blocks.maxAge],
+         toInteger blocks.age > toInteger limit
+       ]
   where
     lag = Store.blocksLag blocks
     behind = case lag of

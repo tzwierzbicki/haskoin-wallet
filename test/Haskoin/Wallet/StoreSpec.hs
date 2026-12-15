@@ -396,6 +396,15 @@ healthSpec = do
         storeOn <- uncheckedWebStores (storesAt (cs url))
         runExceptT (storeHealth (storeOn btcTest4)) `shouldReturn` Right ()
 
+    -- The same store, with no limit on the age of its last block, as a
+    -- store of a regtest chain has by default: -1 in the JSON
+    it "of the web store passes for the JSON of a store that allows its last block any age" $ do
+      let answer = Text.replace "\"max-age\":14400" "\"max-age\":-1" (healthAnswer (wellReport "btctest4"))
+      answer `shouldSatisfy` Text.isInfixOf "\"max-age\":-1"
+      withServerAnswering answer $ \_ url -> do
+        storeOn <- uncheckedWebStores (storesAt (cs url))
+        runExceptT (storeHealth (storeOn btcTest4)) `shouldReturn` Right ()
+
     -- The same store, just started: it has not yet read the mempool of
     -- its node, its one source
     it "of the web store refuses a store whose JSON says that it is still loading its mempool, with when to try again" $
@@ -490,13 +499,20 @@ healthSpec = do
         `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its index is 6 blocks behind the chain it knows"
 
     it "says that the store does not know the best block of its node yet" $
-      said (report nodeWell (Store.BlocksHealth Nothing 800000 3 60 14400) databaseWell mempoolWell fleetWell)
+      said (report nodeWell (Store.BlocksHealth Nothing 800000 3 60 (Just 14400)) databaseWell mempoolWell fleetWell)
         `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: it does not know the best block of its node yet"
 
     -- 18000 seconds are 5 hours, and 14400 are 4
     it "says how old the last block is, and what the store allows" $
       said (report nodeWell (blocksWith 800000 18000) databaseWell mempoolWell fleetWell)
         `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its last block is 5 hours old, and it allows 4 hours"
+
+    -- A store of a regtest chain allows its last block any age. This one
+    -- is 6 blocks behind, and its last block is 5 hours old (18000
+    -- seconds): the blocks are the one reason.
+    it "gives no reason about the age of the last block of a store that allows any age" $
+      said (report nodeWell (Store.BlocksHealth (Just 800006) 800000 3 18000 Nothing) databaseWell mempoolWell fleetWell)
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its index is 6 blocks behind the chain it knows"
 
     it "says that the database of the store takes no writes" $
       said (report nodeWell blocksWell (databaseWith Store.WritesStopped) mempoolWell fleetWell)

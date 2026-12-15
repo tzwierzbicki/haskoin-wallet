@@ -152,6 +152,9 @@ module Haskoin.Wallet.RegtestUtils
     startService,
     startStoreWith,
     waitForNodeLost,
+
+    -- * JSON
+    field,
   )
 where
 
@@ -334,7 +337,7 @@ startAgain chains = do
       createDirectoryIfMissing True (regtestFolder chains </> nodeFolder chain)
       runContainer chains (nodeContainer chain epoch [])
       nodeStarted chains chain
-      runContainer chains (storeContainer chain defaultAge defaultAge)
+      runContainer chains (storeContainer chain Nothing defaultTxAge)
       waitSynced chains chain
     forget valkeyCli chain = [valkeyCli, "-s", socketInside "redis", "EVAL", "for _, k in ipairs(redis.call('KEYS', ARGV[1])) do redis.call('DEL', k) end", "0", "hs3:" <> networkOf chain <> ":*"]
 
@@ -383,7 +386,7 @@ regtestPodSpec =
     }
   where
     published =
-      concat [(nodeContainer chain epoch []).endpoints <> (storeContainer chain defaultAge defaultAge).endpoints | chain <- [Btc, Bch]]
+      concat [(nodeContainer chain epoch []).endpoints <> (storeContainer chain Nothing defaultTxAge).endpoints | chain <- [Btc, Bch]]
 
 -- | Valkey, the Redis of both stores, from its image and as its user, on
 -- the socket @redis@ of the pod, with nothing saved to disk. Each store
@@ -407,9 +410,10 @@ valkeyContainer =
 --
 -- The node has no peers. Its last block is always old, as the clock of the
 -- tests is in 2026 and the first block of regtest of 2011; @-maxtipage@ of
--- some sixty years keeps it from saying that it is still loading the chain,
--- which a store waits out. It tells its store of each block and transaction
--- over ZeroMQ, on a socket of the pod, with the topics the store reads.
+-- some sixty years keeps it out of its initial block download, which a
+-- store before haskoin-store cc09fef9 waited out. It tells its store of
+-- each block and transaction over ZeroMQ, on a socket of the pod, with the
+-- topics the store reads.
 nodeContainer :: Chain -> Integer -> [String] -> ContainerSpec
 nodeContainer chain time more =
   (container (nodeName chain) (if chain == Btc then coreImage else cashNodeImage))
@@ -454,7 +458,9 @@ nodeContainer chain time more =
       Bch -> "ipc://" <> socketInside "zmq-bch"
 
 -- | The container of the store of a chain, with limits on the age of its
--- last block and of its last transaction, in seconds.
+-- last block and of its last transaction, in seconds. With no limit on
+-- the age of its last block, the store takes the one of its chain, which
+-- on regtest is none: @max-age@ is @-1@ in its @/health@.
 --
 -- The store is the program @haskoin-store@ of the flake, run as root of
 -- its container as the node is. It trusts its node: it reads the chain over the RPC of
@@ -462,7 +468,7 @@ nodeContainer chain time more =
 -- ZeroMQ. It has no prices, which would ask a server on the Internet, and
 -- a small cache of blocks. Its Haskell runtime takes two cores and a small
 -- allocation area: by itself it takes every core, and 64 MiB for each.
-storeContainer :: Chain -> Int -> Int -> ContainerSpec
+storeContainer :: Chain -> Maybe Int -> Int -> ContainerSpec
 storeContainer chain blockAge txAge =
   (container (storeName chain) storeImage)
     { memory = Just "1g",
@@ -480,27 +486,23 @@ storeContainer chain blockAge txAge =
           socketFolder </> nodeFolder chain </> "regtest" </> "blocks",
           "--redis-url",
           "unix:" <> socketInside "redis",
-          "--block-timeout",
-          show blockAge,
           "--tx-timeout",
           show txAge,
           "--no-blockchain-info",
           "--block-cache-mb",
-          "16",
-          "+RTS",
-          "-N2",
-          "-A8m",
-          "-RTS"
-        ],
+          "16"
+        ]
+          <> concat [["--block-timeout", show limit] | Just limit <- [blockAge]]
+          <> ["+RTS", "-N2", "-A8m", "-RTS"],
       endpoints = [Published (storeEndpoint chain) (storePort chain)]
     }
 
--- | The limit of a store on the age of its last block, and of its last
--- transaction, unless a test sets others ('startStoreWith'): a hundred
--- years. A regtest chain is as old as its last test, and the store would
--- otherwise say that it is not healthy.
-defaultAge :: Int
-defaultAge = 3153600000
+-- | The limit of a store on the age of its last transaction, unless a test
+-- sets another ('startStoreWith'): a hundred years. A regtest chain is as
+-- old as its last test, and the store would otherwise call its mempool
+-- check degraded.
+defaultTxAge :: Int
+defaultTxAge = 3153600000
 
 -- | The names of the containers of a chain, and of their folders in the
 -- folder of the pod
@@ -1131,13 +1133,13 @@ startService chains chain = do
   waitSynced chains chain
 
 -- | Start the store of a chain again with other limits on the age of its
--- last block and of its last transaction, in seconds, as a haskoin-store
--- has them by default, and wait until it is ready: its health has checks,
--- none of type @preparation@, which a store has while it waits for its
--- node, and it follows its node. On a quiet chain, it then says it is not healthy when its last
--- block is too old. A last transaction too old makes its mempool check
--- degraded, which fails nothing.
-startStoreWith :: Regtest -> Chain -> Int -> Int -> IO ()
+-- last block and of its last transaction, in seconds ('storeContainer'),
+-- and wait until it is ready: its health has checks, none of type
+-- @preparation@, which a store has while it waits for its node, and it
+-- follows its node. On a quiet chain, it then says it is not healthy when
+-- its last block is too old. A last transaction too old makes its mempool
+-- check degraded, which fails nothing.
+startStoreWith :: Regtest -> Chain -> Maybe Int -> Int -> IO ()
 startStoreWith chains chain blockAge txAge = do
   stopContainer chains (storeName chain)
   replace chains (storeContainer chain blockAge txAge)

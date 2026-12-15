@@ -42,7 +42,7 @@ spec = do
       syncShown
         ( indexerReport
             [ Store.nodeCheck (Store.NodeHealth True True True Nothing (Just (790001, 800001)) False),
-              Store.blocksCheck (Store.BlocksHealth (Just 800000) 790000 3 60 14400)
+              Store.blocksCheck (Store.BlocksHealth (Just 800000) 790000 3 60 (Just 14400))
             ]
             0
             (Just 790000)
@@ -52,7 +52,7 @@ spec = do
 
     -- As Bitcoin Core does after some days off
     it "runs again while the node downloads the chain again" $
-      syncShown (indexerReport [Store.nodeCheck (Store.NodeHealth True True False Nothing Nothing False), Store.blocksCheck (Store.BlocksHealth (Just 800000) 790000 3 60 14400)] 0 (Just 790000) Nothing)
+      syncShown (indexerReport [Store.nodeCheck (Store.NodeHealth True True False Nothing Nothing False), Store.blocksCheck (Store.BlocksHealth (Just 800000) 790000 3 60 (Just 14400))] 0 (Just 790000) Nothing)
         `shouldBe` Just (SyncRuns (Just 790000) (Just 800000))
 
     it "is not synced while the node does not answer: nothing says the index has its chain" $

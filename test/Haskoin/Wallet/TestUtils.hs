@@ -1793,7 +1793,7 @@ nodeWell = Store.NodeHealth True True True Nothing Nothing False
 -- | The index at the best header, at height 800000, which is a minute old,
 -- where 3 blocks of lag and 4 hours are allowed
 blocksWell :: Store.BlocksHealth
-blocksWell = Store.BlocksHealth (Just 800000) 800000 3 60 14400
+blocksWell = Store.BlocksHealth (Just 800000) 800000 3 60 (Just 14400)
 
 -- | Writes at full speed, with 11.8 GB of files and nothing else in hand
 databaseWell :: Store.DatabaseHealth
@@ -1818,7 +1818,7 @@ nodeWith rpc zmq = Store.NodeHealth rpc zmq True Nothing Nothing False
 -- | The blocks of a store whose best header is at the given height and
 -- the given seconds old, with its index at 800000
 blocksWith :: BlockHeight -> Int64 -> Store.BlocksHealth
-blocksWith headers age = Store.BlocksHealth (Just headers) 800000 3 age 14400
+blocksWith headers age = Store.BlocksHealth (Just headers) 800000 3 age (Just 14400)
 
 -- | The database of a store in the given state of its writes
 databaseWith :: Store.DatabaseWrites -> Store.DatabaseHealth

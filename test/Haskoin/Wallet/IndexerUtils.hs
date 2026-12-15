@@ -24,7 +24,7 @@ module Haskoin.Wallet.IndexerUtils
     startIndexerRun,
     stopIndexerRun,
     withIndexerRun,
-    waitHealthy,
+    waitIndexed,
     nodeCall,
   )
 where
@@ -36,13 +36,15 @@ import qualified Data.Aeson as Json
 import qualified Data.Aeson.Key as Key
 import qualified Data.Aeson.KeyMap as KeyMap
 import qualified Data.ByteString.Char8 as C8
-import Data.Maybe (isNothing)
+import Data.Foldable (toList)
+import Data.Maybe (isNothing, maybeToList)
 import Data.Text (Text)
 import qualified Data.Text as Text
 import GHC.IO.Handle.Lock (LockMode (..), hLock)
 import Haskoin (btcRegTest)
 import Haskoin.Indexer.Embedded (Folders (..), NodeProgram (..), describeFailure, downloadNode, findNode)
 import Haskoin.Wallet.HwTestUtils (Run, hwBinary, hwWithEnv, setConfigKey, withHome)
+import Haskoin.Wallet.RegtestUtils (field)
 import Haskoin.Wallet.Workflow.TestUtils (newTestPortfolio)
 import Network.HTTP.Client (applyBasicAuth, defaultManagerSettings, httpLbs, method, newManager, parseRequest, requestBody, requestHeaders, responseBody, responseStatus)
 import qualified Network.HTTP.Client as Http
@@ -116,7 +118,7 @@ startIndexerRun home = do
   waitFor run 60 answering
   return run
   where
-    answering = either (const False) (const True) <$> healthStatus
+    answering = either (const False) (const True) <$> healthAnswer
 
 -- | Stop hw runindexer as systemd stops it, with SIGTERM, and its exit
 -- code once it stopped its node. The file of its lines is closed then, and
@@ -134,10 +136,25 @@ stopIndexerRun run = do
 withIndexerRun :: FilePath -> (IndexerRun -> IO a) -> IO a
 withIndexerRun home = bracket (startIndexerRun home) stopIndexerRun
 
--- | Wait until the indexer is healthy: its health check passes, which it
--- does once it has the blocks of its node
-waitHealthy :: IndexerRun -> IO ()
-waitHealthy run = waitFor run 60 ((== Right 200) <$> healthStatus)
+-- | Wait until the indexer is healthy and has the best block of its node:
+-- a minute at most. Health alone does not say it: on regtest a best block
+-- may be of any age (@max-age@ is @-1@), so the indexer is healthy at the
+-- block it has until it hears of the blocks just mined.
+waitIndexed :: IndexerRun -> IO ()
+waitIndexed run = waitFor run 60 $ do
+  best <- nodeCall run.home "getblockcount" []
+  answered <- healthAnswer
+  return $ case answered of
+    Right (200, Just health) -> Just best `elem` indexHeights health
+    _ -> False
+  where
+    -- the height of the index, in the data of the check of type blocks
+    indexHeights health =
+      [ field "blocks" =<< field "data" check
+      | Json.Array checks <- maybeToList (field "checks" health),
+        check <- toList checks,
+        field "type" check == Just (Json.String "blocks")
+      ]
 
 -- | Call a method of the node of the indexer of btcreg in a home, which
 -- must succeed: at the port of its RPC that the node folder names, with
@@ -165,13 +182,15 @@ nodeCall home name params = do
           return result
     other -> fail (Text.unpack name <> " failed on the node of the indexer: " <> show other)
 
--- | The status of the answer of the indexer of btcreg to its health
--- check, or why there is none
-healthStatus :: IO (Either String Int)
-healthStatus = do
+-- | The answer of the indexer of btcreg to its health check, its status
+-- and its JSON, or why there is none
+healthAnswer :: IO (Either String (Int, Maybe Json.Value))
+healthAnswer = do
   manager <- newManager defaultManagerSettings
   request <- parseRequest "http://127.0.0.1:3104/health"
-  either (\failure -> Left (show (failure :: SomeException))) (Right . statusCode . responseStatus) <$> try (httpLbs request manager)
+  either (\failure -> Left (show (failure :: SomeException))) answerOf <$> try (httpLbs request manager)
+  where
+    answerOf response = Right (statusCode (responseStatus response), Json.decode (responseBody response))
 
 -- | Wait, a second at a time, until the check holds, for the seconds
 -- given at most. A run that ended, or a check that never holds, fails

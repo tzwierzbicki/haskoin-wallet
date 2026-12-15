@@ -20,11 +20,13 @@ extra-deps:
   # haskoin-store: the regtests run the program that its Nix flake builds
   # (test/Haskoin/Wallet/RegtestPrograms.hs)
   #
-  # The commit that the haskoin-store of the regtests pins, so that hw reads
-  # the JSON that this store writes: this pin and the haskoin-store commit
-  # of RegtestPrograms.hs move together.
+  # The commit that the haskoin-store of the regtests pins, or one with the
+  # same library, so that hw reads the JSON that this store writes: this
+  # pin and the haskoin-store commit of RegtestPrograms.hs move together.
+  # haskoin-store cc09fef9 pins 69feb02f, whose library is that of this
+  # commit, which haskoin-indexer pins.
   - git: https://github.com/jprupp/haskoin-core.git
-    commit: a5176e154524e8936cac33d4d2b3731e33ff42f6
+    commit: 4801127ab19443ba9cdbde8bfa563a4d08a3fbf2
   # secp256k1-haskell 3.1.2, which haskoin-core 4.0.0 needs, is not on
   # Hackage yet either
   - git: https://github.com/jprupp/secp256k1-haskell.git
@@ -40,12 +42,12 @@ extra-deps:
   # haskoin-store pins too, and time-manager. A pin of haskoin-core,
   # warpy or secp256k1-haskell moves in both repositories together.
   - git: https://github.com/tzwierzbicki/haskoin-indexer.git
-    commit: 68ea1c9299a99dadb4e1f308659c6297f79ceb94
+    commit: 5e5ee371814f62940041b92d26e81f1930a583dd
     subdirs:
       - .
       - vendor/recv-0.1.2
   - git: https://github.com/jprupp/warpy-server.git
-    commit: 4eb6fc9b570a7d900afddfa8bd51842a5dec18ff
+    commit: ee69c8fe046daecc19893d2b0f2980248484face
   - time-manager-0.4.2
   # For the tests only: testbed, once podman-test, runs the programs of the
   # regtest chains, from the Nix flake of haskoin-store, in containers. It

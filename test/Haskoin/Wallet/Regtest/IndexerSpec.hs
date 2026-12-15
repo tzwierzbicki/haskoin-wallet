@@ -35,7 +35,7 @@ spec =
             coins <- withIndexerRun home $ \run -> do
               address <- receiveOn home Btc "bip44"
               void $ nodeCall home "generatetoaddress" [Json.Number 101, Json.String address]
-              waitHealthy run
+              waitIndexed run
               _ <- answer home ["sync", "--network", "btcreg"] []
               coinsOn home Btc
             (length coins, sum [value | (value, _, _) <- coins]) `shouldBe` (101, 505000000000)
@@ -48,7 +48,7 @@ spec =
             response <- withIndexerRun home $ \run -> do
               address <- receiveOn home Btc "bip44"
               void $ nodeCall home "generatetoaddress" [Json.Number 101, Json.String address]
-              waitHealthy run
+              waitIndexed run
               answer home ["indexerstatus", "--network", "btcreg"] []
             [status.sync | ResponseIndexer (IndexerStatuses statuses) <- [response], status <- statuses]
               `shouldBe` [Just (SyncEnded 101)]
@@ -74,7 +74,7 @@ spec =
             coins <- withIndexerRun home $ \run -> do
               address <- receiveOn home Btc "bip44"
               void $ nodeCall home "generatetoaddress" [Json.Number 1, Json.String address]
-              waitHealthy run
+              waitIndexed run
               _ <- answer home ["sync", "--network", "btcreg"] []
               coinsOn home Btc
             coins `shouldBe` [(5000000000, 1, False)]
