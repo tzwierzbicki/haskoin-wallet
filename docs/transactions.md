@@ -188,8 +188,8 @@ gives the label and the tags of its contact. Below an address that the
 transaction spends from, the line adds the labels of the coins spent, as
 `coins` shows them, after the word `from`. Before you sign, these labels tell
 you which coins a payment spends, and so which earlier payments it links. A
-long label wraps at the edge of the screen, and each of its lines starts under
-the address.
+long label breaks before the edge of the screen, and each of its next lines
+starts under the start of the label.
 
 A dead transaction has a `Status` field in the verbose view, which says what
 became of it:

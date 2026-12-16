@@ -43,6 +43,12 @@ a sentence, a table row, the pager, and the tests at a width. The memory
 - A piece of `cellsLine` or `flow` that holds breaks of its own (a list, a
   styled `prose`) first moves whole to the next line, then breaks inside.
   To keep a list beside a name, join them with `<>`, as `compactPortfolioDoc`.
+- A label or a description (`labelWord`) is the one piece that breaks:
+  `outsideText` (`Layout.hs`) keeps it whole when it fits, else breaks it under
+  its start, in columns (`Internal.Text` with its width). Its first line claims
+  the whole width, so a break before it outside its group (`field`) is taken.
+- A label in a table stays whole: `tableLine` lays a row out with no screen
+  (`oneLine`). doclayout counts a lone combining mark as 1 column.
 - The help caps its sentences at 80 columns through `sentence`. Below 60
   columns, `row` and `usageLine` of `Cli/Parser/Help.hs` put the help of an
   option below its names (`besideColumns`).

@@ -5,10 +5,15 @@
 -- pieces, and the parts of this module say where it may break.
 --
 -- A piece never breaks: an amount with its unit, a time, an address, a
--- path, a label. A line breaks between two pieces, and only when the
--- next piece does not fit on a screen as wide as the terminal says
+-- path. A line breaks between two pieces, and only when the next piece
+-- does not fit on a screen as wide as the terminal says
 -- ("Haskoin.Wallet.Cli.Style"). A piece wider than the screen has a line
 -- of its own and runs past the edge.
+--
+-- A text from outside hw, such as a label, is the exception
+-- ('outsideText'): on a screen, one wider than a line breaks, so that no
+-- part of it starts a line at the left edge, where the rows of a view
+-- start.
 --
 -- * 'columns' and 'cellsLine': pieces side by side. What does not fit
 --   goes on the next line, two columns in.
@@ -16,6 +21,7 @@
 -- * 'commaList': the items of a list. What does not fit goes on the next
 --   line, under the first item.
 -- * 'sentence': words that wrap at 80 columns at most.
+-- * 'outsideText': a label, whole when it fits, else on lines of its own.
 --
 -- All but 'sentence' break on a screen only. In a file or a pipe, the
 -- line is whole, as it was before hw read the width of the screen: a
@@ -45,12 +51,19 @@ module Haskoin.Wallet.Cli.Layout
     wordsOf,
     wordsIn,
     endingWith,
+
+    -- * Text from outside
+    outsideText,
   )
 where
 
+import Data.Char (GeneralCategory (..), generalCategory)
+import Data.Text (Text)
+import qualified Data.Text as Text
 import Haskoin.Wallet.Cli.Style
 import Haskoin.Wallet.Cli.Wrap (screenColumns, shownWidth)
-import Prettyprinter (Doc, align, annotate, column, fillSep, flatAlt, group, hang, hardline, hsep, nest, nesting, pageWidth, pretty, vsep)
+import Prettyprinter (Doc, align, annotate, column, concatWith, fillSep, flatAlt, group, hang, hardline, hsep, nest, nesting, pageWidth, pretty, vsep)
+import qualified Prettyprinter.Internal as Internal
 
 {- Pieces side by side -}
 
@@ -214,3 +227,106 @@ prose = flow . wordsOf
 -- | A text of several words in a style ('prose')
 proseIn :: Style -> String -> Doc Style
 proseIn style = annotate style . prose
+
+{- Text from outside -}
+
+-- | A text that hw did not write, such as a label of a file, as a piece of
+-- a line. It is given as the screen shows it, with its quotes and its
+-- escapes ('Haskoin.Wallet.Util.quotedText'), and with the document it is
+-- off a screen, which is printed as it always was.
+--
+-- On a screen, hw lays the text out itself. A text that fits on the line
+-- where it starts is whole. One that does not fit moves whole to the next
+-- line, where the line may break before it, as any piece does. One wider
+-- than that line breaks at its spaces, and a word wider than the line
+-- breaks at the edge (@textRows@). Every next line of the text starts
+-- where the text started, and two columns in when it started at the left
+-- edge.
+--
+-- The terminal must never break such a text. It goes on at the left edge,
+-- where the rows of a view start, so a file could fill a line with blank
+-- characters that are not spaces (U+2800, U+3000...), and then write what
+-- looks like a row of the view, such as a recipient, on the next one.
+-- Such a blank is text, and draws blank space inside the lines of the
+-- text, as a space does.
+--
+-- Its width is counted in columns of the terminal ('shownWidth'), so that
+-- a text in Chinese, two columns a character, breaks before the edge too.
+-- The layout of prettyprinter counts characters, so each line goes to it
+-- with its width in columns (@columnText@).
+outsideText :: Text -> Doc Style -> Doc Style
+outsideText shown offScreen = pageWidth $ \page -> case screenOf page of
+  Nothing -> offScreen
+  Just screen -> column $ \start ->
+    if start + width <= screen then columnText width shown else brokenText screen start width shown
+  where
+    width = shownWidth (Text.unpack shown)
+
+-- | A text from outside too wide for the room left on its line, on lines
+-- of its own ('outsideText'), on a screen of the width given, from the
+-- column given.
+--
+-- The first line tells the layout the width of the whole text, which it
+-- does not have room for. A break before the text, where the line has
+-- one, is then taken, as it is for any piece that does not fit: the text
+-- starts a line of its own before it breaks. When the break is not taken,
+-- the first line is followed by a line break, and the width it told counts
+-- for nothing after it.
+brokenText :: Int -> Int -> Int -> Text -> Doc Style
+brokenText screen start width shown =
+  align (nest (under - start) (concatWith (\above below -> above <> hardline <> below) (zipWith columnText widths rows)))
+  where
+    rows = textRows (screen - start) (screen - under) shown
+    widths = width : (shownWidth . Text.unpack <$> drop 1 rows)
+    -- A text at the left edge goes on two columns in: none of its lines
+    -- but the first, which starts with its quote, may start there
+    under = max 2 start
+
+-- | A text as a document whose width, for the layout, is the one given in
+-- columns of the terminal. The constructor of prettyprinter keeps the
+-- width apart from the text, and the renderers print the text alone.
+columnText :: Int -> Text -> Doc ann
+columnText width shown
+  | Text.null shown = mempty
+  | otherwise = Internal.Text width shown
+
+-- | A word of a text, as its cells and its width in columns: a cell is a
+-- character with the marks that combine with it, such as an accent, which
+-- a line never parts from it
+data Measured = Measured [(Text, Int)] Int
+
+-- | The lines of a text broken to fit: the first one in the columns given
+-- first, the others in the columns given second. A line breaks at a space
+-- of the text, which it drops. A word wider than a line of its own starts
+-- one, and breaks at its edge, between two cells. An escape of the text,
+-- such as @\\u202e@, is text by then, and breaks as any word does.
+--
+-- A line takes one cell at least, so that a text breaks on a line with no
+-- room left too.
+textRows :: Int -> Int -> Text -> [Text]
+textRows firstRoom otherRoom = fill (max 1 firstRoom) [] . map measured . Text.splitOn " "
+  where
+    room = max 1 otherRoom
+    -- The words of the line being filled come last first, with the room
+    -- left after them
+    fill _ row [] = [joined row]
+    fill left row (word@(Measured _ wide) : rest)
+      | needed <= left = fill (left - needed) (word : row) rest
+      | not (null row) = joined row : fill room [] (word : rest)
+      | otherwise = let (piece, after) = cutWord left word in joined [piece] : fill room [] (after : rest)
+      where
+        needed = wide + (if null row then 0 else 1)
+    joined = Text.intercalate " " . map (\(Measured cells _) -> Text.concat (fst <$> cells)) . reverse
+    measured word = let cells = [(cell, shownWidth (Text.unpack cell)) | cell <- Text.groupBy (\_ next -> isMark next) word] in Measured cells (sum (snd <$> cells))
+    -- A mark that combines with the character before it. Alone, the
+    -- width of the screen counts it as a character of its own.
+    isMark c = generalCategory c `elem` [NonSpacingMark, EnclosingMark]
+
+-- | The first cells of a word that fit in the columns given, one at least,
+-- and the cells after them
+cutWord :: Int -> Measured -> (Measured, Measured)
+cutWord room (Measured cells wide) = (Measured taken used, Measured (drop count cells) (wide - used))
+  where
+    count = max 1 (length (takeWhile (<= room) (scanl1 (+) (snd <$> cells))))
+    taken = take count cells
+    used = sum (snd <$> taken)

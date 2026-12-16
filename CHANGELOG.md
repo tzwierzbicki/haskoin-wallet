@@ -488,9 +488,10 @@ changes:
   secret: a transaction with no fee, or one in conflict.
 - **Text from a file or a server cannot rewrite the screen.** Labels and
   other text are shown with their control characters written out, and the
-  answers of `--json` write them as escapes. The words of a server, and of a
-  node that refuses a transaction, are quoted, with their line breaks written
-  out.
+  answers of `--json` write them as escapes. A label wider than the screen
+  breaks under its own start, never at the left edge. The words of a server,
+  and of a node that refuses a transaction, are quoted, with their line
+  breaks written out.
 - **Secrets are never printed.** An error that quotes a private key or a
   mnemonic given by mistake shows neither. `hw` writes no core file. On
   Linux, no other program of the user can read its memory.

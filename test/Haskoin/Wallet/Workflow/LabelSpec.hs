@@ -235,6 +235,22 @@ addressLabelsSpec =
         runOut run `shouldSatisfy` Text.isInfixOf "\"x\\x1b[1Ay\""
         runOut run `shouldSatisfy` (not . Text.isInfixOf "\ESC[1A")
 
+    -- U+2800 is a blank that is not a space. The label of the address
+    -- spent starts at column 13, under the address: its quote, FIRST and
+    -- the 61 blanks fill a line of 80 columns (13 + 1 + 5 + 61 = 80). The
+    -- terminal would put SECOND at the left edge of the next line, where a
+    -- row of the view starts, such as a recipient.
+    it "go on under their start on a screen of 80 columns, never at its left edge, whatever blanks they hold" $
+      withChain paidChain $ \home _ -> do
+        synced home
+        TextIO.writeFile (home </> "labels.jsonl") ("{\"type\":\"addr\",\"ref\":\"1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\",\"label\":\"FIRST" <> Text.replicate 61 "\\u2800" <> "SECOND\"}\n")
+        _ <- answer home ["importwallet", home </> "labels.jsonl"] []
+        let file = home </> "unsigned.psbt"
+        _ <- answer home ["preparetx", fixedTo (otherAddr 0) "0.0002", "--fee-rate", "10", "--output", file] []
+        run <- hwOnScreenOf 80 [("NO_COLOR", "1")] home ["show", file, "--no-pager"]
+        [line | line <- Text.lines (Text.filter (/= '\r') (runOut run)), "SECOND" `Text.isInfixOf` line]
+          `shouldBe` ["             SECOND\""]
+
     it "are shown by signtx --input on the offline signer, and go on to the signed file" $
       withHome $ \signer -> withChain paidChain $ \online _ -> do
         signerAndOnline signer online

@@ -496,8 +496,9 @@ txRowDoc paths net unit headed balanceM time info@(TxInfo summary status _ _ _ _
 -- bip84\/0\/5 of portfolio1 \"Savings\"". The path says the payment went
 -- to the user, which the label alone does not. Any other payment gives its
 -- label alone, or else the address of the other wallet it pays the most:
--- "to 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU". A label and an address are
--- whole, however long. @purposeOf@ adds how many other addresses the
+-- "to 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU". An address is whole, however
+-- long, and so is a label, but one wider than the screen ('labelWord').
+-- @purposeOf@ adds how many other addresses the
 -- transaction pays.
 --
 -- In a listing that keeps the transactions at tagged addresses

@@ -30,7 +30,7 @@ import Data.String.Conversions (cs)
 import Data.Text (Text)
 import qualified Data.Text as Text
 import Haskoin
-import Haskoin.Wallet.Cli.PrettyPrinter.Base (columns, flow, labelWord, styled, tagMarks)
+import Haskoin.Wallet.Cli.PrettyPrinter.Base (columns, flow, labelWord, outsideText, styled, tagMarks)
 import Haskoin.Wallet.Cli.PrettyPrinter.Place (PathNaming (..), ofPortfolio, ownPathText)
 import Haskoin.Wallet.Cli.Style
 import Haskoin.Wallet.Contacts (Contact (..))
@@ -197,8 +197,12 @@ withNotesBelow first notes = align (vcat (first : [hcat (intersperse apart notes
     -- Two spaces, or a new line when the next note does not fit
     apart = group (flatAlt line "  ")
 
--- | A label as 'labelWord' writes it, its words apart where the line may
--- wrap. Only a line that nothing follows on its right can wrap: never a
--- cell of a table, nor a line of columns.
+-- | A label as 'labelWord' writes it, but for a file or a pipe: there,
+-- its words wrap at 80 columns, as they did before hw read the width of
+-- the screen. On a screen it breaks as 'labelWord' does. Only a line
+-- that nothing follows on its right can wrap: never a cell of a table,
+-- nor a line of columns.
 wrappingLabelWord :: Text -> Doc Style
-wrappingLabelWord label = annotate UserText (fillSep (pretty <$> Text.splitOn " " (quotedText label)))
+wrappingLabelWord label = annotate UserText (outsideText quoted (fillSep (pretty <$> Text.splitOn " " quoted)))
+  where
+    quoted = quotedText label

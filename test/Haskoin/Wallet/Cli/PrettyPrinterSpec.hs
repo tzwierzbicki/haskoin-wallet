@@ -5346,9 +5346,41 @@ screenSpec = do
       concatMap (linesOnScreen 40) (portfolioRowDocs (DefaultUnit UnitBitcoin) (portfolioTableColumns (DefaultUnit UnitBitcoin) [onBitcoin]) onBitcoin)
         `shouldBe` ["* │ wallet0 │ bc560f95    │ portfolio0 │ btc     │     0.05100000 btc │     0.04900000 btc │     0.00200000 btc │     3 │        17 │ \"savings\""]
 
+  describe "A label on a screen" $ do
+    let verbose label = verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] (Just 1208000) (Just seenTimeInCet) (spendingLabelled label)
+        chinese = Text.replicate 40 "中"
+
+    -- "  Label    : " takes 13 columns, and the label 2 + 28 = 30: 43 on
+    -- the line of its field, 4 + 30 = 34 on the next one
+    it "moves whole to the line below the name of its field when it does not fit after it" $
+      take 2 (drop 2 (linesOnScreen 40 (verbose "Deposit for the flat in Lyon")))
+        `shouldBe` ["  Label    :", "    \"Deposit for the flat in Lyon\""]
+
+    -- 53 columns, 36 of them after the 4 columns of indent: "Deposit for
+    -- the flat in Lyon, paid takes 35, and " by" would make 38
+    it "breaks at its spaces when it is wider than the screen, each next line under its start" $
+      take 3 (drop 2 (linesOnScreen 40 (verbose "Deposit for the flat in Lyon, paid by bank and card")))
+        `shouldBe` ["  Label    :", "    \"Deposit for the flat in Lyon, paid", "    by bank and card\""]
+
+    -- 40 characters of two columns each and two quotes: 82 columns
+    it "makes no line wider than a screen of 80 columns when it is 40 Chinese characters" $
+      [line | line <- linesOnScreen 80 (verbose chinese), shownWidth line > 80] `shouldBe` []
+
+    it "is whole on the line of its field in a file when it is 40 Chinese characters" $
+      [line | line <- linesInFile (verbose chinese), "Label" `isInfixOf` line]
+        `shouldBe` ["  Label    : \"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\""]
+
+    -- The row takes 120 + 82 = 202 columns
+    it "is whole on its row of a table, 40 Chinese characters on a screen of 80 columns" $ do
+      let paid = paymentSummary {summaryMyOutputs = Map.fromList [(externalAddr 0, MyOutputs 50000 (legacyPath (Deriv :/ idx 0 :/ idx 0)) chinese)]}
+          info = TxInfo paid (OnChain (ChainStatus (fakeTxHash 1) (Store.BlockRef 800000 1) (Just seenTime) 3 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
+      linesOnScreen 80 (txRowDoc (activePaths WithoutWallets) btc UnitBitcoin (txColumns UnitBitcoin 12) (Just 50000) (Just seenTimeInCet) info)
+        `shouldBe` ["00000000 │ 14 Nov 2023 23:13 │ Incoming │    +0.00050000 btc │     0.00050000 btc │     3 │              │ at bip44/0/0 \"中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中\""]
+
   describe "Every view" $ do
     -- A break changes the spaces around it and nothing else: no word is
-    -- lost, added or cut at any width
+    -- lost, added or cut at any width. A label breaks inside a word only
+    -- when the word is wider than a line, which no view here has.
     forM_ screenFixtures $ \(name, doc) ->
       it ("has the same words on a screen of 40, 60, 80 or 120 columns as in a file: " <> name) $
         [words (unlines (linesOnScreen wide doc)) | wide <- [40, 60, 80, 120]]
@@ -5361,18 +5393,9 @@ screenSpec = do
         linesOnScreen 80 doc `shouldBe` linesInFile doc
 
     -- Only a piece that cannot break runs past the edge: an address, a
-    -- transaction id, a key, the path of a file, a label between its
-    -- quotes. Such a piece is alone on its line, or after a word or two
-    -- that go with it.
+    -- transaction id, a key, the path of a file. Such a piece is alone on
+    -- its line, or after a word or two that go with it. A label breaks
+    -- to fit the screen.
     forM_ screenFixtures $ \(name, doc) ->
       it ("has no line wider than a screen of 40 columns but one with a piece of 30 columns or more: " <> name) $
-        [line | line <- linesOnScreen 40 doc, length line > 40, all ((< 30) . length) (wordsAndLabels line)] `shouldBe` []
-
--- | The words of a line, a label between double quotes counting as one
--- word with the spaces it holds: hw never breaks a label of a listing
-wordsAndLabels :: String -> [String]
-wordsAndLabels line = case break (== '"') line of
-  (start, '"' : quoted) -> case break (== '"') quoted of
-    (label, '"' : rest) -> words start <> [label] <> wordsAndLabels rest
-    _ -> words line
-  _ -> words line
+        [line | line <- linesOnScreen 40 doc, length line > 40, all ((< 30) . length) (words line)] `shouldBe` []

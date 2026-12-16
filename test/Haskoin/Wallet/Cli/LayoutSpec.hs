@@ -6,9 +6,11 @@
 -- the spec of the pretty printer.
 module Haskoin.Wallet.Cli.LayoutSpec (spec) where
 
+import Data.Text (Text)
+import qualified Data.Text as Text
 import Haskoin.Wallet.Cli.Layout
 import Haskoin.Wallet.TestUtils
-import Prettyprinter (indent)
+import Prettyprinter (indent, pretty)
 import Test.Hspec
 
 spec :: Spec
@@ -57,6 +59,45 @@ spec = do
       linesInFile ("list: " <> commaList ["first item", "second item", "third"])
         `shouldBe` ["list: first item, second item, third"]
 
+  describe "A text from outside, such as a label" $ do
+    -- "name  " and the 17 columns of the label make 23
+    it "is whole where it fits on its line" $
+      linesOnScreen 40 (columns ["name", outsideText rent (pretty rent)]) `shouldBe` ["name  \"Rent of October\""]
+
+    -- 23 columns on the line of the name, 2 + 17 = 19 on a line of its own
+    it "moves whole to the next line when it does not fit after what comes before it" $
+      linesOnScreen 20 (columns ["name", outsideText rent (pretty rent)]) `shouldBe` ["name", "  \"Rent of October\""]
+
+    -- 30 columns. The next line leaves it 20 - 2 = 18: "Deposit for the
+    -- takes 16, and " flat" would make 21
+    it "breaks at its spaces when it is wider than a line of its own, each next line under its start" $
+      linesOnScreen 20 (columns ["name", outsideText deposit (pretty deposit)])
+        `shouldBe` ["name", "  \"Deposit for the", "  flat in Lyon\""]
+
+    -- 26 columns, 18 of them on the line that starts at column 2
+    it "breaks a word wider than a line at the edge of the screen" $
+      linesOnScreen 20 (columns ["id", outsideText letters (pretty letters)])
+        `shouldBe` ["id", "  \"abcdefghijklmnopq", "  rstuvwx\""]
+
+    -- 20 columns at the left edge, then 18 two columns in
+    it "goes on two columns in when it starts at the left edge" $
+      linesOnScreen 20 (outsideText letters (pretty letters)) `shouldBe` ["\"abcdefghijklmnopqrs", "  tuvwx\""]
+
+    -- 8 characters of two columns and two quotes: 18 columns, which do
+    -- not fit after "id  " on 20 columns (4 + 18 = 22), but do two
+    -- columns in (2 + 18 = 20). Ten characters would fit after "id  ".
+    it "counts a character of the East Asian scripts as two columns" $
+      linesOnScreen 20 (columns ["id", outsideText wide (pretty wide)]) `shouldBe` ["id", "  \"一二三四五六七八\""]
+
+    -- The quote, eight letters and an e with its accent fill 10 columns
+    -- in 11 characters, and x" goes on two columns in
+    it "keeps a combining accent on the line of its letter" $
+      linesOnScreen 10 (outsideText accented (pretty accented)) `shouldBe` ["\"abcdefghe\x301", "  x\""]
+
+    -- 2 + 2 + 90 = 94 columns
+    it "is whole in a file, however wide the line is" $
+      linesInFile (columns ["id", outsideText long (pretty long)]) `shouldBe` ["id  " <> Text.unpack long]
+
   describe "A line of words" $ do
     it "goes on under its first word on a screen too narrow for it" $
       linesOnScreen 12 ("=> " <> flow (wordsOf "one two three four")) `shouldBe` ["=> one two", "   three", "   four"]
@@ -95,3 +136,26 @@ spec = do
         `shouldBe` [ "    The database holds one wallet and two portfolios, and the copy of it in the",
                      "    backups replaces all of it at once."
                    ]
+
+{- Labels, as hw quotes them -}
+
+rent :: Text
+rent = "\"Rent of October\""
+
+deposit :: Text
+deposit = "\"Deposit for the flat in Lyon\""
+
+letters :: Text
+letters = "\"abcdefghijklmnopqrstuvwx\""
+
+-- | Eight characters of two columns each, between quotes
+wide :: Text
+wide = "\"一二三四五六七八\""
+
+-- | An e with a combining acute accent, U+0301, which takes no column
+accented :: Text
+accented = "\"abcdefghe\x301x\""
+
+-- | 88 letters between quotes: 90 columns
+long :: Text
+long = "\"" <> Text.replicate 88 "a" <> "\""

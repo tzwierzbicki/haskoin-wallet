@@ -90,8 +90,12 @@ the width of the terminal, which it reads when the command starts. A view
 that fits is as the examples of this document show it. On a narrower
 terminal, a line breaks between two of its parts, and the part that does not
 fit goes to the next line. A part is never broken: an amount with its unit, a
-time, a path, an address, a label. When the value of a field does not fit
-beside the name of the field, it goes below the name. `hw` is made for
+time, a path, an address. A label is the exception, when it is wider than the
+terminal: `hw` breaks it at its spaces, and inside a long word at the edge,
+and each next line of the label starts where the label starts. The terminal
+would go on at the left edge, where the rows of a view start, and a label
+could then draw a line that looks like a row. When the value of a field does
+not fit beside the name of the field, it goes below the name. `hw` is made for
 terminals of 40 columns and more. This is a transaction on 80 columns, then
 on 40:
 
@@ -112,8 +116,8 @@ a16ab47f  14 Nov 2023 23:13
   balance 0.00050000 btc, at bip44/0/0
 ```
 
-A part wider than the terminal, such as a transaction id on 40 columns, is
-alone on its line, and the terminal wraps it. The rows of a table
+Any other part wider than the terminal, such as a transaction id on 40
+columns, is alone on its line, and the terminal wraps it. The rows of a table
 (`--tabular`) are never broken, at any width. The sentences of an error, of a
 question or of a help wrap at the width of the terminal, and at 80 columns on
 a wider one. `hw` does not lay out again what is on the screen when you resize

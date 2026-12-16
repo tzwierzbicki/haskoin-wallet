@@ -125,9 +125,18 @@ withStyle doc style = annotate style doc
 -- character that is not text, a line break included, shows as an escape:
 -- a label cannot write lines of its own, such as a recipient the
 -- transaction does not pay. Nor can it end its own quotes, to go on as a
--- tag it does not have.
+-- tag it does not have. The description of a wallet or of a portfolio is
+-- written the same way.
+--
+-- On a screen, a label wider than its line breaks, each next line under
+-- its start ('outsideText'), and never in the terminal, which would go on
+-- at the left edge, where a row of the view starts. Off a screen it is
+-- whole. A row of a table is laid out with no screen ('oneLine'), so a
+-- label in a cell of a table is whole too.
 labelWord :: Text -> Doc Style
-labelWord label = styled UserText (cs (quotedText label))
+labelWord label = annotate UserText (outsideText quoted (pretty quoted))
+  where
+    quoted = quotedText label
 
 {- Sentences and lists -}
 
