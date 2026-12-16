@@ -16,6 +16,11 @@
 -- hours ago, writes a lock time of 0 instead, as Core and Electrum do: a
 -- stale height would single it out.
 --
+-- A lock time of 'lockTimeThreshold' or more is a time, and no longer a
+-- height. hw never writes one: the store that would report a best block
+-- that high is refused ("Haskoin.Wallet.Store"), so the height that hw
+-- takes as a lock time is always below it.
+--
 -- A lock time applies only when the sequence of an input is below the
 -- final 0xffffffff. On Bitcoin, 0xfffffffd also marks the transaction
 -- replaceable (BIP 125). Bitcoin Cash replaces no transaction, and its
@@ -37,6 +42,8 @@ module Haskoin.Wallet.Tx.LockTime
     inputSequence,
     withHeader,
     lockTimeFor,
+    lockTimeThreshold,
+    lockTimeDate,
     staleAfter,
     isStale,
     lockTimeApplies,
@@ -83,6 +90,20 @@ lockTimeFor (Just height) gen
   | otherwise = (height, gen')
   where
     (draw, gen') = uniformR (0 :: Int, 9) gen
+
+-- | The lowest lock time that is a time and not the height of a block,
+-- 500,000,000 (@LOCKTIME_THRESHOLD@ of Bitcoin Core): from there on, the
+-- lock time counts seconds of Unix time, from 5 November 1985. A chain of
+-- one block every ten minutes needs some 9500 years to reach that height.
+lockTimeThreshold :: Word32
+lockTimeThreshold = 500000000
+
+-- | The time a lock time waits for, when it is a time ('lockTimeThreshold'),
+-- and Nothing when it is the height of a block
+lockTimeDate :: Word32 -> Maybe UTCTime
+lockTimeDate lockTime
+  | lockTime >= lockTimeThreshold = Just (posixSecondsToUTCTime (fromIntegral lockTime))
+  | otherwise = Nothing
 
 -- | How old the best block may be before the wallet counts as behind the
 -- chain: eight hours, as in Bitcoin Core and Electrum

@@ -93,8 +93,8 @@ spec = do
       inDatabaseE $ do
         pool <- account
         res <- syncWith paymentStore pool
-        summaries pool `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)]
-        coins pool `dbShouldBeE` [OutPoint (fakeTxHash 1) 0]
+        summaries pool `dbShouldBeE` [(Just realPaymentId, Store.BlockRef 800000 1, 50000)]
+        coins pool `dbShouldBeE` [OutPoint realPaymentId 0]
         getBest btc `dbShouldBeE` Just (BestBlock (headerHash (blockAt 800002 1).header) 800002 (Just 1700000000))
         balances pool `dbShouldBeE` (50000, 0, 1)
         rawTransactionCount `dbShouldBeE` 1
@@ -114,7 +114,7 @@ spec = do
         _ <- syncWith paymentStore pool
         res <- syncWith paymentStore pool
         liftIO $ (syncResTxUpdates res, syncResCoinUpdates res) `shouldBe` (0, 0)
-        summaries pool `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)]
+        summaries pool `dbShouldBeE` [(Just realPaymentId, Store.BlockRef 800000 1, 50000)]
 
     it "stores the time the store gives each transaction" $
       inDatabaseE $ do
@@ -126,7 +126,7 @@ spec = do
       inDatabaseE $ do
         pool <- account
         -- The store saw the payment 600 seconds after seenTime
-        let paidLater = paymentStore {fakeTransactions = [seenAt 1700000600 (incomingTx (fakeTxHash 1) (Store.BlockRef 800000 1) (externalAddr 0) 50000)]}
+        let paidLater = paymentStore {fakeTransactions = [seenAt 1700000600 (incomingTx realPaymentId (Store.BlockRef 800000 1) (externalAddr 0) 50000)]}
         _ <- syncWith paidLater pool
         accIds <- accountIds pool
         -- 22:13:20 UTC + 600 seconds = 22:23:20 UTC
@@ -136,18 +136,18 @@ spec = do
     it "reports what the portfolio can spend on the network once synced" $
       inDatabaseE $ do
         pool <- account
-        res <- syncWith realPaymentStore pool
+        res <- syncWith paymentStore pool
         liftIO $ syncResSpendable res `shouldBe` 50000
 
     it "updates a payment when it confirms" $
       inDatabaseE $ do
         pool <- account
         _ <- syncWith mempoolStore pool
-        summaries pool `dbShouldBeE` [(Just (fakeTxHash 1), Store.MemRef 1700000000, 50000)]
+        summaries pool `dbShouldBeE` [(Just realPaymentId, Store.MemRef 1700000000, 50000)]
         balances pool `dbShouldBeE` (0, 50000, 1)
         res <- syncWith paymentStore pool
         liftIO $ syncResTxUpdates res `shouldBe` 1
-        summaries pool `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)]
+        summaries pool `dbShouldBeE` [(Just realPaymentId, Store.BlockRef 800000 1, 50000)]
         balances pool `dbShouldBeE` (50000, 0, 1)
 
     it "finds an old payment to an address generated after newer transactions were synced" $
@@ -159,11 +159,11 @@ spec = do
         _ <- nextAddress pool
         _ <- syncWith oldPaymentStore pool
         summaries pool
-          `dbShouldBeE` [ (Just (fakeTxHash 2), Store.BlockRef 800001 1, 30000),
-                          (Just (fakeTxHash 3), Store.BlockRef 800002 1, 20000),
-                          (Just (fakeTxHash 4), Store.BlockRef 700000 1, 10000)
+          `dbShouldBeE` [ (Just paid30000Id, Store.BlockRef 800001 1, 30000),
+                          (Just oldPaymentId, Store.BlockRef 700000 1, 10000),
+                          (Just paid20000Id, Store.BlockRef 800002 1, 20000)
                         ]
-        coins pool `dbShouldBeE` [OutPoint (fakeTxHash 2) 0, OutPoint (fakeTxHash 3) 0, OutPoint (fakeTxHash 4) 0]
+        coins pool `dbShouldBeE` [OutPoint paid30000Id 0, OutPoint oldPaymentId 0, OutPoint paid20000Id 0]
 
     it "rebuilds a known payment when a new address of ours turns out to be in it" $
       inDatabaseE $ do
@@ -171,15 +171,15 @@ spec = do
         -- Transaction 5 paid externalAddr 0 and externalAddr 1, but only the
         -- first exists yet: the second output looks like somebody else's
         _ <- syncWith payoutStore pool
-        summaries pool `dbShouldBeE` [(Just (fakeTxHash 5), Store.BlockRef 800000 1, 30000)]
+        summaries pool `dbShouldBeE` [(Just payoutId, Store.BlockRef 800000 1, 30000)]
         paidAddresses pool `dbShouldBeE` [["1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj"]]
-        coins pool `dbShouldBeE` [OutPoint (fakeTxHash 5) 0]
+        coins pool `dbShouldBeE` [OutPoint payoutId 0]
         _ <- nextAddress pool
         res <- syncWith payoutSeenStore pool
         liftIO $ (syncResTxUpdates res, syncResCoinUpdates res) `shouldBe` (1, 1)
-        summaries pool `dbShouldBeE` [(Just (fakeTxHash 5), Store.BlockRef 800000 1, 50000)]
+        summaries pool `dbShouldBeE` [(Just payoutId, Store.BlockRef 800000 1, 50000)]
         paidAddresses pool `dbShouldBeE` [["1AVj9WSYayTwUd8rS1mTTo4A6CPsS83VTg", "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj"]]
-        coins pool `dbShouldBeE` [OutPoint (fakeTxHash 5) 0, OutPoint (fakeTxHash 5) 1]
+        coins pool `dbShouldBeE` [OutPoint payoutId 0, OutPoint payoutId 1]
         balances pool `dbShouldBeE` (50000, 0, 2)
 
     it "marks a payment the store reports as replaced as dead, and keeps it" $
@@ -187,8 +187,8 @@ spec = do
         pool <- account
         _ <- syncWith mempoolStore pool
         _ <- syncWith replacedStore pool
-        summaries pool `dbShouldBeE` [(Just (fakeTxHash 1), Store.MemRef 1700000000, 50000)]
-        deadSummaries pool `dbShouldBeE` [Just (fakeTxHash 1)]
+        summaries pool `dbShouldBeE` [(Just realPaymentId, Store.MemRef 1700000000, 50000)]
+        deadSummaries pool `dbShouldBeE` [Just realPaymentId]
         coins pool `dbShouldBeE` []
         balances pool `dbShouldBeE` (0, 0, 0)
 
@@ -197,7 +197,7 @@ spec = do
         pool <- account
         _ <- syncWith mempoolStore pool
         _ <- syncWith forgottenStore pool
-        deadSummaries pool `dbShouldBeE` [Just (fakeTxHash 1)]
+        deadSummaries pool `dbShouldBeE` [Just realPaymentId]
         coins pool `dbShouldBeE` []
 
     it "counts a payment it marks dead as a transaction updated" $
@@ -216,17 +216,17 @@ spec = do
         _ <- syncWith mempoolStore pool
         _ <- syncWith sameAmountReplacedStore pool
         summaries pool
-          `dbShouldBeE` [ (Just (fakeTxHash 1), Store.MemRef 1700000000, 50000),
-                          (Just (fakeTxHash 2), Store.MemRef 1700000100, 50000)
+          `dbShouldBeE` [ (Just realPaymentId, Store.MemRef 1700000000, 50000),
+                          (Just sameAmountId, Store.MemRef 1700000100, 50000)
                         ]
-        deadSummaries pool `dbShouldBeE` [Just (fakeTxHash 1)]
+        deadSummaries pool `dbShouldBeE` [Just realPaymentId]
 
     it "puts the coin of a replacement that pays an address the same amount in the place of the coin of the payment it replaces" $
       inDatabaseE $ do
         pool <- account
         _ <- syncWith mempoolStore pool
         _ <- syncWith sameAmountReplacedStore pool
-        coins pool `dbShouldBeE` [OutPoint (fakeTxHash 2) 0]
+        coins pool `dbShouldBeE` [OutPoint sameAmountId 0]
 
     it "counts that replacement and the payment it marks dead as two transactions updated, and the coins that went and came as two" $
       inDatabaseE $ do
@@ -249,7 +249,7 @@ spec = do
         stored <- summaries pool
         liftIO $
           stored
-            `shouldMatchList` [ (Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000),
+            `shouldMatchList` [ (Just realPaymentId, Store.BlockRef 800000 1, 50000),
                                 (Just (txHash (coinSpendTx 49000)), Store.MemRef 1700000000, -50000),
                                 (Just (txHash (coinSpendTx 48000)), Store.MemRef 1700000100, -50000)
                               ]
@@ -262,9 +262,9 @@ spec = do
         _ <- syncWith replacedStore pool
         res <- syncWith paymentStore pool
         liftIO $ (syncResTxUpdates res, syncResCoinUpdates res) `shouldBe` (1, 1)
-        summaries pool `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)]
+        summaries pool `dbShouldBeE` [(Just realPaymentId, Store.BlockRef 800000 1, 50000)]
         deadSummaries pool `dbShouldBeE` []
-        coins pool `dbShouldBeE` [OutPoint (fakeTxHash 1) 0]
+        coins pool `dbShouldBeE` [OutPoint realPaymentId 0]
         balances pool `dbShouldBeE` (50000, 0, 1)
 
     it "moves a payment to its new block after a reorganisation that kept the balances" $
@@ -273,7 +273,7 @@ spec = do
         _ <- syncWith paymentStore pool
         res <- syncWith movedStore pool
         liftIO $ syncResTxUpdates res `shouldBe` 1
-        summaries pool `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800001 3, 50000)]
+        summaries pool `dbShouldBeE` [(Just realPaymentId, Store.BlockRef 800001 3, 50000)]
         getBest btc `dbShouldBeE` Just (BestBlock (headerHash (blockAt 800003 7).header) 800003 (Just 1700000000))
 
     it "marks a payment a reorganisation left out as dead" $
@@ -282,11 +282,11 @@ spec = do
         _ <- syncWith twoPaymentsStore pool
         _ <- syncWith leftOutStore pool
         summaries pool
-          `dbShouldBeE` [ (Just (fakeTxHash 2), Store.BlockRef 800001 1, 30000),
-                          (Just (fakeTxHash 3), Store.BlockRef 800002 1, 20000)
+          `dbShouldBeE` [ (Just paid30000Id, Store.BlockRef 800001 1, 30000),
+                          (Just paid20000Id, Store.BlockRef 800002 1, 20000)
                         ]
-        deadSummaries pool `dbShouldBeE` [Just (fakeTxHash 3)]
-        coins pool `dbShouldBeE` [OutPoint (fakeTxHash 2) 0]
+        deadSummaries pool `dbShouldBeE` [Just paid20000Id]
+        coins pool `dbShouldBeE` [OutPoint paid30000Id 0]
         balances pool `dbShouldBeE` (30000, 0, 1)
 
     -- The best block of the store is 800002. The first sync has no block
@@ -318,24 +318,25 @@ spec = do
         replicateM_ 6 $ nextAddress pool
         let twoAtATime = cfg {configParallelRequests = 2}
         res <- sync twoAtATime (toStore sevenAddressesStore) pool Incremental noQuestion
+        -- Both lists are in the order of the transaction ids
         liftIO $ (syncResTxUpdates res, syncResCoinUpdates res) `shouldBe` (7, 7)
         summaries pool
-          `dbShouldBeE` [ (Just (fakeTxHash 1), Store.BlockRef 800000 1, 1000),
-                          (Just (fakeTxHash 2), Store.BlockRef 800000 2, 1000),
-                          (Just (fakeTxHash 3), Store.BlockRef 800000 3, 1000),
-                          (Just (fakeTxHash 4), Store.BlockRef 800000 4, 1000),
-                          (Just (fakeTxHash 5), Store.BlockRef 800000 5, 1000),
-                          (Just (fakeTxHash 6), Store.BlockRef 800000 6, 1000),
-                          (Just (fakeTxHash 7), Store.BlockRef 800000 7, 1000)
+          `dbShouldBeE` [ (Just (fundingId 6 [(externalAddr 5, 1000)]), Store.BlockRef 800000 6, 1000),
+                          (Just (fundingId 5 [(externalAddr 4, 1000)]), Store.BlockRef 800000 5, 1000),
+                          (Just (fundingId 3 [(externalAddr 2, 1000)]), Store.BlockRef 800000 3, 1000),
+                          (Just (fundingId 4 [(externalAddr 3, 1000)]), Store.BlockRef 800000 4, 1000),
+                          (Just (fundingId 2 [(externalAddr 1, 1000)]), Store.BlockRef 800000 2, 1000),
+                          (Just (fundingId 7 [(externalAddr 6, 1000)]), Store.BlockRef 800000 7, 1000),
+                          (Just (fundingId 1 [(externalAddr 0, 1000)]), Store.BlockRef 800000 1, 1000)
                         ]
         paidAddresses pool
-          `dbShouldBeE` [ ["1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj"],
-                          ["1AVj9WSYayTwUd8rS1mTTo4A6CPsS83VTg"],
+          `dbShouldBeE` [ ["1MZuimSXigp8oqxkVUvZofqHNtVjdcdAqc"],
+                          ["1cWcYiGK7NwjPBJuKRqZxV4aymUnPu1mx"],
                           ["1Dg6Kg7kQuyiZz41HRWXKUWKRu6ZyEf1Nr"],
                           ["1yQZuJjA6w7hXpc3C2LRiCv22rKCas7F1"],
-                          ["1cWcYiGK7NwjPBJuKRqZxV4aymUnPu1mx"],
-                          ["1MZuimSXigp8oqxkVUvZofqHNtVjdcdAqc"],
-                          ["1JReTkpFnsrMqhSEJwUNZXPAyeTo2HQfnE"]
+                          ["1AVj9WSYayTwUd8rS1mTTo4A6CPsS83VTg"],
+                          ["1JReTkpFnsrMqhSEJwUNZXPAyeTo2HQfnE"],
+                          ["1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj"]
                         ]
         balances pool `dbShouldBeE` (7000, 0, 7)
 
@@ -343,7 +344,7 @@ spec = do
       inDatabaseE $ do
         pool <- account
         asked <- liftIO $ newIORef []
-        let store = notingRawRequests asked $ toStore $ realPaymentStore
+        let store = notingRawRequests asked $ toStore $ paymentStore
         _ <- sync cfg store pool Incremental noQuestion
         _ <- sync cfg store pool Full noQuestion
         liftIO $ readIORef asked `shouldReturn` [[realPaymentId]]
@@ -353,7 +354,7 @@ spec = do
       inDatabaseE $ do
         pool <- account
         asked <- liftIO $ newIORef []
-        let store = notingRawRequests asked $ toStore $ realPaymentStore
+        let store = notingRawRequests asked $ toStore $ paymentStore
         _ <- sync cfg store pool Incremental noQuestion
         lift $ P.deleteWhere ([] :: [P.Filter DBRawTx])
         _ <- sync cfg store pool Full noQuestion
@@ -363,7 +364,7 @@ spec = do
     it "drops the raw transaction of a coin once the coin is spent" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         rawTransactionCount `dbShouldBeE` 1
         _ <- syncWith spentElsewhereStore pool
         coins pool `dbShouldBeE` []
@@ -388,9 +389,9 @@ spec = do
         pool <- account
         -- A raw transaction left behind by an older hw, which no coin comes from
         lift $ insertRawTx (spendingTx [(fakeTxHash 5, 0)] [(otherAddr 0, 1000)])
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         rawTransactionCount `dbShouldBeE` 2
-        _ <- sync cfg (toStore realPaymentStore) pool Full noQuestion
+        _ <- sync cfg (toStore paymentStore) pool Full noQuestion
         rawTransactionCount `dbShouldBeE` 1
         lift (hasRawTx realPaymentId) `dbShouldBeE` True
 
@@ -398,7 +399,27 @@ spec = do
       inDatabaseE $ do
         pool <- account
         result <- lift $ runExceptT $ syncWith noRawStore pool
-        liftIO $ result `shouldBe` Left "The store was asked for 1 raw transactions but returned 0"
+        liftIO $ result `shouldBe` Left "The store did not return the raw transaction a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e"
+
+    -- The store lists the coin of payment a16ab47f...080e, and gives for
+    -- its raw transaction another one, which pays externalAddr 0 40000:
+    -- its txid, 8b9e5ad0...70b1, is the double SHA-256 of its bytes,
+    -- worked out apart from hw
+    it "refuses a store that answers the request for the raw transaction of a coin with another transaction, and stores no coin" $
+      inDatabaseE $ do
+        pool <- account
+        let swapped = paymentStore {fakeRawTransactions = [(realPaymentId, fundingTx 1 [(externalAddr 0, 40000)])]}
+        result <- lift $ runExceptT $ syncWith swapped pool
+        liftIO $ result `shouldBe` Left "The store returned a raw transaction it was not asked for: 8b9e5ad01e8d9840988fc9f45a7e4dee6da6398e1e2316d7d8a24241f75370b1"
+        coins pool `dbShouldBeE` []
+
+    it "refuses a store that returns the raw transaction of a coin twice" $
+      inDatabaseE $ do
+        pool <- account
+        let twice = paymentStore {fakeRawTransactions = [(realPaymentId, realPaymentTx), (realPaymentId, realPaymentTx)]}
+        result <- lift $ runExceptT $ syncWith twice pool
+        liftIO $ result `shouldBe` Left "The store returned the raw transaction a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e twice"
+        coins pool `dbShouldBeE` []
 
     -- The raw transaction of the payment pays externalAddr 0 50000 at its
     -- output 0. Its txid, a16ab47f...080e, is the double SHA-256 of its
@@ -406,7 +427,7 @@ spec = do
     it "refuses a store that reports a coin worth less than its transaction pays, and stores none of its coins" $
       inDatabaseE $ do
         pool <- account
-        let store = realPaymentStore {fakeUnspents = [coinOf realPaymentId (Just 800000) (externalAddr 0) 1100]}
+        let store = paymentStore {fakeUnspents = [coinOf realPaymentId (Just 800000) (externalAddr 0) 1100]}
         result <- lift $ runExceptT $ syncWith store pool
         liftIO $ result `shouldBe` Left "The store reports the coin a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e:0 as worth 1100 satoshis, but its transaction pays 50000"
         coins pool `dbShouldBeE` []
@@ -422,14 +443,14 @@ spec = do
                   Store.script = addressScript (externalAddr 1),
                   Store.address = Just (externalAddr 0)
                 }
-            store = realPaymentStore {fakeUnspents = [coin]}
+            store = paymentStore {fakeUnspents = [coin]}
         result <- lift $ runExceptT $ syncWith store pool
         liftIO $ result `shouldBe` Left "The store reports the coin a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e:0 at another script than its transaction pays"
 
     it "refuses a store that reports a coin at an output its transaction does not have" $
       inDatabaseE $ do
         pool <- account
-        let store = realPaymentStore {fakeUnspents = [coinAt realPaymentId 1 (Just 800000) (externalAddr 0) 50000]}
+        let store = paymentStore {fakeUnspents = [coinAt realPaymentId 1 (Just 800000) (externalAddr 0) 50000]}
         result <- lift $ runExceptT $ syncWith store pool
         liftIO $ result `shouldBe` Left "The store reports the coin a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e:1, but its transaction has 1 outputs"
 
@@ -438,9 +459,29 @@ spec = do
       inDatabaseE $ do
         pool <- account
         let weightless (Store.Transaction b v l i o d r t x z _ f) = Store.Transaction b v l i o d r t x z 0 f
-            store = realPaymentStore {fakeTransactions = weightless <$> realPaymentStore.fakeTransactions}
+            store = paymentStore {fakeTransactions = weightless <$> paymentStore.fakeTransactions}
         result <- lift $ runExceptT $ syncWith store pool
         liftIO $ result `shouldBe` Left "The store reports a weight of 0 for the transaction a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e"
+
+    -- 2^63 seconds is past any date the clock of the computer can show
+    it "refuses a store that reports a transaction time past the latest a block can have, and stores nothing of it" $
+      inDatabaseE $ do
+        pool <- account
+        let timeless = paymentStore {fakeTransactions = seenAt 9223372036854775808 <$> paymentStore.fakeTransactions}
+        result <- lift $ runExceptT $ syncWith timeless pool
+        liftIO $ result `shouldBe` Left "The store reports the time 9223372036854775808 for the transaction a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e, later than any block can be mined"
+        summaries pool `dbShouldBeE` []
+        coins pool `dbShouldBeE` []
+
+    -- 4294967295 is 2^32 - 1, the latest time a block header holds:
+    -- 7 Feb 2106 06:28:15 UTC
+    it "takes a transaction time of 4294967295, the latest a block can have" $
+      inDatabaseE $ do
+        pool <- account
+        let latest = paymentStore {fakeTransactions = seenAt 4294967295 <$> paymentStore.fakeTransactions}
+        _ <- syncWith latest pool
+        (map (chainTime . chainOf) <$> txsAfter pool Nothing Nothing)
+          `dbShouldBeE` [Just (UTCTime (fromGregorian 2106 2 7) (6 * 3600 + 28 * 60 + 15))]
 
     -- The sync keeps such a payment as the store reports it, and may send
     -- it again under that id. Transaction 3 spends the coin of the
@@ -448,10 +489,10 @@ spec = do
     it "refuses a store that lists an unconfirmed payment of the portfolio under an id that its inputs and outputs do not hash to" $
       inDatabaseE $ do
         pool <- account
-        let misnamed = spendingStoreTx (fakeTxHash 3) (Store.MemRef 1700000000) (fakeTxHash 1, 0) (externalAddr 0) [(otherAddr 0, 49000)]
+        let misnamed = spendingStoreTx (fakeTxHash 3) (Store.MemRef 1700000000) (realPaymentId, 0) (externalAddr 0) [(otherAddr 0, 49000)]
             store =
               mempoolSpentStore
-                { fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.MemRef 1700000000) (fakeTxHash 3), Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 1)])],
+                { fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.MemRef 1700000000) (fakeTxHash 3), Store.TxRef (Store.BlockRef 800000 1) realPaymentId])],
                   fakeTransactions = paymentStore.fakeTransactions <> [misnamed]
                 }
         result <- lift $ runExceptT $ syncWith store pool
@@ -532,13 +573,13 @@ spec = do
     it "sends again a transaction the user sent that the store lost" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         -- The user sent the payment to otherAddr 0 but the store does not
         -- list it: the coin is still unspent
         pendingHash <- importPendingTx pool signedSpend
         lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
         published <- liftIO $ newIORef []
-        res <- sync cfg (takingPublished published $ toStore $ realPaymentStore) pool Incremental noQuestion
+        res <- sync cfg (takingPublished published $ toStore $ paymentStore) pool Incremental noQuestion
         liftIO $ (syncResRebroadcast res, syncResConflicted res) `shouldBe` (1, 0)
         liftIO $ readIORef published `shouldReturn` [txSignDataTx signedSpend]
         pendingHashes pool `dbShouldBeE` [txHash (txSignDataTx signedSpend)]
@@ -552,19 +593,19 @@ spec = do
     it "does not count as sent again a transaction the store took and does not list" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         pendingHash <- importPendingTx pool signedSpend
         lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
-        res <- sync cfg (toStore realPaymentStore) pool Incremental noQuestion
+        res <- sync cfg (toStore paymentStore) pool Incremental noQuestion
         liftIO $ syncResRebroadcast res `shouldBe` 0
 
     it "tells apart a transaction the store took again and does not list, and why it may be so" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         pendingHash <- importPendingTx pool signedSpend
         lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
-        res <- sync cfg (toStore realPaymentStore) pool Incremental noQuestion
+        res <- sync cfg (toStore paymentStore) pool Incremental noQuestion
         liftIO $
           syncResNotListed res
             `shouldBe` [ ( txHash (txSignDataTx signedSpend),
@@ -576,19 +617,19 @@ spec = do
     it "does not tell a transaction the store took again and does not list as one the store did not publish" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         pendingHash <- importPendingTx pool signedSpend
         lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
-        res <- sync cfg (toStore realPaymentStore) pool Incremental noQuestion
+        res <- sync cfg (toStore paymentStore) pool Incremental noQuestion
         liftIO $ syncResNotPublished res `shouldBe` []
 
     it "keeps pending and sent a transaction the store took and does not list" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         pendingHash <- importPendingTx pool signedSpend
         lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
-        _ <- sync cfg (toStore realPaymentStore) pool Incremental noQuestion
+        _ <- sync cfg (toStore paymentStore) pool Incremental noQuestion
         ((pendingFlags <$>) <$> pendingTxsAfter pool Nothing Nothing)
           `dbShouldBeE` [Just ((pendingHash, True, True, False))]
 
@@ -598,11 +639,11 @@ spec = do
     it "goes on when the store says it did not publish a transaction sent again, and tells what the store said" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         pendingHash <- importPendingTx pool signedSpend
         lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
         let refusal = "The store at https://api.haskoin.com/ refused the transaction: The fee is too low"
-        res <- sync cfg (refusingToPublish refusal $ toStore $ realPaymentStore) pool Incremental noQuestion
+        res <- sync cfg (refusingToPublish refusal $ toStore $ paymentStore) pool Incremental noQuestion
         liftIO $ syncResNotPublished res `shouldBe` [(txHash (txSignDataTx signedSpend), "The store at https://api.haskoin.com/ refused the transaction: The fee is too low")]
         ((pendingFlags <$>) <$> pendingTxsAfter pool Nothing Nothing)
           `dbShouldBeE` [Just ((pendingHash, True, True, False))]
@@ -612,37 +653,37 @@ spec = do
     it "does not count as sent again a transaction the store says it did not publish" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         pendingHash <- importPendingTx pool signedSpend
         lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
-        res <- sync cfg (refusingToPublish "The fee is too low" $ toStore $ realPaymentStore) pool Incremental noQuestion
+        res <- sync cfg (refusingToPublish "The fee is too low" $ toStore $ paymentStore) pool Incremental noQuestion
         liftIO $ syncResRebroadcast res `shouldBe` 0
 
     -- A store that gives no answer has failed, as on any other question
     it "fails when the store gives no answer about a transaction sent again" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         pendingHash <- importPendingTx pool signedSpend
         lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
         lift $
           dbShouldFailWith "The store at https://api.haskoin.com/ could not be reached: the connection failed" $
-            sync cfg (failingToPublish "The store at https://api.haskoin.com/ could not be reached: the connection failed" $ toStore $ realPaymentStore) pool Incremental noQuestion
+            sync cfg (failingToPublish "The store at https://api.haskoin.com/ could not be reached: the connection failed" $ toStore $ paymentStore) pool Incremental noQuestion
 
     it "leaves alone a signed transaction the user has not sent" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         _ <- importPendingTx pool signedSpend
         published <- liftIO $ newIORef []
-        res <- sync cfg (notingPublished published $ toStore $ realPaymentStore) pool Incremental noQuestion
+        res <- sync cfg (notingPublished published $ toStore $ paymentStore) pool Incremental noQuestion
         liftIO $ (syncResRebroadcast res, syncResConflicted res) `shouldBe` (0, 0)
         liftIO $ readIORef published `shouldReturn` []
 
     it "does not send again a sent transaction in conflict, which the network would refuse" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         pendingHash <- importPendingTx pool signedSpend
         lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
         published <- liftIO $ newIORef []
@@ -653,7 +694,7 @@ spec = do
     it "reports a pending transaction whose coin was spent by another transaction" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         pendingHash <- importPendingTx pool unsignedSpend
         coins pool `dbShouldBeE` [OutPoint realPaymentId 0]
         res <- syncWith spentElsewhereStore pool
@@ -670,7 +711,7 @@ spec = do
     it "reports a pending transaction whose coin went with its transaction in a reorganisation" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         pendingHash <- importPendingTx pool unsignedSpend
         res <- syncWith realPaymentGoneStore pool
         liftIO $ syncResConflicted res `shouldBe` 1
@@ -681,7 +722,7 @@ spec = do
     it "does not send again a sent transaction whose coin went with its transaction in a reorganisation" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         pendingHash <- importPendingTx pool signedSpend
         lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
         published <- liftIO $ newIORef []
@@ -694,10 +735,10 @@ spec = do
     it "takes the conflict away when the transaction its coin comes from is back" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         pendingHash <- importPendingTx pool unsignedSpend
         _ <- syncWith realPaymentGoneStore pool
-        res <- syncWith realPaymentStore pool
+        res <- syncWith paymentStore pool
         liftIO $ syncResConflicted res `shouldBe` 0
         ((pendingFlags <$>) <$> pendingTxsAfter pool Nothing Nothing)
           `dbShouldBeE` [Just ((pendingHash, False, False, False))]
@@ -705,7 +746,7 @@ spec = do
     it "retires a sent transaction the network confirmed under another id, its signatures re-encoded by a miner" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         pendingHash <- importPendingTx pool signedSpend
         lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
         published <- liftIO $ newIORef []
@@ -723,7 +764,7 @@ spec = do
     it "gives the label of a transaction the network has under another id to that id" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         pendingHash <- importPendingTx pool signedSpend {txSignDataLabel = "Rent"}
         lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
         _ <- syncWith malleatedStore pool
@@ -732,7 +773,7 @@ spec = do
     it "retires an unsigned pending transaction the network has, signed and sent elsewhere" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         _ <- importPendingTx pool unsignedSpend
         res <- syncWith malleatedStore pool
         liftIO $ syncResConflicted res `shouldBe` 0
@@ -741,11 +782,11 @@ spec = do
     it "asks the store about the parents of the pending transactions, and about a rival only when there is one" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         _ <- importPendingTx pool unsignedSpend
         held <- pendingTxs pool
         free <- liftIO $ newIORef []
-        _ <- recordStanding (notingTxRequests free $ toStore $ realPaymentStore) held
+        _ <- recordStanding (notingTxRequests free $ toStore $ paymentStore) held
         liftIO $ readIORef free `shouldReturn` [[realPaymentId]]
         rivalled <- liftIO $ newIORef []
         _ <- recordStanding (notingTxRequests rivalled $ toStore $ spentElsewhereStore) held
@@ -754,14 +795,14 @@ spec = do
     it "clears the conflict once the transaction that spent the coin leaves the chain" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         pendingHash <- importPendingTx pool unsignedSpend
         _ <- syncWith spentElsewhereStore pool
         ((pendingFlags <$>) <$> pendingTxsAfter pool Nothing Nothing)
           `dbShouldBeE` [Just ((pendingHash, False, False, True))]
         -- A reorganisation undoes transaction 8: the store lists the coin
         -- unspent again, and the full sync that follows finds it free
-        res <- sync cfg (toStore realPaymentStore) pool Full noQuestion
+        res <- sync cfg (toStore paymentStore) pool Full noQuestion
         liftIO $ syncResConflicted res `shouldBe` 0
         ((pendingFlags <$>) <$> pendingTxsAfter pool Nothing Nothing)
           `dbShouldBeE` [Just ((pendingHash, False, False, False))]
@@ -771,7 +812,7 @@ spec = do
       inDatabaseE $ do
         pool <- account
         otherPool <- secondAccount
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         sweepHash <- importPendingTx otherPool sweepToOther
         -- The sync of the other portfolio is enough: the store is asked
         -- about the coin, whatever the portfolio it belongs to
@@ -796,7 +837,7 @@ spec = do
         pool <- account
         -- The change address, /1/0, and the coin to spend
         _ <- changeAddress cfg pool Bip44
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         -- The user prepared, signed and sent the payment, as broadcast leaves
         -- it: pending, online, its raw transaction stored
         lift $ P.insert_ $ pendingRow pool changeSpendTx
@@ -831,12 +872,12 @@ spec = do
         addr2 <- nextAddress pool2
         liftIO $ dBAddressAddress addr2 `shouldBe` externalAddr2Text
         _ <- syncWith twoWalletsStore pool
-        summaries pool `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)]
+        summaries pool `dbShouldBeE` [(Just realPaymentId, Store.BlockRef 800000 1, 50000)]
         summaries pool2 `dbShouldBeE` []
         balances pool2 `dbShouldBeE` (0, 0, 0)
         _ <- syncWith twoWalletsStore pool2
-        summaries pool2 `dbShouldBeE` [(Just (fakeTxHash 2), Store.BlockRef 800001 1, 30000)]
-        coins pool2 `dbShouldBeE` [OutPoint (fakeTxHash 2) 0]
+        summaries pool2 `dbShouldBeE` [(Just secondWalletPaymentId, Store.BlockRef 800001 1, 30000)]
+        coins pool2 `dbShouldBeE` [OutPoint secondWalletPaymentId 0]
         balances pool `dbShouldBeE` (50000, 0, 1)
         balances pool2 `dbShouldBeE` (30000, 0, 1)
 
@@ -849,8 +890,8 @@ spec = do
         liftIO $ dBAddressAddress addr `shouldBe` bchExternalAddrText
         res <- sync cfg (toStore cashPaymentStore) pool Incremental noQuestion
         liftIO $ (syncResTxUpdates res, syncResCoinUpdates res) `shouldBe` (1, 1)
-        summaries pool `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)]
-        (map jsonCoinOutpoint <$> coinsAfter pool [accId] AllCoins Nothing Nothing) `dbShouldBeE` [OutPoint (fakeTxHash 1) 0]
+        summaries pool `dbShouldBeE` [(Just cashPaymentId, Store.BlockRef 800000 1, 50000)]
+        (map jsonCoinOutpoint <$> coinsAfter pool [accId] AllCoins Nothing Nothing) `dbShouldBeE` [OutPoint cashPaymentId 0]
         balances pool `dbShouldBeE` (50000, 0, 1)
         getBest bch `dbShouldBeE` Just (BestBlock (headerHash (blockAt 800002 1).header) 800002 (Just 1700000000))
         getBest btc `dbShouldBeE` Nothing
@@ -991,7 +1032,7 @@ spec = do
         _ <- changeAddress cfg pool Bip44
         _ <- syncWith changeSpentStore pool
         published <- liftIO $ newIORef []
-        let leftOut = realPaymentStore {fakeBest = blockAt 800003 7, fakeBlocks = [blockAt 800002 9, blockAt 800003 7]}
+        let leftOut = paymentStore {fakeBest = blockAt 800003 7, fakeBlocks = [blockAt 800002 9, blockAt 800003 7]}
         _ <- sync cfg (notingPublished published (toStore leftOut)) pool Incremental noQuestion
         deadSummaries pool `dbShouldBeE` [Just (txHash changeSpendTx)]
         pendingHashes pool `dbShouldBeE` []
@@ -1004,13 +1045,13 @@ spec = do
       inDatabaseE $ do
         pool <- account
         _ <- syncWith twoPaymentsStore pool
-        listedBalances pool `dbShouldBeE` [(Just (fakeTxHash 3), Just 50000), (Just (fakeTxHash 2), Just 30000)]
+        listedBalances pool `dbShouldBeE` [(Just paid20000Id, Just 50000), (Just paid30000Id, Just 30000)]
         _ <- nextAddress pool
         _ <- syncWith latePaymentStore pool
         listedBalances pool
-          `dbShouldBeE` [ (Just (fakeTxHash 3), Just 60000),
-                          (Just (fakeTxHash 4), Just 40000),
-                          (Just (fakeTxHash 2), Just 30000)
+          `dbShouldBeE` [ (Just paid20000Id, Just 60000),
+                          (Just oldPaymentId, Just 40000),
+                          (Just paid30000Id, Just 30000)
                         ]
 
     -- 90000 was there with the middle payment of 40000, 50000 without it
@@ -1019,15 +1060,15 @@ spec = do
         pool <- account
         _ <- syncWith threePaymentsStore pool
         listedBalances pool
-          `dbShouldBeE` [ (Just (fakeTxHash 3), Just 90000),
-                          (Just (fakeTxHash 6), Just 70000),
-                          (Just (fakeTxHash 2), Just 30000)
+          `dbShouldBeE` [ (Just paid20000Id, Just 90000),
+                          (Just paid40000Id, Just 70000),
+                          (Just paid30000Id, Just 30000)
                         ]
         _ <- syncWith middleLeftOutStore pool
         listedBalances pool
-          `dbShouldBeE` [ (Just (fakeTxHash 3), Just 50000),
-                          (Just (fakeTxHash 6), Nothing),
-                          (Just (fakeTxHash 2), Just 30000)
+          `dbShouldBeE` [ (Just paid20000Id, Just 50000),
+                          (Just paid40000Id, Nothing),
+                          (Just paid30000Id, Just 30000)
                         ]
 
     -- 50000 confirmed + 15000 unconfirmed = 65000 before, and
@@ -1037,17 +1078,17 @@ spec = do
         pool <- account
         _ <- syncWith twoUnconfirmedStore pool
         listedBalances pool
-          `dbShouldBeE` [ (Just (fakeTxHash 7), Just 65000),
-                          (Just (fakeTxHash 6), Just 60000),
-                          (Just (fakeTxHash 3), Just 50000),
-                          (Just (fakeTxHash 2), Just 30000)
+          `dbShouldBeE` [ (Just unconfirmed5000Id, Just 65000),
+                          (Just unconfirmed10000Id, Just 60000),
+                          (Just paid20000Id, Just 50000),
+                          (Just paid30000Id, Just 30000)
                         ]
         _ <- syncWith oneReplacedStore pool
         listedBalances pool
-          `dbShouldBeE` [ (Just (fakeTxHash 7), Just 55000),
-                          (Just (fakeTxHash 6), Nothing),
-                          (Just (fakeTxHash 3), Just 50000),
-                          (Just (fakeTxHash 2), Just 30000)
+          `dbShouldBeE` [ (Just unconfirmed5000Id, Just 55000),
+                          (Just unconfirmed10000Id, Nothing),
+                          (Just paid20000Id, Just 50000),
+                          (Just paid30000Id, Just 30000)
                         ]
 
     -- The wallet saw the payment, then its replacement, while the chain
@@ -1060,7 +1101,7 @@ spec = do
         _ <- syncWith (at799999 mempoolStore) pool
         _ <- syncWith (at799999 sameAmountReplacedStore) pool
         _ <- syncWith (replacementLostStore {fakeBlocks = [blockAt 799999 1, blockAt 800002 1]}) pool
-        listedBalances pool `dbShouldBeE` [(Just (fakeTxHash 1), Just 50000), (Just (fakeTxHash 2), Nothing)]
+        listedBalances pool `dbShouldBeE` [(Just realPaymentId, Just 50000), (Just sameAmountId, Nothing)]
 
     -- The block puts the spending of the 20000, transaction 8, at
     -- position 1, before the payment it spends, transaction 3, at position
@@ -1072,8 +1113,8 @@ spec = do
         _ <- syncWith spentBeforePaidStore pool
         listedBalances pool
           `dbShouldBeE` [ (Just (fakeTxHash 8), Just 30000),
-                          (Just (fakeTxHash 3), Just 50000),
-                          (Just (fakeTxHash 2), Just 30000)
+                          (Just paid20000Id, Just 50000),
+                          (Just paid30000Id, Just 30000)
                         ]
 
     -- One chain serves both portfolios, so its reorganisation concerns both
@@ -1083,7 +1124,7 @@ spec = do
         secondPool <- secondAccount
         _ <- syncPools cfg (const (toStore twoWalletsStore)) [mainPool, secondPool] Incremental noQuestion
         _ <- syncPools cfg (const (toStore secondLeftOutStore)) [mainPool, secondPool] Incremental noQuestion
-        listedBalances secondPool `dbShouldBeE` [(Just (fakeTxHash 2), Nothing)]
+        listedBalances secondPool `dbShouldBeE` [(Just secondWalletPaymentId, Nothing)]
 
     it "marks a payment a reorganisation left out as dead in a portfolio synced after another one" $
       inDatabaseE $ do
@@ -1093,7 +1134,7 @@ spec = do
         _ <- syncWith twoWalletsStore secondPool
         _ <- syncWith secondLeftOutStore mainPool
         _ <- syncWith secondLeftOutStore secondPool
-        listedBalances secondPool `dbShouldBeE` [(Just (fakeTxHash 2), Nothing)]
+        listedBalances secondPool `dbShouldBeE` [(Just secondWalletPaymentId, Nothing)]
 
     it "marks a payment a reorganisation left out as dead in that portfolio on a full sync, whatever came before" $
       inDatabaseE $ do
@@ -1104,7 +1145,7 @@ spec = do
         _ <- syncWith secondLeftOutStore mainPool
         _ <- syncWith secondLeftOutStore secondPool
         _ <- sync cfg (toStore secondLeftOutStore) secondPool Full noQuestion
-        listedBalances secondPool `dbShouldBeE` [(Just (fakeTxHash 2), Nothing)]
+        listedBalances secondPool `dbShouldBeE` [(Just secondWalletPaymentId, Nothing)]
 
   describe "The block the last sync of a portfolio on a network reached" $ do
     let twoAccounts = do
@@ -1141,7 +1182,7 @@ spec = do
         _ <- syncWith twoPaymentsStore pool
         lift $ P.delete (syncedBlockKey pool)
         _ <- syncWith (leftOutStore {fakeBest = blockAt 800002 1, fakeBlocks = [blockAt 800002 1]}) pool
-        deadSummaries pool `dbShouldBeE` [Just (fakeTxHash 3)]
+        deadSummaries pool `dbShouldBeE` [Just paid20000Id]
 
     it "refuses an incremental sync when it does not read, and a full sync stores it again" $
       inDatabaseE $ do
@@ -1170,7 +1211,7 @@ spec = do
         otherChainRefused =
           "The store at https://api.haskoin.com/btc/ is on another chain of btc than the wallet synced with: it does not have the block "
             <> "ef0f4a242609c480d56f34b0547417e5a81f50d7204e9a2629b34fec5793de53 at height 799902, which is too deep for a reorganization to replace. "
-            <> "hw did not sync btc with it. If the chain of this store is the right one, as after a test network was reset, follow it with:\n  hw sync --network btc --new-chain"
+            <> "hw did not sync btc with it. If the chain of this store is the right one, as after a test network was reset or when the server of the last sync was wrong, follow it with:\n  hw sync --network btc --new-chain"
 
     -- 800002 - 100 = 799902
     it "is stored by the sync, with the block it reached" $
@@ -1199,7 +1240,7 @@ spec = do
           $ dbShouldFailWith
             ( "The store at https://api.haskoin.com/btc/ has reached block 799901 of btc only, and the wallet synced as far as block 800002. "
                 <> "A store that is new or still reads the chain is that far behind, and so is another server than the one of the last sync. "
-                <> "hw did not sync btc with it. If the chain of this store is the right one, as after a test network was reset, follow it with:\n  hw sync --network btc --new-chain"
+                <> "hw did not sync btc with it. If the chain of this store is the right one, as after a test network was reset or when the server of the last sync was wrong, follow it with:\n  hw sync --network btc --new-chain"
             )
           $ syncWith (emptyStore {fakeBest = blockAt 799901 1, fakeBlocks = [blockAt 799901 1]}) pool
 
@@ -1209,7 +1250,7 @@ spec = do
       inDatabaseE $ do
         pool <- syncedTo800002
         lift $ dbShouldFail $ syncWith (emptyStore {fakeBest = blockAt 799901 1, fakeBlocks = [blockAt 799901 1]}) pool
-        summaries pool `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)]
+        summaries pool `dbShouldBeE` [(Just realPaymentId, Store.BlockRef 800000 1, 50000)]
         deadSummaries pool `dbShouldBeE` []
         syncedBlock pool `dbShouldBeE` Just (SyncedBlock (headerHash (blockAt 800002 1).header) 800002)
 
@@ -1244,7 +1285,7 @@ spec = do
         pool <- syncedTo800002
         _ <- sync cfg (toStore otherChain) pool NewChain noQuestion
         settledBlock pool `dbShouldBeE` Just (SyncedBlock (headerHash (blockAt 799902 5).header) 799902)
-        deadSummaries pool `dbShouldBeE` [Just (fakeTxHash 1)]
+        deadSummaries pool `dbShouldBeE` [Just realPaymentId]
 
     it "takes the chain of any store on the first sync of a portfolio" $
       inDatabaseE $ do
@@ -1281,7 +1322,7 @@ spec = do
         _ <- syncWith twoPaymentsStore pool
         let outOfMain (Store.BlockData h _ w hd z wt t o f s) = Store.BlockData h False w hd z wt t o f s
         _ <- syncWith (leftOutStore {fakeBlocks = [outOfMain (blockAt 800002 1), blockAt 800002 9, blockAt 800003 7]}) pool
-        deadSummaries pool `dbShouldBeE` [Just (fakeTxHash 3)]
+        deadSummaries pool `dbShouldBeE` [Just paid20000Id]
 
     it "moves a payment to its new block in a portfolio synced after another one" $
       inDatabaseE $ do
@@ -1291,7 +1332,7 @@ spec = do
         _ <- syncWith twoWalletsStore secondPool
         _ <- syncWith secondMovedStore mainPool
         _ <- syncWith secondMovedStore secondPool
-        summaries secondPool `dbShouldBeE` [(Just (fakeTxHash 2), Store.BlockRef 800003 3, 30000)]
+        summaries secondPool `dbShouldBeE` [(Just secondWalletPaymentId, Store.BlockRef 800003 3, 30000)]
 
     -- The 40000 goes to the top of the list, and the rows it left go down:
     -- 30000 + 20000 = 50000, and 50000 + 40000 = 90000
@@ -1301,9 +1342,9 @@ spec = do
         _ <- syncWith threePaymentsStore pool
         _ <- syncWith backInMempoolStore pool
         listedBalances pool
-          `dbShouldBeE` [ (Just (fakeTxHash 6), Just 90000),
-                          (Just (fakeTxHash 3), Just 50000),
-                          (Just (fakeTxHash 2), Just 30000)
+          `dbShouldBeE` [ (Just paid40000Id, Just 90000),
+                          (Just paid20000Id, Just 50000),
+                          (Just paid30000Id, Just 30000)
                         ]
         balances pool `dbShouldBeE` (50000, 40000, 3)
 
@@ -1313,14 +1354,14 @@ spec = do
         _ <- syncWith spentPaymentStore pool
         listedBalances pool
           `dbShouldBeE` [ (Just (fakeTxHash 8), Just 30000),
-                          (Just (fakeTxHash 3), Just 50000),
-                          (Just (fakeTxHash 2), Just 30000)
+                          (Just paid20000Id, Just 50000),
+                          (Just paid30000Id, Just 30000)
                         ]
         _ <- syncWith leftOutStore pool
         listedBalances pool
           `dbShouldBeE` [ (Just (fakeTxHash 8), Nothing),
-                          (Just (fakeTxHash 3), Nothing),
-                          (Just (fakeTxHash 2), Just 30000)
+                          (Just paid20000Id, Nothing),
+                          (Just paid30000Id, Just 30000)
                         ]
         balances pool `dbShouldBeE` (30000, 0, 1)
 
@@ -1331,10 +1372,10 @@ spec = do
         _ <- syncWith middleLeftOutStore pool
         listedBalances pool
           `dbShouldBeE` [ (Just (fakeTxHash 8), Nothing),
-                          (Just (fakeTxHash 3), Just 50000),
-                          (Just (fakeTxHash 2), Just 30000)
+                          (Just paid20000Id, Just 50000),
+                          (Just paid30000Id, Just 30000)
                         ]
-        coins pool `dbShouldBeE` [OutPoint (fakeTxHash 2) 0, OutPoint (fakeTxHash 3) 0]
+        coins pool `dbShouldBeE` [OutPoint paid30000Id 0, OutPoint paid20000Id 0]
         balances pool `dbShouldBeE` (50000, 0, 2)
 
     -- Both sit at the same place in the chain, so they go by their ids.
@@ -1345,9 +1386,9 @@ spec = do
         _ <- syncWith twoPaymentsStore pool
         _ <- syncWith rivalStore pool
         listedBalances pool
-          `dbShouldBeE` [ (Just (fakeTxHash 3), Nothing),
-                          (Just (fakeTxHash 9), Just 45000),
-                          (Just (fakeTxHash 2), Just 30000)
+          `dbShouldBeE` [ (Just paid20000Id, Nothing),
+                          (Just rivalId, Just 45000),
+                          (Just paid30000Id, Just 30000)
                         ]
         balances pool `dbShouldBeE` (45000, 0, 2)
 
@@ -1356,7 +1397,7 @@ spec = do
         pool <- account
         _ <- syncWith twoPaymentsStore pool
         _ <- syncWith (leftOutStore {fakeBest = blockAt 800001 9, fakeBlocks = [blockAt 800001 9]}) pool
-        deadSummaries pool `dbShouldBeE` [Just (fakeTxHash 3)]
+        deadSummaries pool `dbShouldBeE` [Just paid20000Id]
         syncedBlock pool `dbShouldBeE` Just (SyncedBlock (headerHash (blockAt 800001 9).header) 800001)
         getBest btc `dbShouldBeE` Just (BestBlock (headerHash (blockAt 800001 9).header) 800001 (Just 1700000000))
 
@@ -1366,7 +1407,7 @@ spec = do
         _ <- syncWith twoPaymentsStore pool
         asked <- liftIO $ newIORef []
         _ <- sync cfg (notingTxRequests asked (toStore oneMovedStore)) pool Incremental noQuestion
-        liftIO $ (concat <$> readIORef asked) `shouldReturn` [fakeTxHash 3]
+        liftIO $ (concat <$> readIORef asked) `shouldReturn` [paid20000Id]
 
   describe "A full sync, over a database gone wrong" $ do
     let -- The pool with the two payments, and the store that has them
@@ -1375,21 +1416,20 @@ spec = do
           _ <- syncWith twoPaymentsStore pool
           return pool
         fullSync pool = sync cfg (toStore twoPaymentsStore) pool Full noQuestion
-        summaryKey pool n = txInfoKey pool (fakeTxHash n)
         -- The row of the coin of a payment in an account
-        coinKey accId n = DBCoinKey accId (outpointBytes (OutPoint (fakeTxHash n) 0))
+        coinKey accId tid = DBCoinKey accId (outpointBytes (OutPoint tid 0))
         rightSummaries =
-          [ (Just (fakeTxHash 2), Store.BlockRef 800001 1, 30000),
-            (Just (fakeTxHash 3), Store.BlockRef 800002 1, 20000)
+          [ (Just paid30000Id, Store.BlockRef 800001 1, 30000),
+            (Just paid20000Id, Store.BlockRef 800002 1, 20000)
           ]
-        rightBalances = [(Just (fakeTxHash 3), Just 50000), (Just (fakeTxHash 2), Just 30000)]
+        rightBalances = [(Just paid20000Id, Just 50000), (Just paid30000Id, Just 30000)]
 
     it "fetches every transaction the store lists, though no block moved" $
       inDatabaseE $ do
         pool <- syncedAccount
         asked <- liftIO $ newIORef []
         _ <- sync cfg (notingTxRequests asked (toStore twoPaymentsStore)) pool Full noQuestion
-        liftIO $ (sort . concat <$> readIORef asked) `shouldReturn` [fakeTxHash 2, fakeTxHash 3]
+        liftIO $ (sort . concat <$> readIORef asked) `shouldReturn` [paid30000Id, paid20000Id]
 
     it "reports no update over a database that was right" $
       inDatabaseE $ do
@@ -1407,52 +1447,52 @@ spec = do
         liftIO $ (syncResTxUpdates res, syncResCoinUpdates res) `shouldBe` (0, 0)
         listedBalances pool
           `dbShouldBeE` [ (Just (fakeTxHash 8), Just 30000),
-                          (Just (fakeTxHash 3), Just 50000),
-                          (Just (fakeTxHash 2), Just 30000)
+                          (Just paid20000Id, Just 50000),
+                          (Just paid30000Id, Just 30000)
                         ]
 
     it "writes the amount of a summary again, which --after adds up" $
       inDatabaseE $ do
         pool <- syncedAccount
-        lift $ P.update (summaryKey pool 3) [DBTxInfoAmount P.=. 1]
+        lift $ P.update (txInfoKey pool paid20000Id) [DBTxInfoAmount P.=. 1]
         _ <- fullSync pool
-        (fmap dBTxInfoAmount <$> lift (P.get (summaryKey pool 3))) `dbShouldBeE` Just 20000
+        (fmap dBTxInfoAmount <$> lift (P.get (txInfoKey pool paid20000Id))) `dbShouldBeE` Just 20000
 
     it "writes again a summary that reads but says the wrong thing" $
       inDatabaseE $ do
         pool <- syncedAccount
-        _ <- lift $ repsertSummary pool (fakeTxHash 3) (Store.BlockRef 800002 1) fixtureTime paymentSummary Nothing
+        _ <- lift $ repsertSummary pool paid20000Id (Store.BlockRef 800002 1) fixtureTime paymentSummary Nothing
         _ <- fullSync pool
         summaries pool `dbShouldBeE` rightSummaries
 
     it "writes again a summary that does not read" $
       inDatabaseE $ do
         pool <- syncedAccount
-        lift $ P.update (summaryKey pool 3) [DBTxInfoBlob P.=. "nonsense"]
+        lift $ P.update (txInfoKey pool paid20000Id) [DBTxInfoBlob P.=. "nonsense"]
         _ <- fullSync pool
         summaries pool `dbShouldBeE` rightSummaries
 
     it "writes again a block reference that does not read, which would stop any other sync" $
       inDatabaseE $ do
         pool <- syncedAccount
-        lift $ P.update (summaryKey pool 3) [DBTxInfoBlockRef P.=. "nonsense"]
+        lift $ P.update (txInfoKey pool paid20000Id) [DBTxInfoBlockRef P.=. "nonsense"]
         _ <- fullSync pool
         summaries pool `dbShouldBeE` rightSummaries
 
     it "brings back a summary that went missing, and the balances below it are right again" $
       inDatabaseE $ do
         pool <- syncedAccount
-        lift $ P.delete (summaryKey pool 3)
+        lift $ P.delete (txInfoKey pool paid20000Id)
         -- With the 20000 gone from the list, the older row takes all that
         -- the portfolio holds: 20000 too much
-        listedBalances pool `dbShouldBeE` [(Just (fakeTxHash 2), Just 50000)]
+        listedBalances pool `dbShouldBeE` [(Just paid30000Id, Just 50000)]
         _ <- fullSync pool
         listedBalances pool `dbShouldBeE` rightBalances
 
     it "brings back to life a transaction the store lists" $
       inDatabaseE $ do
         pool <- syncedAccount
-        lift $ markTxInfoDead pool 800002 (fakeTxHash 3)
+        lift $ markTxInfoDead pool 800002 paid20000Id
         _ <- fullSync pool
         listedBalances pool `dbShouldBeE` rightBalances
 
@@ -1464,9 +1504,9 @@ spec = do
         -- It keeps the place of its block: position 5 of block 800001,
         -- above the payment at position 1
         listedBalances pool
-          `dbShouldBeE` [ (Just (fakeTxHash 3), Just 50000),
+          `dbShouldBeE` [ (Just paid20000Id, Just 50000),
                           (Just (fakeTxHash 9), Nothing),
-                          (Just (fakeTxHash 2), Just 30000)
+                          (Just paid30000Id, Just 30000)
                         ]
 
     -- txs refuses a row that does not read, and nothing can write this one
@@ -1475,7 +1515,7 @@ spec = do
         pool <- syncedAccount
         _ <- lift $ repsertSummary pool (fakeTxHash 9) (Store.BlockRef 800001 5) fixtureTime paymentSummary Nothing
         lift $ markTxInfoDead pool 800002 (fakeTxHash 9)
-        lift $ P.update (summaryKey pool 9) [DBTxInfoBlob P.=. "nonsense"]
+        lift $ P.update (txInfoKey pool (fakeTxHash 9)) [DBTxInfoBlob P.=. "nonsense"]
         _ <- fullSync pool
         listedBalances pool `dbShouldBeE` rightBalances
 
@@ -1483,7 +1523,7 @@ spec = do
       inDatabaseE $ do
         pool <- syncedAccount
         _ <- lift $ repsertSummary pool (fakeTxHash 9) (Store.BlockRef 800001 5) fixtureTime paymentSummary Nothing
-        lift $ P.update (summaryKey pool 9) [DBTxInfoBlockRef P.=. "nonsense"]
+        lift $ P.update (txInfoKey pool (fakeTxHash 9)) [DBTxInfoBlockRef P.=. "nonsense"]
         _ <- fullSync pool
         listedBalances pool `dbShouldBeE` rightBalances
 
@@ -1500,9 +1540,9 @@ spec = do
       inDatabaseE $ do
         pool <- syncedAccount
         accId <- bip44Id pool
-        lift $ P.delete (coinKey accId 3)
+        lift $ P.delete (coinKey accId paid20000Id)
         _ <- fullSync pool
-        coins pool `dbShouldBeE` [OutPoint (fakeTxHash 2) 0, OutPoint (fakeTxHash 3) 0]
+        coins pool `dbShouldBeE` [OutPoint paid30000Id 0, OutPoint paid20000Id 0]
 
     it "deletes a coin the store does not list" $
       inDatabaseE $ do
@@ -1510,23 +1550,23 @@ spec = do
         accId <- bip44Id pool
         lift $ P.insert_ $ DBCoin accId (outpointBytes (OutPoint (fakeTxHash 9) 0)) "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj" 1000 (S.encode (Store.BlockRef 800000 1)) seenTime False False fixtureTime
         _ <- fullSync pool
-        coins pool `dbShouldBeE` [OutPoint (fakeTxHash 2) 0, OutPoint (fakeTxHash 3) 0]
+        coins pool `dbShouldBeE` [OutPoint paid30000Id 0, OutPoint paid20000Id 0]
 
     it "writes the value of a coin again" $
       inDatabaseE $ do
         pool <- syncedAccount
         accId <- bip44Id pool
-        lift $ P.update (coinKey accId 3) [DBCoinValue P.=. 1]
+        lift $ P.update (coinKey accId paid20000Id) [DBCoinValue P.=. 1]
         _ <- fullSync pool
-        (fmap dBCoinValue <$> lift (P.get (coinKey accId 3))) `dbShouldBeE` Just 20000
+        (fmap dBCoinValue <$> lift (P.get (coinKey accId paid20000Id))) `dbShouldBeE` Just 20000
 
     it "writes the block of a coin again" $
       inDatabaseE $ do
         pool <- syncedAccount
         accId <- bip44Id pool
-        lift $ P.update (coinKey accId 3) [DBCoinBlockRef P.=. "nonsense"]
+        lift $ P.update (coinKey accId paid20000Id) [DBCoinBlockRef P.=. "nonsense"]
         _ <- fullSync pool
-        coins pool `dbShouldBeE` [OutPoint (fakeTxHash 2) 0, OutPoint (fakeTxHash 3) 0]
+        coins pool `dbShouldBeE` [OutPoint paid30000Id 0, OutPoint paid20000Id 0]
 
     -- Whichever address comes first, its coin is stored under the other
     it "gives each coin its address again when two coins stand under each other's address" $
@@ -1535,47 +1575,47 @@ spec = do
         accId <- bip44Id pool
         _ <- nextAddress pool
         _ <- syncWith oldPaymentStore pool
-        lift $ P.update (coinKey accId 3) [DBCoinAddress P.=. "1AVj9WSYayTwUd8rS1mTTo4A6CPsS83VTg"]
-        lift $ P.update (coinKey accId 4) [DBCoinAddress P.=. "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj"]
+        lift $ P.update (coinKey accId paid20000Id) [DBCoinAddress P.=. "1AVj9WSYayTwUd8rS1mTTo4A6CPsS83VTg"]
+        lift $ P.update (coinKey accId oldPaymentId) [DBCoinAddress P.=. "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj"]
         _ <- sync cfg (toStore oldPaymentStore) pool Full noQuestion
-        (fmap dBCoinAddress <$> lift (P.get (coinKey accId 3))) `dbShouldBeE` Just "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj"
-        (fmap dBCoinAddress <$> lift (P.get (coinKey accId 4))) `dbShouldBeE` Just "1AVj9WSYayTwUd8rS1mTTo4A6CPsS83VTg"
+        (fmap dBCoinAddress <$> lift (P.get (coinKey accId paid20000Id))) `dbShouldBeE` Just "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj"
+        (fmap dBCoinAddress <$> lift (P.get (coinKey accId oldPaymentId))) `dbShouldBeE` Just "1AVj9WSYayTwUd8rS1mTTo4A6CPsS83VTg"
 
     it "takes back a coin stored under another account" $
       inDatabaseE $ do
         pool <- syncedAccount
         accId <- bip44Id pool
         (otherId, _) <- testNewAcc2
-        lift $ P.update (coinKey accId 3) [DBCoinAccount P.=. otherId]
+        lift $ P.update (coinKey accId paid20000Id) [DBCoinAccount P.=. otherId]
         _ <- fullSync pool
-        coins pool `dbShouldBeE` [OutPoint (fakeTxHash 2) 0, OutPoint (fakeTxHash 3) 0]
+        coins pool `dbShouldBeE` [OutPoint paid30000Id 0, OutPoint paid20000Id 0]
 
     it "fetches again a raw transaction that does not read" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         lift $ P.update (DBRawTxKey (hashBytes realPaymentId)) [DBRawTxBlob P.=. "nonsense"]
-        _ <- sync cfg (toStore realPaymentStore) pool Full noQuestion
+        _ <- sync cfg (toStore paymentStore) pool Full noQuestion
         lookupRawTx realPaymentId `dbShouldBeE` Just realPaymentTx
 
     it "fetches again a raw transaction that reads but holds another transaction" $
       inDatabaseE $ do
         pool <- account
-        _ <- syncWith realPaymentStore pool
+        _ <- syncWith paymentStore pool
         lift $ P.update (DBRawTxKey (hashBytes realPaymentId)) [DBRawTxBlob P.=. S.encode (spendingTx [(fakeTxHash 5, 0)] [(otherAddr 0, 1000)])]
-        _ <- sync cfg (toStore realPaymentStore) pool Full noQuestion
+        _ <- sync cfg (toStore paymentStore) pool Full noQuestion
         lookupRawTx realPaymentId `dbShouldBeE` Just realPaymentTx
 
     it "keeps the labels and the coins the user locked: the store cannot tell them" $
       inDatabaseE $ do
         pool <- syncedAccount
         accId <- bip44Id pool
-        lift $ setTxLabel pool (fakeTxHash 3) "Rent"
-        _ <- lockCoin =<< walletCoin cfg Nothing (OutPoint (fakeTxHash 3) 0)
-        lift $ P.update (coinKey accId 3) [DBCoinValue P.=. 1]
+        lift $ setTxLabel pool paid20000Id "Rent"
+        _ <- lockCoin =<< walletCoin cfg Nothing (OutPoint paid20000Id 0)
+        lift $ P.update (coinKey accId paid20000Id) [DBCoinValue P.=. 1]
         _ <- fullSync pool
-        lift (txLabel pool (fakeTxHash 3)) `dbShouldBeE` "Rent"
-        (fmap dBCoinLockedByUser <$> lift (P.get (coinKey accId 3))) `dbShouldBeE` Just True
+        lift (txLabel pool paid20000Id) `dbShouldBeE` "Rent"
+        (fmap dBCoinLockedByUser <$> lift (P.get (coinKey accId paid20000Id))) `dbShouldBeE` Just True
 
   describe "A full sync of a pool with a bip44 and a bip84 account" $ do
     -- The first receiving address of the bip44 account was paid 50000,
@@ -1596,8 +1636,8 @@ spec = do
               [DBAddressBalanceConfirmed P.=. 0, DBAddressBalanceUnconfirmed P.=. 0, DBAddressBalanceCoins P.=. 0, DBAddressBalanceTxs P.=. 0, DBAddressBalanceReceived P.=. 0]
             P.updateWhere [DBAccountId P.<-. accIds] [DBAccountBalanceConfirmed P.=. 0, DBAccountBalanceUnconfirmed P.=. 0, DBAccountBalanceCoins P.=. 0]
         bothSummaries =
-          [ (Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000),
-            (Just (fakeTxHash 2), Store.BlockRef 800001 1, 30000)
+          [ (Just segwitPaymentId, Store.BlockRef 800001 1, 30000),
+            (Just realPaymentId, Store.BlockRef 800000 1, 50000)
           ]
         -- The two accounts of the pool: bip44, then bip84
         bothIds pool = (,) <$> bip44Id pool <*> (fst <$> poolAccountOf pool Bip84)
@@ -1618,8 +1658,8 @@ spec = do
         wipe pool
         coins pool `dbShouldBeE` []
         _ <- fullSync pool
-        coinsOfAccount legacyId `dbShouldBeE` [(OutPoint (fakeTxHash 1) 0, 50000)]
-        coinsOfAccount segwitId `dbShouldBeE` [(OutPoint (fakeTxHash 2) 0, 30000)]
+        coinsOfAccount legacyId `dbShouldBeE` [(OutPoint realPaymentId 0, 50000)]
+        coinsOfAccount segwitId `dbShouldBeE` [(OutPoint segwitPaymentId 0, 30000)]
 
     it "brings back the balances of the addresses of both accounts after they were wiped" $
       inDatabaseE $ do
@@ -1648,13 +1688,13 @@ spec = do
       inDatabaseE $ do
         pool <- syncedBoth
         (legacyId, segwitId) <- bothIds pool
-        lift $ P.update (txInfoKey pool (fakeTxHash 2)) [DBTxInfoAmount P.=. 1]
-        lift $ P.update (DBCoinKey segwitId (outpointBytes (OutPoint (fakeTxHash 2) 0))) [DBCoinValue P.=. 1]
+        lift $ P.update (txInfoKey pool segwitPaymentId) [DBTxInfoAmount P.=. 1]
+        lift $ P.update (DBCoinKey segwitId (outpointBytes (OutPoint segwitPaymentId 0))) [DBCoinValue P.=. 1]
         lift $ P.update segwitId [DBAccountBalanceConfirmed P.=. 7]
         _ <- fullSync pool
-        listedBalances pool `dbShouldBeE` [(Just (fakeTxHash 2), Just 80000), (Just (fakeTxHash 1), Just 50000)]
-        coinsOfAccount legacyId `dbShouldBeE` [(OutPoint (fakeTxHash 1) 0, 50000)]
-        coinsOfAccount segwitId `dbShouldBeE` [(OutPoint (fakeTxHash 2) 0, 30000)]
+        listedBalances pool `dbShouldBeE` [(Just segwitPaymentId, Just 80000), (Just realPaymentId, Just 50000)]
+        coinsOfAccount legacyId `dbShouldBeE` [(OutPoint realPaymentId 0, 50000)]
+        coinsOfAccount segwitId `dbShouldBeE` [(OutPoint segwitPaymentId 0, 30000)]
         balancesOfAccount segwitId `dbShouldBeE` (30000, 0, 1)
 
     -- The server knows nothing of the labels: they are the user's
@@ -1664,12 +1704,12 @@ spec = do
         (legacyId, segwitId) <- bothIds pool
         _ <- setAddrLabel legacyId 0 "Salary"
         _ <- setAddrLabel segwitId 0 "Tips"
-        lift $ setTxLabel pool (fakeTxHash 2) "First tip"
+        lift $ setTxLabel pool segwitPaymentId "First tip"
         wipe pool
         _ <- fullSync pool
         (map dBAddressLabel <$> lift (labelledAddresses legacyId)) `dbShouldBeE` ["Salary"]
         (map dBAddressLabel <$> lift (labelledAddresses segwitId)) `dbShouldBeE` ["Tips"]
-        lift (txLabel pool (fakeTxHash 2)) `dbShouldBeE` "First tip"
+        lift (txLabel pool segwitPaymentId) `dbShouldBeE` "First tip"
         (map txInfoLabel <$> txsAfter pool Nothing Nothing) `dbShouldBeE` ["First tip", ""]
 
     it "generates no address again, and none anew: the addresses of both accounts are as they were" $
@@ -1690,6 +1730,9 @@ spec = do
           pool <- testPool
           res <- sync smallGap (toStore (paidStore [(externalAddr 2, 50000), (segwitExternalAddr 1, 30000)])) pool Incremental noQuestion
           return (pool, res)
+        -- The ids of the two payments of that store
+        toLegacyId = paidStoreId 1 (externalAddr 2) 50000
+        toSegwitId = paidStoreId 2 (segwitExternalAddr 1) 30000
 
     -- 3 addresses of the bip44 account and 2 of the bip84 one: 5
     it "finds the used addresses past those of each account, and generates up to them in both" $
@@ -1713,22 +1756,22 @@ spec = do
         (segwitId, _) <- poolAccountOf pool Bip84
         balancesOfAccount legacyId `dbShouldBeE` (50000, 0, 1)
         balancesOfAccount segwitId `dbShouldBeE` (30000, 0, 1)
-        coinsOfAccount legacyId `dbShouldBeE` [(OutPoint (fakeTxHash 1) 0, 50000)]
-        coinsOfAccount segwitId `dbShouldBeE` [(OutPoint (fakeTxHash 2) 0, 30000)]
+        coinsOfAccount legacyId `dbShouldBeE` [(OutPoint toLegacyId 0, 50000)]
+        coinsOfAccount segwitId `dbShouldBeE` [(OutPoint toSegwitId 0, 30000)]
 
     it "stores the transactions of both accounts in the one history of the pool" $
       inDatabaseE $ do
         (pool, _) <- discoverBoth
         summaries pool
-          `dbShouldBeE` [ (Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000),
-                          (Just (fakeTxHash 2), Store.BlockRef 800000 2, 30000)
+          `dbShouldBeE` [ (Just toSegwitId, Store.BlockRef 800000 2, 30000),
+                          (Just toLegacyId, Store.BlockRef 800000 1, 50000)
                         ]
 
     it "gives an address of the portfolio in a transaction the path of its own account" $
       inDatabaseE $ do
         (pool, _) <- discoverBoth
-        toLegacy <- summaryOf pool (fakeTxHash 1)
-        toSegwit <- summaryOf pool (fakeTxHash 2)
+        toLegacy <- summaryOf pool toLegacyId
+        toSegwit <- summaryOf pool toSegwitId
         liftIO $ do
           Map.toList (Map.map myOutputsPath (summaryMyOutputs toLegacy)) `shouldBe` [(externalAddr 2, legacyPath (Deriv :/ idx 0 :/ idx 2))]
           Map.toList (Map.map myOutputsPath (summaryMyOutputs toSegwit)) `shouldBe` [(segwitExternalAddr 1, segwitPath (Deriv :/ idx 0 :/ idx 1))]
@@ -1740,17 +1783,17 @@ spec = do
         pool <- account
         _ <- syncWith movedToSegwitStore pool
         summaries pool
-          `dbShouldBeE` [ (Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000),
-                          (Just (fakeTxHash 2), Store.BlockRef 800001 1, -1000)
+          `dbShouldBeE` [ (Just movedToSegwitId, Store.BlockRef 800001 1, -1000),
+                          (Just realPaymentId, Store.BlockRef 800000 1, 50000)
                         ]
-        moved <- summaryOf pool (fakeTxHash 2)
+        moved <- summaryOf pool movedToSegwitId
         liftIO $ (summaryType moved, summaryAmount moved, summaryFee moved) `shouldBe` (TxInternal, -1000, 1000)
 
     it "names both types of the portfolio's addresses in that internal transaction, the coin spent and the address paid" $
       inDatabaseE $ do
         pool <- account
         _ <- syncWith movedToSegwitStore pool
-        moved <- summaryOf pool (fakeTxHash 2)
+        moved <- summaryOf pool movedToSegwitId
         liftIO $ do
           summaryKinds moved `shouldBe` [Bip44, Bip84]
           Map.toList (Map.map myInputsPath (summaryMyInputs moved)) `shouldBe` [(externalAddr 0, legacyPath (Deriv :/ idx 0 :/ idx 0))]
@@ -1766,7 +1809,7 @@ spec = do
         (segwitId, _) <- poolAccountOf pool Bip84
         balancesOfAccount legacyId `dbShouldBeE` (0, 0, 0)
         balancesOfAccount segwitId `dbShouldBeE` (49000, 0, 1)
-        listedBalances pool `dbShouldBeE` [(Just (fakeTxHash 2), Just 49000), (Just (fakeTxHash 1), Just 50000)]
+        listedBalances pool `dbShouldBeE` [(Just movedToSegwitId, Just 49000), (Just realPaymentId, Just 50000)]
 
     -- A coin of 50000 of the bip44 account and one of 30000 of the bip84
     -- account pay 70000 to another wallet, with 9000 of change and a fee
@@ -1776,18 +1819,18 @@ spec = do
         pool <- account
         _ <- syncWith spentTogetherStore pool
         summaries pool
-          `dbShouldBeE` [ (Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000),
-                          (Just (fakeTxHash 2), Store.BlockRef 800000 2, 30000),
-                          (Just (fakeTxHash 3), Store.BlockRef 800001 1, -71000)
+          `dbShouldBeE` [ (Just segwitPaymentId, Store.BlockRef 800000 2, 30000),
+                          (Just spentTogetherId, Store.BlockRef 800001 1, -71000),
+                          (Just realPaymentId, Store.BlockRef 800000 1, 50000)
                         ]
-        spent <- summaryOf pool (fakeTxHash 3)
+        spent <- summaryOf pool spentTogetherId
         liftIO $ (summaryType spent, summaryAmount spent, summaryFee spent) `shouldBe` (TxOutgoing, -71000, 1000)
 
     it "names in that outgoing transaction the coin of each account it spends, and the change" $
       inDatabaseE $ do
         pool <- account
         _ <- syncWith spentTogetherStore pool
-        spent <- summaryOf pool (fakeTxHash 3)
+        spent <- summaryOf pool spentTogetherId
         liftIO $ do
           summaryKinds spent `shouldBe` [Bip44, Bip84]
           Map.toList (Map.map myInputsPath (summaryMyInputs spent))
@@ -1801,7 +1844,7 @@ spec = do
         pool <- account
         _ <- syncWith spentTogetherStore pool
         balances pool `dbShouldBeE` (9000, 0, 1)
-        coins pool `dbShouldBeE` [OutPoint (fakeTxHash 3) 1]
+        coins pool `dbShouldBeE` [OutPoint spentTogetherId 1]
 
   describe "Two test networks that share their keys" $ do
     -- Portfolio 0 on btctest and on btctest4: the bip44 account of each has
@@ -1844,14 +1887,14 @@ spec = do
         (test, test4) <- syncBoth
         testId <- bip44Id test
         test4Id <- bip44Id test4
-        coinsOfAccount testId `dbShouldBeE` [(OutPoint (fakeTxHash 1) 0, 50000)]
-        coinsOfAccount test4Id `dbShouldBeE` [(OutPoint (fakeTxHash 7) 0, 30000)]
+        coinsOfAccount testId `dbShouldBeE` [(OutPoint testnetPaymentId 0, 50000)]
+        coinsOfAccount test4Id `dbShouldBeE` [(OutPoint testnet4PaymentId 0, 30000)]
 
     it "keep the transactions of each network apart" $
       inDatabaseE $ do
         (test, test4) <- syncBoth
-        summaries test `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)]
-        summaries test4 `dbShouldBeE` [(Just (fakeTxHash 7), Store.BlockRef 800001 1, 30000)]
+        summaries test `dbShouldBeE` [(Just testnetPaymentId, Store.BlockRef 800000 1, 50000)]
+        summaries test4 `dbShouldBeE` [(Just testnet4PaymentId, Store.BlockRef 800001 1, 30000)]
 
     it "keep the balances of each network apart" $
       inDatabaseE $ do
@@ -1876,10 +1919,10 @@ spec = do
         _ <- syncPools smallGap (const (toStore testnetStore)) [test, test4] Incremental noQuestion
         testId <- bip44Id test
         test4Id <- bip44Id test4
-        coinsOfAccount testId `dbShouldBeE` [(OutPoint (fakeTxHash 1) 0, 50000)]
-        coinsOfAccount test4Id `dbShouldBeE` [(OutPoint (fakeTxHash 1) 0, 50000)]
-        summaries test `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)]
-        summaries test4 `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)]
+        coinsOfAccount testId `dbShouldBeE` [(OutPoint testnetPaymentId 0, 50000)]
+        coinsOfAccount test4Id `dbShouldBeE` [(OutPoint testnetPaymentId 0, 50000)]
+        summaries test `dbShouldBeE` [(Just testnetPaymentId, Store.BlockRef 800000 1, 50000)]
+        summaries test4 `dbShouldBeE` [(Just testnetPaymentId, Store.BlockRef 800000 1, 50000)]
 
     it "leave the pool of one alone when the other is synced" $
       inDatabaseE $ do
@@ -1912,8 +1955,8 @@ spec = do
         synced <- syncPools cfg bothUp [mainPool, cashPool] Incremental noQuestion
         liftIO $ synced {syncedPools = []} `shouldBe` Synced [] [] []
         liftIO $ places synced `shouldBe` [placeOn btc, placeOn bch]
-        summaries mainPool `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)]
-        summaries cashPool `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)]
+        summaries mainPool `dbShouldBeE` [(Just realPaymentId, Store.BlockRef 800000 1, 50000)]
+        summaries cashPool `dbShouldBeE` [(Just cashPaymentId, Store.BlockRef 800000 1, 50000)]
 
     it "syncs a portfolio on every one of its networks, the test networks included" $
       inDatabaseE $ do
@@ -1942,7 +1985,7 @@ spec = do
               | otherwise = unhealthy (toStore paymentStore)
         synced <- syncPools cfg storeOn [mainPool, cashPool] Incremental noQuestion
         liftIO $ places synced `shouldBe` [placeOn bch]
-        summaries cashPool `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)]
+        summaries cashPool `dbShouldBeE` [(Just cashPaymentId, Store.BlockRef 800000 1, 50000)]
 
     it "names a network whose store is down with the failure of its store" $
       inDatabaseE $ do
@@ -1977,7 +2020,7 @@ spec = do
         (mainPool, cashPool) <- twoNetworks
         synced <- syncPools cfg bitcoinFailsLater [mainPool, cashPool] Incremental noQuestion
         liftIO $ places synced `shouldBe` [placeOn bch]
-        summaries cashPool `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)]
+        summaries cashPool `dbShouldBeE` [(Just cashPaymentId, Store.BlockRef 800000 1, 50000)]
 
     it "names a network whose store fails after its health check with that failure" $
       inDatabaseE $ do
@@ -2110,7 +2153,7 @@ spec = do
         _ <- syncPools cfg bothUp [mainPool, cashPool] Incremental noQuestion
         asked <- liftIO $ newIORef []
         _ <- syncPools cfg (notingTxRequests asked . bothUp) [mainPool, cashPool] Full noQuestion
-        liftIO $ (concat <$> readIORef asked) `shouldReturn` [fakeTxHash 1, fakeTxHash 1]
+        liftIO $ (concat <$> readIORef asked) `shouldReturn` [realPaymentId, cashPaymentId]
 
   describe "Scanning a chain for used addresses" $ do
     -- The scan behind the watch of the gap, on the external chain of an
@@ -2206,7 +2249,7 @@ spec = do
       inDatabaseE $ do
         pool <- account
         steps <- liftIO $ newIORef []
-        _ <- sync cfg (toStore realPaymentStore) pool Incremental (watching steps)
+        _ <- sync cfg (toStore paymentStore) pool Incremental (watching steps)
         liftIO $
           toldOf steps
             `shouldReturn` [CheckingStore, LookingForAddresses 0]
@@ -2220,7 +2263,7 @@ spec = do
     it "tells a sync that finds nothing new, which only reads the balances" $
       inDatabaseE $ do
         pool <- account
-        let store = toStore realPaymentStore
+        let store = toStore paymentStore
         _ <- sync cfg store pool Incremental noQuestion
         steps <- liftIO $ newIORef []
         _ <- sync cfg store pool Incremental (watching steps)
@@ -2230,7 +2273,7 @@ spec = do
       inDatabaseE $ do
         pool <- account
         steps <- liftIO $ newIORef []
-        _ <- sync cfg (toStore realPaymentStore) pool Incremental (watching steps)
+        _ <- sync cfg (toStore paymentStore) pool Incremental (watching steps)
         names <- liftIO $ map fst <$> readIORef steps
         liftIO $ names `shouldSatisfy` all (== "portfolio0 btc")
 
@@ -2405,10 +2448,10 @@ spec = do
         portfolios <- lift getAllPortfolios
         let pools = [portfolioPool portfolio btc | portfolio <- portfolios]
         mapM summaries pools
-          `dbShouldBeE` [ [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)],
-                          [(Just (fakeTxHash 2), Store.BlockRef 800000 2, 20000)]
+          `dbShouldBeE` [ [(Just (paidStoreId 1 (externalAddr 0) 50000), Store.BlockRef 800000 1, 50000)],
+                          [(Just (paidStoreId 2 account2Addr 20000), Store.BlockRef 800000 2, 20000)]
                         ]
-        mapM coins pools `dbShouldBeE` [[OutPoint (fakeTxHash 1) 0], [OutPoint (fakeTxHash 2) 0]]
+        mapM coins pools `dbShouldBeE` [[OutPoint (paidStoreId 1 (externalAddr 0) 50000) 0], [OutPoint (paidStoreId 2 account2Addr 20000) 0]]
 
     it "creates nothing for a seed that was never paid" $
       inDatabaseE $ do
@@ -2730,8 +2773,8 @@ spec = do
         liftIO $ syncResNewAddrs res `shouldBe` 2
         addressCounts pool Bip44 `dbShouldBeE` (3, 0)
         (fmap snd <$> poolAddressPath pool (externalAddr 2)) `dbShouldBeE` Just (legacyPath (Deriv :/ idx 0 :/ idx 2))
-        summaries pool `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 50000)]
-        coins pool `dbShouldBeE` [OutPoint (fakeTxHash 1) 0]
+        summaries pool `dbShouldBeE` [(Just (paidStoreId 1 (externalAddr 2) 50000), Store.BlockRef 800000 1, 50000)]
+        coins pool `dbShouldBeE` [OutPoint (paidStoreId 1 (externalAddr 2) 50000) 0]
         balances pool `dbShouldBeE` (50000, 0, 1)
 
     it "keeps looking while it finds a used address within the gap of the one before" $
@@ -2741,8 +2784,8 @@ spec = do
         liftIO $ syncResNewAddrs res `shouldBe` 5
         addressCounts pool Bip44 `dbShouldBeE` (6, 0)
         summaries pool
-          `dbShouldBeE` [ (Just (fakeTxHash 1), Store.BlockRef 800000 1, 20000),
-                          (Just (fakeTxHash 2), Store.BlockRef 800000 2, 30000)
+          `dbShouldBeE` [ (Just (paidStoreId 1 (externalAddr 2) 20000), Store.BlockRef 800000 1, 20000),
+                          (Just (paidStoreId 2 (externalAddr 5) 30000), Store.BlockRef 800000 2, 30000)
                         ]
         balances pool `dbShouldBeE` (50000, 0, 2)
 
@@ -2798,7 +2841,7 @@ spec = do
         res <- watchWith (paidStore [(internalAddr 1, 10000)]) pool
         liftIO $ syncResNewAddrs res `shouldBe` 2
         addressCounts pool Bip44 `dbShouldBeE` (1, 2)
-        summaries pool `dbShouldBeE` [(Just (fakeTxHash 1), Store.BlockRef 800000 1, 10000)]
+        summaries pool `dbShouldBeE` [(Just (paidStoreId 1 (internalAddr 1) 10000), Store.BlockRef 800000 1, 10000)]
         balances pool `dbShouldBeE` (10000, 0, 1)
         -- /1/0 was never used: it is the next change address
         (dBAddressIndex <$> changeAddress cfg pool Bip44) `dbShouldBeE` 0
@@ -2954,7 +2997,44 @@ coinOf tid = coinAt tid 0
 coinAt :: TxHash -> Word32 -> Maybe Natural -> Address -> Natural -> Store.Unspent
 coinAt tid index = storeCoin (tid, index)
 
--- | externalAddr 0 paid 50000 by transaction 1, confirmed at height 800000
+-- | The id of a payment from another wallet ('fundingTx') that pays the
+-- outputs given: the hash of its raw transaction. A store lists every
+-- transaction under its hash, and the sync checks the raw transaction of
+-- each coin against it.
+fundingId :: Word8 -> [(Address, Natural)] -> TxHash
+fundingId n = txHash . fundingTx n
+
+-- | The ids of the payments of the stores below, from other wallets, each
+-- named by what it pays: transaction 2 pays externalAddr 0 50000 in
+-- 'sameAmountReplacedStore'; transactions 2, 3, 4, 6, 7 and 9 pay
+-- externalAddr 0 30000 and 20000, externalAddr 1 10000, externalAddr 0
+-- 40000, 10000 and 5000, and 15000, in the stores of the two payments
+sameAmountId, paid30000Id, paid20000Id, oldPaymentId, paid40000Id, unconfirmed10000Id, unconfirmed5000Id, rivalId :: TxHash
+sameAmountId = fundingId 2 [(externalAddr 0, 50000)]
+paid30000Id = fundingId 2 [(externalAddr 0, 30000)]
+paid20000Id = fundingId 3 [(externalAddr 0, 20000)]
+oldPaymentId = fundingId 4 [(externalAddr 1, 10000)]
+paid40000Id = fundingId 6 [(externalAddr 0, 40000)]
+unconfirmed10000Id = fundingId 6 [(externalAddr 0, 10000)]
+unconfirmed5000Id = fundingId 7 [(externalAddr 0, 5000)]
+rivalId = fundingId 9 [(externalAddr 0, 15000)]
+
+-- | The ids of the payments of the other stores below: transaction 5 of
+-- 'payoutStore', transaction 2 of 'twoWalletsStore', transaction 1 of
+-- 'cashPaymentStore', transaction 2 of 'bothAccountsStore', of
+-- 'movedToSegwitStore' and transaction 3 of 'spentTogetherStore', and
+-- transaction 7 of 'testnet4Store'
+payoutId, secondWalletPaymentId, cashPaymentId, segwitPaymentId, movedToSegwitId, spentTogetherId, testnet4PaymentId :: TxHash
+payoutId = fundingId 5 [(externalAddr 0, 30000), (externalAddr 1, 20000)]
+secondWalletPaymentId = fundingId 2 [(externalAddr2, 30000)]
+cashPaymentId = fundingId 1 [(bchExternalAddr, 50000)]
+segwitPaymentId = fundingId 2 [(segwitExternalAddr 0, 30000)]
+movedToSegwitId = fundingId 2 [(segwitExternalAddr 0, 49000)]
+spentTogetherId = fundingId 3 [(otherAddr 0, 70000), (internalAddr 0, 9000)]
+testnet4PaymentId = fundingId 7 [(testnetExternalAddr1, 30000)]
+
+-- | externalAddr 0 paid 50000 by transaction 1, confirmed at height
+-- 800000, listed under the hash of its raw transaction ('realPaymentId')
 paymentStore :: FakeStore
 paymentStore =
   FakeStore
@@ -2963,10 +3043,10 @@ paymentStore =
       fakeLatestBlocks = [],
       fakeBlockTxs = [],
       fakeBalances = [Store.Balance (externalAddr 0) 50000 0 1 1 50000],
-      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 1)])],
-      fakeTransactions = [incomingTx (fakeTxHash 1) (Store.BlockRef 800000 1) (externalAddr 0) 50000],
-      fakeUnspents = [coinOf (fakeTxHash 1) (Just 800000) (externalAddr 0) 50000],
-      fakeRawTransactions = [(fakeTxHash 1, fundingTx 1 [(externalAddr 0, 50000)])]
+      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.BlockRef 800000 1) realPaymentId])],
+      fakeTransactions = [incomingTx realPaymentId (Store.BlockRef 800000 1) (externalAddr 0) 50000],
+      fakeUnspents = [coinOf realPaymentId (Just 800000) (externalAddr 0) 50000],
+      fakeRawTransactions = [(realPaymentId, realPaymentTx)]
     }
 
 -- | The same payment, still in the mempool
@@ -2974,9 +3054,9 @@ mempoolStore :: FakeStore
 mempoolStore =
   paymentStore
     { fakeBalances = [Store.Balance (externalAddr 0) 0 50000 1 1 50000],
-      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.MemRef 1700000000) (fakeTxHash 1)])],
-      fakeTransactions = [incomingTx (fakeTxHash 1) (Store.MemRef 1700000000) (externalAddr 0) 50000],
-      fakeUnspents = [coinOf (fakeTxHash 1) Nothing (externalAddr 0) 50000]
+      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.MemRef 1700000000) realPaymentId])],
+      fakeTransactions = [incomingTx realPaymentId (Store.MemRef 1700000000) (externalAddr 0) 50000],
+      fakeUnspents = [coinOf realPaymentId Nothing (externalAddr 0) 50000]
     }
 
 -- | The payment replaced: the store still has it, marked as deleted, and
@@ -2986,7 +3066,7 @@ replacedStore =
   paymentStore
     { fakeBalances = [],
       fakeTxRefs = [],
-      fakeTransactions = [replaced $ incomingTx (fakeTxHash 1) (Store.MemRef 1700000000) (externalAddr 0) 50000],
+      fakeTransactions = [replaced $ incomingTx realPaymentId (Store.MemRef 1700000000) (externalAddr 0) 50000],
       fakeUnspents = []
     }
 
@@ -3002,13 +3082,13 @@ forgottenStore =
 sameAmountReplacedStore :: FakeStore
 sameAmountReplacedStore =
   mempoolStore
-    { fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.MemRef 1700000100) (fakeTxHash 2)])],
+    { fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.MemRef 1700000100) sameAmountId])],
       fakeTransactions =
-        [ replaced $ incomingTx (fakeTxHash 1) (Store.MemRef 1700000000) (externalAddr 0) 50000,
-          incomingTx (fakeTxHash 2) (Store.MemRef 1700000100) (externalAddr 0) 50000
+        [ replaced $ incomingTx realPaymentId (Store.MemRef 1700000000) (externalAddr 0) 50000,
+          incomingTx sameAmountId (Store.MemRef 1700000100) (externalAddr 0) 50000
         ],
-      fakeUnspents = [coinOf (fakeTxHash 2) Nothing (externalAddr 0) 50000],
-      fakeRawTransactions = [(fakeTxHash 2, fundingTx 2 [(externalAddr 0, 50000)])]
+      fakeUnspents = [coinOf sameAmountId Nothing (externalAddr 0) 50000],
+      fakeRawTransactions = [(sameAmountId, fundingTx 2 [(externalAddr 0, 50000)])]
     }
 
 -- | The payment of 'mempoolStore' confirmed in block 800000 after all, and
@@ -3017,7 +3097,7 @@ sameAmountReplacedStore =
 replacementLostStore :: FakeStore
 replacementLostStore =
   paymentStore
-    { fakeTransactions = [seenAt 1700003700 (incomingTx (fakeTxHash 1) (Store.BlockRef 800000 1) (externalAddr 0) 50000)]
+    { fakeTransactions = [seenAt 1700003700 (incomingTx realPaymentId (Store.BlockRef 800000 1) (externalAddr 0) 50000)]
     }
 
 -- | The coin of 'paymentStore' spent in the mempool by a transaction that
@@ -3031,7 +3111,7 @@ mempoolSpentStore =
       fakeUnspents = []
     }
   where
-    paymentRef = Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 1)
+    paymentRef = Store.TxRef (Store.BlockRef 800000 1) realPaymentId
 
 -- | That spending replaced by another one, which spends the same coin and
 -- pays otherAddr 0 48000 with a fee of 2000. The store still has the
@@ -3046,19 +3126,19 @@ spendingReplacedStore =
           <> [replaced (mempoolSpending 49000 1700000000), mempoolSpending 48000 1700000100]
     }
   where
-    paymentRef = Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 1)
+    paymentRef = Store.TxRef (Store.BlockRef 800000 1) realPaymentId
 
 -- | The raw transaction that spends the coin of 'paymentStore' to pay
 -- otherAddr 0 the amount given, with no change: the rest of the 50000 is
 -- its fee
 coinSpendTx :: Natural -> Tx
-coinSpendTx paid = spendingTx [(fakeTxHash 1, 0)] [(otherAddr 0, paid)]
+coinSpendTx paid = spendingTx [(realPaymentId, 0)] [(otherAddr 0, paid)]
 
 -- | The transaction of 'coinSpendTx' as the store reports it, in the
 -- mempool since the given time, under the hash of its raw transaction
 mempoolSpending :: Natural -> Word64 -> Store.Transaction
 mempoolSpending paid time =
-  storeTx (txHash (coinSpendTx paid)) (Store.MemRef time) [inputFrom (fakeTxHash 1, 0) (externalAddr 0) 50000] [outputTo (otherAddr 0) (fromIntegral paid)] (50000 - fromIntegral paid)
+  storeTx (txHash (coinSpendTx paid)) (Store.MemRef time) [inputFrom (realPaymentId, 0) (externalAddr 0) 50000] [outputTo (otherAddr 0) (fromIntegral paid)] (50000 - fromIntegral paid)
 
 -- | externalAddr 0 paid 30000 by transaction 2 at height 800001 and 20000
 -- by transaction 3 at height 800002
@@ -3072,22 +3152,22 @@ twoPaymentsStore =
       fakeBalances = [Store.Balance (externalAddr 0) 50000 0 2 2 50000],
       fakeTxRefs =
         [ ( externalAddr 0,
-            [ Store.TxRef (Store.BlockRef 800002 1) (fakeTxHash 3),
-              Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 2)
+            [ Store.TxRef (Store.BlockRef 800002 1) paid20000Id,
+              Store.TxRef (Store.BlockRef 800001 1) paid30000Id
             ]
           )
         ],
       fakeTransactions =
-        [ incomingTx (fakeTxHash 2) (Store.BlockRef 800001 1) (externalAddr 0) 30000,
-          incomingTx (fakeTxHash 3) (Store.BlockRef 800002 1) (externalAddr 0) 20000
+        [ incomingTx paid30000Id (Store.BlockRef 800001 1) (externalAddr 0) 30000,
+          incomingTx paid20000Id (Store.BlockRef 800002 1) (externalAddr 0) 20000
         ],
       fakeUnspents =
-        [ coinOf (fakeTxHash 2) (Just 800001) (externalAddr 0) 30000,
-          coinOf (fakeTxHash 3) (Just 800002) (externalAddr 0) 20000
+        [ coinOf paid30000Id (Just 800001) (externalAddr 0) 30000,
+          coinOf paid20000Id (Just 800002) (externalAddr 0) 20000
         ],
       fakeRawTransactions =
-        [ (fakeTxHash 2, fundingTx 2 [(externalAddr 0, 30000)]),
-          (fakeTxHash 3, fundingTx 3 [(externalAddr 0, 20000)])
+        [ (paid30000Id, fundingTx 2 [(externalAddr 0, 30000)]),
+          (paid20000Id, fundingTx 3 [(externalAddr 0, 20000)])
         ]
     }
 
@@ -3102,16 +3182,16 @@ oldPaymentStore =
         ],
       fakeTxRefs =
         fakeTxRefs twoPaymentsStore
-          <> [(externalAddr 1, [Store.TxRef (Store.BlockRef 700000 1) (fakeTxHash 4)])],
+          <> [(externalAddr 1, [Store.TxRef (Store.BlockRef 700000 1) oldPaymentId])],
       fakeTransactions =
         fakeTransactions twoPaymentsStore
-          <> [incomingTx (fakeTxHash 4) (Store.BlockRef 700000 1) (externalAddr 1) 10000],
+          <> [incomingTx oldPaymentId (Store.BlockRef 700000 1) (externalAddr 1) 10000],
       fakeUnspents =
         fakeUnspents twoPaymentsStore
-          <> [coinOf (fakeTxHash 4) (Just 700000) (externalAddr 1) 10000],
+          <> [coinOf oldPaymentId (Just 700000) (externalAddr 1) 10000],
       fakeRawTransactions =
         fakeRawTransactions twoPaymentsStore
-          <> [(fakeTxHash 4, fundingTx 4 [(externalAddr 1, 10000)])]
+          <> [(oldPaymentId, fundingTx 4 [(externalAddr 1, 10000)])]
     }
 
 -- | The old payment of 10000 to externalAddr 1 at a place between the two
@@ -3121,10 +3201,10 @@ latePaymentStore =
   oldPaymentStore
     { fakeTxRefs =
         fakeTxRefs twoPaymentsStore
-          <> [(externalAddr 1, [Store.TxRef lateBlock (fakeTxHash 4)])],
+          <> [(externalAddr 1, [Store.TxRef lateBlock oldPaymentId])],
       fakeTransactions =
         fakeTransactions twoPaymentsStore
-          <> [incomingTx (fakeTxHash 4) lateBlock (externalAddr 1) 10000]
+          <> [incomingTx oldPaymentId lateBlock (externalAddr 1) 10000]
     }
   where
     lateBlock = Store.BlockRef 800001 5
@@ -3137,21 +3217,21 @@ threePaymentsStore =
     { fakeBalances = [Store.Balance (externalAddr 0) 90000 0 3 3 90000],
       fakeTxRefs =
         [ ( externalAddr 0,
-            [ Store.TxRef (Store.BlockRef 800002 1) (fakeTxHash 3),
-              Store.TxRef (Store.BlockRef 800001 5) (fakeTxHash 6),
-              Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 2)
+            [ Store.TxRef (Store.BlockRef 800002 1) paid20000Id,
+              Store.TxRef (Store.BlockRef 800001 5) paid40000Id,
+              Store.TxRef (Store.BlockRef 800001 1) paid30000Id
             ]
           )
         ],
       fakeTransactions =
         fakeTransactions twoPaymentsStore
-          <> [incomingTx (fakeTxHash 6) (Store.BlockRef 800001 5) (externalAddr 0) 40000],
+          <> [incomingTx paid40000Id (Store.BlockRef 800001 5) (externalAddr 0) 40000],
       fakeUnspents =
         fakeUnspents twoPaymentsStore
-          <> [coinOf (fakeTxHash 6) (Just 800001) (externalAddr 0) 40000],
+          <> [coinOf paid40000Id (Just 800001) (externalAddr 0) 40000],
       fakeRawTransactions =
         fakeRawTransactions twoPaymentsStore
-          <> [(fakeTxHash 6, fundingTx 6 [(externalAddr 0, 40000)])]
+          <> [(paid40000Id, fundingTx 6 [(externalAddr 0, 40000)])]
     }
 
 -- | After a reorganisation that left transaction 6 out of the chain, and
@@ -3172,18 +3252,18 @@ backInMempoolStore =
       fakeBalances = [Store.Balance (externalAddr 0) 50000 40000 3 3 90000],
       fakeTxRefs =
         [ ( externalAddr 0,
-            [ Store.TxRef (Store.MemRef 1700000000) (fakeTxHash 6),
-              Store.TxRef (Store.BlockRef 800002 1) (fakeTxHash 3),
-              Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 2)
+            [ Store.TxRef (Store.MemRef 1700000000) paid40000Id,
+              Store.TxRef (Store.BlockRef 800002 1) paid20000Id,
+              Store.TxRef (Store.BlockRef 800001 1) paid30000Id
             ]
           )
         ],
       fakeTransactions =
         fakeTransactions twoPaymentsStore
-          <> [incomingTx (fakeTxHash 6) (Store.MemRef 1700000000) (externalAddr 0) 40000],
+          <> [incomingTx paid40000Id (Store.MemRef 1700000000) (externalAddr 0) 40000],
       fakeUnspents =
         fakeUnspents twoPaymentsStore
-          <> [coinOf (fakeTxHash 6) Nothing (externalAddr 0) 40000]
+          <> [coinOf paid40000Id Nothing (externalAddr 0) 40000]
     }
 
 -- | The two payments, with transaction 8 spending the coin of the 20000 on
@@ -3195,15 +3275,15 @@ spentPaymentStore =
       fakeTxRefs =
         [ ( externalAddr 0,
             [ Store.TxRef (Store.BlockRef 800002 5) (fakeTxHash 8),
-              Store.TxRef (Store.BlockRef 800002 1) (fakeTxHash 3),
-              Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 2)
+              Store.TxRef (Store.BlockRef 800002 1) paid20000Id,
+              Store.TxRef (Store.BlockRef 800001 1) paid30000Id
             ]
           )
         ],
       fakeTransactions =
         fakeTransactions twoPaymentsStore
-          <> [spendingStoreTx (fakeTxHash 8) (Store.BlockRef 800002 5) (fakeTxHash 3, 0) (externalAddr 0) [(otherAddr 0, 19000)]],
-      fakeUnspents = [coinOf (fakeTxHash 2) (Just 800001) (externalAddr 0) 30000]
+          <> [spendingStoreTx (fakeTxHash 8) (Store.BlockRef 800002 5) (paid20000Id, 0) (externalAddr 0) [(otherAddr 0, 19000)]],
+      fakeUnspents = [coinOf paid30000Id (Just 800001) (externalAddr 0) 30000]
     }
 
 -- | 'spentPaymentStore' with the block in another order: the spending,
@@ -3214,16 +3294,16 @@ spentBeforePaidStore =
   spentPaymentStore
     { fakeTxRefs =
         [ ( externalAddr 0,
-            [ Store.TxRef (Store.BlockRef 800002 5) (fakeTxHash 3),
+            [ Store.TxRef (Store.BlockRef 800002 5) paid20000Id,
               Store.TxRef (Store.BlockRef 800002 1) (fakeTxHash 8),
-              Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 2)
+              Store.TxRef (Store.BlockRef 800001 1) paid30000Id
             ]
           )
         ],
       fakeTransactions =
-        [ incomingTx (fakeTxHash 2) (Store.BlockRef 800001 1) (externalAddr 0) 30000,
-          incomingTx (fakeTxHash 3) (Store.BlockRef 800002 5) (externalAddr 0) 20000,
-          spendingStoreTx (fakeTxHash 8) (Store.BlockRef 800002 1) (fakeTxHash 3, 0) (externalAddr 0) [(otherAddr 0, 19000)]
+        [ incomingTx paid30000Id (Store.BlockRef 800001 1) (externalAddr 0) 30000,
+          incomingTx paid20000Id (Store.BlockRef 800002 5) (externalAddr 0) 20000,
+          spendingStoreTx (fakeTxHash 8) (Store.BlockRef 800002 1) (paid20000Id, 0) (externalAddr 0) [(otherAddr 0, 19000)]
         ]
     }
 
@@ -3235,20 +3315,20 @@ rivalStore =
     { fakeBalances = [Store.Balance (externalAddr 0) 45000 0 2 2 45000],
       fakeTxRefs =
         [ ( externalAddr 0,
-            [ Store.TxRef (Store.BlockRef 800002 1) (fakeTxHash 9),
-              Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 2)
+            [ Store.TxRef (Store.BlockRef 800002 1) rivalId,
+              Store.TxRef (Store.BlockRef 800001 1) paid30000Id
             ]
           )
         ],
       fakeTransactions =
         fakeTransactions leftOutStore
-          <> [incomingTx (fakeTxHash 9) (Store.BlockRef 800002 1) (externalAddr 0) 15000],
+          <> [incomingTx rivalId (Store.BlockRef 800002 1) (externalAddr 0) 15000],
       fakeUnspents =
         fakeUnspents leftOutStore
-          <> [coinOf (fakeTxHash 9) (Just 800002) (externalAddr 0) 15000],
+          <> [coinOf rivalId (Just 800002) (externalAddr 0) 15000],
       fakeRawTransactions =
         fakeRawTransactions twoPaymentsStore
-          <> [(fakeTxHash 9, fundingTx 9 [(externalAddr 0, 15000)])]
+          <> [(rivalId, fundingTx 9 [(externalAddr 0, 15000)])]
     }
 
 -- | After a reorganisation that moved the payment of 20000 within its
@@ -3260,14 +3340,14 @@ oneMovedStore =
       fakeBlocks = [blockAt 800002 9, blockAt 800003 7],
       fakeTxRefs =
         [ ( externalAddr 0,
-            [ Store.TxRef (Store.BlockRef 800002 4) (fakeTxHash 3),
-              Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 2)
+            [ Store.TxRef (Store.BlockRef 800002 4) paid20000Id,
+              Store.TxRef (Store.BlockRef 800001 1) paid30000Id
             ]
           )
         ],
       fakeTransactions =
-        [ incomingTx (fakeTxHash 2) (Store.BlockRef 800001 1) (externalAddr 0) 30000,
-          incomingTx (fakeTxHash 3) (Store.BlockRef 800002 4) (externalAddr 0) 20000
+        [ incomingTx paid30000Id (Store.BlockRef 800001 1) (externalAddr 0) 30000,
+          incomingTx paid20000Id (Store.BlockRef 800002 4) (externalAddr 0) 20000
         ]
     }
 
@@ -3279,27 +3359,27 @@ twoUnconfirmedStore =
     { fakeBalances = [Store.Balance (externalAddr 0) 50000 15000 4 4 65000],
       fakeTxRefs =
         [ ( externalAddr 0,
-            [ Store.TxRef (Store.MemRef 1700000100) (fakeTxHash 7),
-              Store.TxRef (Store.MemRef 1700000000) (fakeTxHash 6),
-              Store.TxRef (Store.BlockRef 800002 1) (fakeTxHash 3),
-              Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 2)
+            [ Store.TxRef (Store.MemRef 1700000100) unconfirmed5000Id,
+              Store.TxRef (Store.MemRef 1700000000) unconfirmed10000Id,
+              Store.TxRef (Store.BlockRef 800002 1) paid20000Id,
+              Store.TxRef (Store.BlockRef 800001 1) paid30000Id
             ]
           )
         ],
       fakeTransactions =
         fakeTransactions twoPaymentsStore
-          <> [ incomingTx (fakeTxHash 6) (Store.MemRef 1700000000) (externalAddr 0) 10000,
-               incomingTx (fakeTxHash 7) (Store.MemRef 1700000100) (externalAddr 0) 5000
+          <> [ incomingTx unconfirmed10000Id (Store.MemRef 1700000000) (externalAddr 0) 10000,
+               incomingTx unconfirmed5000Id (Store.MemRef 1700000100) (externalAddr 0) 5000
              ],
       fakeUnspents =
         fakeUnspents twoPaymentsStore
-          <> [ coinOf (fakeTxHash 6) Nothing (externalAddr 0) 10000,
-               coinOf (fakeTxHash 7) Nothing (externalAddr 0) 5000
+          <> [ coinOf unconfirmed10000Id Nothing (externalAddr 0) 10000,
+               coinOf unconfirmed5000Id Nothing (externalAddr 0) 5000
              ],
       fakeRawTransactions =
         fakeRawTransactions twoPaymentsStore
-          <> [ (fakeTxHash 6, fundingTx 6 [(externalAddr 0, 10000)]),
-               (fakeTxHash 7, fundingTx 7 [(externalAddr 0, 5000)])
+          <> [ (unconfirmed10000Id, fundingTx 6 [(externalAddr 0, 10000)]),
+               (unconfirmed5000Id, fundingTx 7 [(externalAddr 0, 5000)])
              ]
     }
 
@@ -3311,20 +3391,20 @@ oneReplacedStore =
     { fakeBalances = [Store.Balance (externalAddr 0) 50000 5000 3 3 55000],
       fakeTxRefs =
         [ ( externalAddr 0,
-            [ Store.TxRef (Store.MemRef 1700000100) (fakeTxHash 7),
-              Store.TxRef (Store.BlockRef 800002 1) (fakeTxHash 3),
-              Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 2)
+            [ Store.TxRef (Store.MemRef 1700000100) unconfirmed5000Id,
+              Store.TxRef (Store.BlockRef 800002 1) paid20000Id,
+              Store.TxRef (Store.BlockRef 800001 1) paid30000Id
             ]
           )
         ],
       fakeTransactions =
         fakeTransactions twoPaymentsStore
-          <> [ replaced $ incomingTx (fakeTxHash 6) (Store.MemRef 1700000000) (externalAddr 0) 10000,
-               incomingTx (fakeTxHash 7) (Store.MemRef 1700000100) (externalAddr 0) 5000
+          <> [ replaced $ incomingTx unconfirmed10000Id (Store.MemRef 1700000000) (externalAddr 0) 10000,
+               incomingTx unconfirmed5000Id (Store.MemRef 1700000100) (externalAddr 0) 5000
              ],
       fakeUnspents =
         fakeUnspents twoPaymentsStore
-          <> [coinOf (fakeTxHash 7) Nothing (externalAddr 0) 5000]
+          <> [coinOf unconfirmed5000Id Nothing (externalAddr 0) 5000]
     }
 
 -- | Transaction 5 paid 30000 to externalAddr 0 and 20000 to externalAddr 1,
@@ -3337,10 +3417,10 @@ payoutStore =
       fakeLatestBlocks = [],
       fakeBlockTxs = [],
       fakeBalances = [Store.Balance (externalAddr 0) 30000 0 1 1 30000],
-      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 5)])],
-      fakeTransactions = [payoutTx (fakeTxHash 5) (Store.BlockRef 800000 1) [(externalAddr 0, 30000), (externalAddr 1, 20000)]],
-      fakeUnspents = [coinAt (fakeTxHash 5) 0 (Just 800000) (externalAddr 0) 30000],
-      fakeRawTransactions = [(fakeTxHash 5, fundingTx 5 [(externalAddr 0, 30000), (externalAddr 1, 20000)])]
+      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.BlockRef 800000 1) payoutId])],
+      fakeTransactions = [payoutTx payoutId (Store.BlockRef 800000 1) [(externalAddr 0, 30000), (externalAddr 1, 20000)]],
+      fakeUnspents = [coinAt payoutId 0 (Just 800000) (externalAddr 0) 30000],
+      fakeRawTransactions = [(payoutId, fundingTx 5 [(externalAddr 0, 30000), (externalAddr 1, 20000)])]
     }
 
 -- | The same store once the wallet asks about externalAddr 1 as well
@@ -3352,12 +3432,12 @@ payoutSeenStore =
           Store.Balance (externalAddr 1) 20000 0 1 1 20000
         ],
       fakeTxRefs =
-        [ (externalAddr 0, [Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 5)]),
-          (externalAddr 1, [Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 5)])
+        [ (externalAddr 0, [Store.TxRef (Store.BlockRef 800000 1) payoutId]),
+          (externalAddr 1, [Store.TxRef (Store.BlockRef 800000 1) payoutId])
         ],
       fakeUnspents =
-        [ coinAt (fakeTxHash 5) 0 (Just 800000) (externalAddr 0) 30000,
-          coinAt (fakeTxHash 5) 1 (Just 800000) (externalAddr 1) 20000
+        [ coinAt payoutId 0 (Just 800000) (externalAddr 0) 30000,
+          coinAt payoutId 1 (Just 800000) (externalAddr 1) 20000
         ]
     }
 
@@ -3369,9 +3449,9 @@ movedStore =
   paymentStore
     { fakeBest = blockAt 800003 7,
       fakeBlocks = [blockAt 800002 9, blockAt 800003 7],
-      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.BlockRef 800001 3) (fakeTxHash 1)])],
-      fakeTransactions = [incomingTx (fakeTxHash 1) (Store.BlockRef 800001 3) (externalAddr 0) 50000],
-      fakeUnspents = [coinOf (fakeTxHash 1) (Just 800001) (externalAddr 0) 50000]
+      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.BlockRef 800001 3) realPaymentId])],
+      fakeTransactions = [incomingTx realPaymentId (Store.BlockRef 800001 3) (externalAddr 0) 50000],
+      fakeUnspents = [coinOf realPaymentId (Just 800001) (externalAddr 0) 50000]
     }
 
 -- | After a reorganisation that left transaction 3 out of the chain
@@ -3381,9 +3461,9 @@ leftOutStore =
     { fakeBest = blockAt 800003 7,
       fakeBlocks = [blockAt 800002 9, blockAt 800003 7],
       fakeBalances = [Store.Balance (externalAddr 0) 30000 0 1 1 30000],
-      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 2)])],
-      fakeTransactions = [incomingTx (fakeTxHash 2) (Store.BlockRef 800001 1) (externalAddr 0) 30000],
-      fakeUnspents = [coinOf (fakeTxHash 2) (Just 800001) (externalAddr 0) 30000]
+      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.BlockRef 800001 1) paid30000Id])],
+      fakeTransactions = [incomingTx paid30000Id (Store.BlockRef 800001 1) (externalAddr 0) 30000],
+      fakeUnspents = [coinOf paid30000Id (Just 800001) (externalAddr 0) 30000]
     }
 
 -- | externalAddr 0 paid 1000 by each of two hundred transactions, all in
@@ -3396,13 +3476,14 @@ manyCoinsStore =
       fakeLatestBlocks = [],
       fakeBlockTxs = [],
       fakeBalances = [Store.Balance (externalAddr 0) 200000 0 200 200 200000],
-      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.BlockRef 800000 (fromIntegral i)) (fakeTxHash i) | i <- indexes])],
-      fakeTransactions = [incomingTx (fakeTxHash i) (Store.BlockRef 800000 (fromIntegral i)) (externalAddr 0) 1000 | i <- indexes],
-      fakeUnspents = [coinOf (fakeTxHash i) (Just 800000) (externalAddr 0) 1000 | i <- indexes],
-      fakeRawTransactions = [(fakeTxHash i, fundingTx i [(externalAddr 0, 1000)]) | i <- indexes]
+      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.BlockRef 800000 (fromIntegral i)) (paymentId i) | i <- indexes])],
+      fakeTransactions = [incomingTx (paymentId i) (Store.BlockRef 800000 (fromIntegral i)) (externalAddr 0) 1000 | i <- indexes],
+      fakeUnspents = [coinOf (paymentId i) (Just 800000) (externalAddr 0) 1000 | i <- indexes],
+      fakeRawTransactions = [(paymentId i, fundingTx i [(externalAddr 0, 1000)]) | i <- indexes]
     }
   where
     indexes = [1 .. 200] :: [Word8]
+    paymentId i = fundingId i [(externalAddr 0, 1000)]
 
 -- | externalAddr 0 to externalAddr 6 each paid 1000, by transactions 1 to
 -- 7 in block 800000: more addresses to list than the sync asks about at a
@@ -3415,10 +3496,10 @@ sevenAddressesStore =
       fakeLatestBlocks = [],
       fakeBlockTxs = [],
       fakeBalances = [Store.Balance addr 1000 0 1 1 1000 | (_, addr) <- payments],
-      fakeTxRefs = [(addr, [Store.TxRef (Store.BlockRef 800000 (fromIntegral i)) (fakeTxHash i)]) | (i, addr) <- payments],
-      fakeTransactions = [incomingTx (fakeTxHash i) (Store.BlockRef 800000 (fromIntegral i)) addr 1000 | (i, addr) <- payments],
-      fakeUnspents = [coinOf (fakeTxHash i) (Just 800000) addr 1000 | (i, addr) <- payments],
-      fakeRawTransactions = [(fakeTxHash i, fundingTx i [(addr, 1000)]) | (i, addr) <- payments]
+      fakeTxRefs = [(addr, [Store.TxRef (Store.BlockRef 800000 (fromIntegral i)) (fundingId i [(addr, 1000)])]) | (i, addr) <- payments],
+      fakeTransactions = [incomingTx (fundingId i [(addr, 1000)]) (Store.BlockRef 800000 (fromIntegral i)) addr 1000 | (i, addr) <- payments],
+      fakeUnspents = [coinOf (fundingId i [(addr, 1000)]) (Just 800000) addr 1000 | (i, addr) <- payments],
+      fakeRawTransactions = [(fundingId i [(addr, 1000)], fundingTx i [(addr, 1000)]) | (i, addr) <- payments]
     }
   where
     -- Transaction i paid externalAddr (i - 1)
@@ -3432,20 +3513,7 @@ realPaymentTx = fundingTx 1 [(externalAddr 0, 50000)]
 realPaymentId :: TxHash
 realPaymentId = txHash realPaymentTx
 
--- | The payment listed under the hash of its raw transaction, as a real
--- store lists it: the sync can then tell that it has the raw transaction
-realPaymentStore :: FakeStore
-realPaymentStore =
-  paymentStore
-    { fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.BlockRef 800000 1) tid])],
-      fakeTransactions = [incomingTx tid (Store.BlockRef 800000 1) (externalAddr 0) 50000],
-      fakeUnspents = [coinOf tid (Just 800000) (externalAddr 0) 50000],
-      fakeRawTransactions = [(tid, realPaymentTx)]
-    }
-  where
-    tid = realPaymentId
-
--- | After a reorganisation that left the payment of 'realPaymentStore' out
+-- | After a reorganisation that left the payment of 'paymentStore' out
 -- of the chain for good. Block 800002 of the first chain is off the main
 -- chain, and the store has nothing of the payment: a store forgets a
 -- transaction that a reorganisation replaced.
@@ -3527,7 +3595,7 @@ realPayoutAllSpentStore =
     payoutRef = Store.TxRef (Store.BlockRef 800000 1) tid
     spendRef n = Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash n)
 
--- | The wallet's own payment from the coin of 'realPaymentStore', signed:
+-- | The wallet's own payment from the coin of 'paymentStore', signed:
 -- 40000 to otherAddr 0 and 9000 of change to internalAddr 0, 1000 of fee
 changeSpendTx :: Tx
 changeSpendTx =
@@ -3559,17 +3627,17 @@ changeSpentAgainTx =
         []
         noLabel
 
--- | The chain of 'realPaymentStore', for a store that serves a chain
+-- | The chain of 'paymentStore', for a store that serves a chain
 -- ('chainStore'): the payment of 50000 to externalAddr 0 in block 800000,
 -- under the best block 800002, and an empty mempool
 realPaymentChain :: Chain
 realPaymentChain = Chain 800002 [(realPaymentTx, Just 800000)]
 
--- | The payment of 'realPaymentStore' spent by 'changeSpendTx', confirmed
+-- | The payment of 'paymentStore' spent by 'changeSpendTx', confirmed
 -- at height 800001: the coin is gone, the change is a coin at internalAddr 0
 changeSpentStore :: FakeStore
 changeSpentStore =
-  realPaymentStore
+  paymentStore
     { fakeBalances =
         [ Store.Balance (externalAddr 0) 0 0 0 2 50000,
           Store.Balance (internalAddr 0) 9000 0 1 1 9000
@@ -3601,20 +3669,20 @@ twoWalletsStore =
           Store.Balance externalAddr2 30000 0 1 1 30000
         ],
       fakeTxRefs =
-        [ (externalAddr 0, [Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 1)]),
-          (externalAddr2, [Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 2)])
+        [ (externalAddr 0, [Store.TxRef (Store.BlockRef 800000 1) realPaymentId]),
+          (externalAddr2, [Store.TxRef (Store.BlockRef 800001 1) secondWalletPaymentId])
         ],
       fakeTransactions =
-        [ incomingTx (fakeTxHash 1) (Store.BlockRef 800000 1) (externalAddr 0) 50000,
-          incomingTx (fakeTxHash 2) (Store.BlockRef 800001 1) externalAddr2 30000
+        [ incomingTx realPaymentId (Store.BlockRef 800000 1) (externalAddr 0) 50000,
+          incomingTx secondWalletPaymentId (Store.BlockRef 800001 1) externalAddr2 30000
         ],
       fakeUnspents =
-        [ coinOf (fakeTxHash 1) (Just 800000) (externalAddr 0) 50000,
-          coinOf (fakeTxHash 2) (Just 800001) externalAddr2 30000
+        [ coinOf realPaymentId (Just 800000) (externalAddr 0) 50000,
+          coinOf secondWalletPaymentId (Just 800001) externalAddr2 30000
         ],
       fakeRawTransactions =
-        [ (fakeTxHash 1, fundingTx 1 [(externalAddr 0, 50000)]),
-          (fakeTxHash 2, fundingTx 2 [(externalAddr2, 30000)])
+        [ (realPaymentId, fundingTx 1 [(externalAddr 0, 50000)]),
+          (secondWalletPaymentId, fundingTx 2 [(externalAddr2, 30000)])
         ]
     }
 
@@ -3627,16 +3695,16 @@ secondMovedStore =
     { fakeBest = blockAt 800003 7,
       fakeBlocks = [blockAt 800002 9, blockAt 800003 7],
       fakeTxRefs =
-        [ (externalAddr 0, [Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 1)]),
-          (externalAddr2, [Store.TxRef (Store.BlockRef 800003 3) (fakeTxHash 2)])
+        [ (externalAddr 0, [Store.TxRef (Store.BlockRef 800000 1) realPaymentId]),
+          (externalAddr2, [Store.TxRef (Store.BlockRef 800003 3) secondWalletPaymentId])
         ],
       fakeTransactions =
-        [ incomingTx (fakeTxHash 1) (Store.BlockRef 800000 1) (externalAddr 0) 50000,
-          incomingTx (fakeTxHash 2) (Store.BlockRef 800003 3) externalAddr2 30000
+        [ incomingTx realPaymentId (Store.BlockRef 800000 1) (externalAddr 0) 50000,
+          incomingTx secondWalletPaymentId (Store.BlockRef 800003 3) externalAddr2 30000
         ],
       fakeUnspents =
-        [ coinOf (fakeTxHash 1) (Just 800000) (externalAddr 0) 50000,
-          coinOf (fakeTxHash 2) (Just 800003) externalAddr2 30000
+        [ coinOf realPaymentId (Just 800000) (externalAddr 0) 50000,
+          coinOf secondWalletPaymentId (Just 800003) externalAddr2 30000
         ]
     }
 
@@ -3648,9 +3716,9 @@ secondLeftOutStore =
     { fakeBest = blockAt 800003 7,
       fakeBlocks = [blockAt 800002 9, blockAt 800003 7],
       fakeBalances = [Store.Balance (externalAddr 0) 50000 0 1 1 50000],
-      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 1)])],
-      fakeTransactions = [incomingTx (fakeTxHash 1) (Store.BlockRef 800000 1) (externalAddr 0) 50000],
-      fakeUnspents = [coinOf (fakeTxHash 1) (Just 800000) (externalAddr 0) 50000]
+      fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.BlockRef 800000 1) realPaymentId])],
+      fakeTransactions = [incomingTx realPaymentId (Store.BlockRef 800000 1) (externalAddr 0) 50000],
+      fakeUnspents = [coinOf realPaymentId (Just 800000) (externalAddr 0) 50000]
     }
 
 -- | A payment of 50000 to the first address of the Bitcoin Cash account,
@@ -3659,10 +3727,10 @@ cashPaymentStore :: FakeStore
 cashPaymentStore =
   emptyStore
     { fakeBalances = [Store.Balance bchExternalAddr 50000 0 1 1 50000],
-      fakeTxRefs = [(bchExternalAddr, [Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 1)])],
-      fakeTransactions = [incomingTx (fakeTxHash 1) (Store.BlockRef 800000 1) bchExternalAddr 50000],
-      fakeUnspents = [coinOf (fakeTxHash 1) (Just 800000) bchExternalAddr 50000],
-      fakeRawTransactions = [(fakeTxHash 1, fundingTx 1 [(bchExternalAddr, 50000)])]
+      fakeTxRefs = [(bchExternalAddr, [Store.TxRef (Store.BlockRef 800000 1) cashPaymentId])],
+      fakeTransactions = [incomingTx cashPaymentId (Store.BlockRef 800000 1) bchExternalAddr 50000],
+      fakeUnspents = [coinOf cashPaymentId (Just 800000) bchExternalAddr 50000],
+      fakeRawTransactions = [(cashPaymentId, fundingTx 1 [(bchExternalAddr, 50000)])]
     }
 
 -- | The payments of 'discoveredStore': the address paid, the amount, the
@@ -3690,18 +3758,23 @@ discoveredStore =
     paid = discoveredPayments
 
 -- | Payments of the given amounts to the given addresses, one transaction
--- each, numbered from 1, all confirmed in block 800000
+-- each, numbered from 1, all confirmed in block 800000, each listed under
+-- the hash of its raw transaction ('paidStoreId')
 paidStore :: [(Address, Word64)] -> FakeStore
 paidStore paid =
   emptyStore
     { fakeBalances = [Store.Balance addr amount 0 1 1 amount | (addr, amount, _) <- numbered],
-      fakeTxRefs = [(addr, [Store.TxRef (Store.BlockRef 800000 (fromIntegral n)) (fakeTxHash n)]) | (addr, _, n) <- numbered],
-      fakeTransactions = [incomingTx (fakeTxHash n) (Store.BlockRef 800000 (fromIntegral n)) addr amount | (addr, amount, n) <- numbered],
-      fakeUnspents = [coinOf (fakeTxHash n) (Just 800000) addr (fromIntegral amount) | (addr, amount, n) <- numbered],
-      fakeRawTransactions = [(fakeTxHash n, fundingTx n [(addr, fromIntegral amount)]) | (addr, amount, n) <- numbered]
+      fakeTxRefs = [(addr, [Store.TxRef (Store.BlockRef 800000 (fromIntegral n)) (paidStoreId n addr amount)]) | (addr, amount, n) <- numbered],
+      fakeTransactions = [incomingTx (paidStoreId n addr amount) (Store.BlockRef 800000 (fromIntegral n)) addr amount | (addr, amount, n) <- numbered],
+      fakeUnspents = [coinOf (paidStoreId n addr amount) (Just 800000) addr (fromIntegral amount) | (addr, amount, n) <- numbered],
+      fakeRawTransactions = [(paidStoreId n addr amount, fundingTx n [(addr, fromIntegral amount)]) | (addr, amount, n) <- numbered]
     }
   where
     numbered = [(addr, amount, n) | ((addr, amount), n) <- zip paid [1 :: Word8 ..]]
+
+-- | The id of payment n of 'paidStore', which pays the address the amount
+paidStoreId :: Word8 -> Address -> Word64 -> TxHash
+paidStoreId n addr amount = fundingId n [(addr, fromIntegral amount)]
 
 -- | A store that lists the coin of the payment but has no raw transaction
 -- for it
@@ -3738,7 +3811,7 @@ pendingTx =
         []
         noLabel
 
--- | The coin of 'realPaymentStore' spent to otherAddr 0, with its signing
+-- | The coin of 'paymentStore' spent to otherAddr 0, with its signing
 -- data as the wallet keeps it, signed
 signedSpend :: TxSignData
 signedSpend = signedByWallet unsignedSpend
@@ -3755,12 +3828,12 @@ unsignedSpend =
     []
     noLabel
 
--- | The payment of 'realPaymentStore' spent by somebody else's transaction
+-- | The payment of 'paymentStore' spent by somebody else's transaction
 -- 8, confirmed at height 800001: the coin is gone, and the store names
 -- transaction 8 as the spender of the payment's output
 spentElsewhereStore :: FakeStore
 spentElsewhereStore =
-  realPaymentStore
+  paymentStore
     { fakeBalances = [Store.Balance (externalAddr 0) 0 0 0 2 50000],
       fakeTxRefs =
         [ ( externalAddr 0,
@@ -3777,13 +3850,13 @@ spentElsewhereStore =
     }
 
 -- | The pending transaction has reached the store
--- | The payment of 'realPaymentStore' spent by the transaction of
+-- | The payment of 'paymentStore' spent by the transaction of
 -- 'signedSpend' under another id, 9, confirmed at height 800001: a miner
 -- re-encoded its signatures. Its inputs and outputs are those of the
 -- transaction the wallet signed, and so is its nosigHash.
 malleatedStore :: FakeStore
 malleatedStore =
-  realPaymentStore
+  paymentStore
     { fakeBalances = [Store.Balance (externalAddr 0) 0 0 0 2 50000],
       fakeTxRefs =
         [ ( externalAddr 0,
@@ -3799,7 +3872,7 @@ malleatedStore =
       fakeUnspents = []
     }
 
--- | The coin of 'realPaymentStore' swept by the other portfolio, portfolio
+-- | The coin of 'paymentStore' swept by the other portfolio, portfolio
 -- 0 of the second test wallet, to its first receiving address, less a fee
 -- of 1000
 sweepToOther :: TxSignData
@@ -3851,20 +3924,20 @@ bothAccountsStore =
           Store.Balance (segwitExternalAddr 0) 30000 0 1 1 30000
         ],
       fakeTxRefs =
-        [ (externalAddr 0, [Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 1)]),
-          (segwitExternalAddr 0, [Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 2)])
+        [ (externalAddr 0, [Store.TxRef (Store.BlockRef 800000 1) realPaymentId]),
+          (segwitExternalAddr 0, [Store.TxRef (Store.BlockRef 800001 1) segwitPaymentId])
         ],
       fakeTransactions =
-        [ incomingTx (fakeTxHash 1) (Store.BlockRef 800000 1) (externalAddr 0) 50000,
-          incomingTx (fakeTxHash 2) (Store.BlockRef 800001 1) (segwitExternalAddr 0) 30000
+        [ incomingTx realPaymentId (Store.BlockRef 800000 1) (externalAddr 0) 50000,
+          incomingTx segwitPaymentId (Store.BlockRef 800001 1) (segwitExternalAddr 0) 30000
         ],
       fakeUnspents =
-        [ coinOf (fakeTxHash 1) (Just 800000) (externalAddr 0) 50000,
-          coinOf (fakeTxHash 2) (Just 800001) (segwitExternalAddr 0) 30000
+        [ coinOf realPaymentId (Just 800000) (externalAddr 0) 50000,
+          coinOf segwitPaymentId (Just 800001) (segwitExternalAddr 0) 30000
         ],
       fakeRawTransactions =
-        [ (fakeTxHash 1, fundingTx 1 [(externalAddr 0, 50000)]),
-          (fakeTxHash 2, fundingTx 2 [(segwitExternalAddr 0, 30000)])
+        [ (realPaymentId, fundingTx 1 [(externalAddr 0, 50000)]),
+          (segwitPaymentId, fundingTx 2 [(segwitExternalAddr 0, 30000)])
         ]
     }
 
@@ -3883,15 +3956,15 @@ movedToSegwitStore =
           (segwitExternalAddr 0, [moveRef])
         ],
       fakeTransactions =
-        [ incomingTx (fakeTxHash 1) (Store.BlockRef 800000 1) (externalAddr 0) 50000,
-          spendingStoreTx (fakeTxHash 2) (Store.BlockRef 800001 1) (fakeTxHash 1, 0) (externalAddr 0) [(segwitExternalAddr 0, 49000)]
+        [ incomingTx realPaymentId (Store.BlockRef 800000 1) (externalAddr 0) 50000,
+          spendingStoreTx movedToSegwitId (Store.BlockRef 800001 1) (realPaymentId, 0) (externalAddr 0) [(segwitExternalAddr 0, 49000)]
         ],
-      fakeUnspents = [coinOf (fakeTxHash 2) (Just 800001) (segwitExternalAddr 0) 49000],
-      fakeRawTransactions = [(fakeTxHash 2, fundingTx 2 [(segwitExternalAddr 0, 49000)])]
+      fakeUnspents = [coinOf movedToSegwitId (Just 800001) (segwitExternalAddr 0) 49000],
+      fakeRawTransactions = [(movedToSegwitId, fundingTx 2 [(segwitExternalAddr 0, 49000)])]
     }
   where
-    paymentRef = Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 1)
-    moveRef = Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 2)
+    paymentRef = Store.TxRef (Store.BlockRef 800000 1) realPaymentId
+    moveRef = Store.TxRef (Store.BlockRef 800001 1) movedToSegwitId
 
 -- | externalAddr 0 paid 50000 by transaction 1 and segwitExternalAddr 0
 -- paid 30000 by transaction 2, at height 800000, then both coins spent
@@ -3906,25 +3979,25 @@ spentTogetherStore =
           Store.Balance (internalAddr 0) 9000 0 1 1 9000
         ],
       fakeTxRefs =
-        [ (externalAddr 0, [spendRef, Store.TxRef (Store.BlockRef 800000 1) (fakeTxHash 1)]),
-          (segwitExternalAddr 0, [spendRef, Store.TxRef (Store.BlockRef 800000 2) (fakeTxHash 2)]),
+        [ (externalAddr 0, [spendRef, Store.TxRef (Store.BlockRef 800000 1) realPaymentId]),
+          (segwitExternalAddr 0, [spendRef, Store.TxRef (Store.BlockRef 800000 2) segwitPaymentId]),
           (internalAddr 0, [spendRef])
         ],
       fakeTransactions =
-        [ incomingTx (fakeTxHash 1) (Store.BlockRef 800000 1) (externalAddr 0) 50000,
-          incomingTx (fakeTxHash 2) (Store.BlockRef 800000 2) (segwitExternalAddr 0) 30000,
+        [ incomingTx realPaymentId (Store.BlockRef 800000 1) (externalAddr 0) 50000,
+          incomingTx segwitPaymentId (Store.BlockRef 800000 2) (segwitExternalAddr 0) 30000,
           storeTx
-            (fakeTxHash 3)
+            spentTogetherId
             (Store.BlockRef 800001 1)
-            [inputFrom (fakeTxHash 1, 0) (externalAddr 0) 50000, inputFrom (fakeTxHash 2, 0) (segwitExternalAddr 0) 30000]
+            [inputFrom (realPaymentId, 0) (externalAddr 0) 50000, inputFrom (segwitPaymentId, 0) (segwitExternalAddr 0) 30000]
             [outputTo (otherAddr 0) 70000, outputTo (internalAddr 0) 9000]
             1000
         ],
-      fakeUnspents = [coinAt (fakeTxHash 3) 1 (Just 800001) (internalAddr 0) 9000],
-      fakeRawTransactions = [(fakeTxHash 3, fundingTx 3 [(otherAddr 0, 70000), (internalAddr 0, 9000)])]
+      fakeUnspents = [coinAt spentTogetherId 1 (Just 800001) (internalAddr 0) 9000],
+      fakeRawTransactions = [(spentTogetherId, fundingTx 3 [(otherAddr 0, 70000), (internalAddr 0, 9000)])]
     }
   where
-    spendRef = Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 3)
+    spendRef = Store.TxRef (Store.BlockRef 800001 1) spentTogetherId
 
 {- The test networks -}
 
@@ -3945,6 +4018,10 @@ testnetAddress = fromMaybe (error "testnetAddress") . textToAddr btcTestnet3
 testnetStore :: FakeStore
 testnetStore = paidStore [(testnetExternalAddr, 50000)]
 
+-- | The id of the payment of 'testnetStore'
+testnetPaymentId :: TxHash
+testnetPaymentId = paidStoreId 1 testnetExternalAddr 50000
+
 -- | The store of btctest4: 'testnetExternalAddr1' paid 30000 by
 -- transaction 7, confirmed at height 800001, on a chain whose best block
 -- is at 800003
@@ -3954,10 +4031,10 @@ testnet4Store =
     { fakeBest = blockAt 800003 7,
       fakeBlocks = [blockAt 800003 7],
       fakeBalances = [Store.Balance testnetExternalAddr1 30000 0 1 1 30000],
-      fakeTxRefs = [(testnetExternalAddr1, [Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 7)])],
-      fakeTransactions = [incomingTx (fakeTxHash 7) (Store.BlockRef 800001 1) testnetExternalAddr1 30000],
-      fakeUnspents = [coinOf (fakeTxHash 7) (Just 800001) testnetExternalAddr1 30000],
-      fakeRawTransactions = [(fakeTxHash 7, fundingTx 7 [(testnetExternalAddr1, 30000)])]
+      fakeTxRefs = [(testnetExternalAddr1, [Store.TxRef (Store.BlockRef 800001 1) testnet4PaymentId])],
+      fakeTransactions = [incomingTx testnet4PaymentId (Store.BlockRef 800001 1) testnetExternalAddr1 30000],
+      fakeUnspents = [coinOf testnet4PaymentId (Just 800001) testnetExternalAddr1 30000],
+      fakeRawTransactions = [(testnet4PaymentId, fundingTx 7 [(testnetExternalAddr1, 30000)])]
     }
 
 {- The portfolios of the test seed -}

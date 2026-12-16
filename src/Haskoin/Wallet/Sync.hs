@@ -44,7 +44,7 @@ import qualified Data.Set as Set
 import Data.String.Conversions (cs)
 import Data.Text (Text)
 import Data.Time (getCurrentTime)
-import Data.Word (Word64)
+import Data.Word (Word32, Word64)
 import Haskoin
 import qualified Haskoin.Store.Data as Store
 import Haskoin.Wallet.Config
@@ -714,7 +714,7 @@ sync cfg plainStore pool mode watch = do
         return (transactionsToFetch known addrBals listings, Map.keysSet known)
   txs <- fromStore $ storeTransactions store toFetch
   refusedAnswer store $ askedFor toFetch txs
-  refusedAnswer store $ mapM_ weighed txs
+  refusedAnswer store $ mapM_ possibleTransaction txs
   -- Each transaction with its summary and the raw transaction to keep
   let stored =
         [ (tx, summary, rawToKeep tx.block summary (Store.transactionData tx))
@@ -905,7 +905,7 @@ chainRefusalMessage host net refusal = case refusal of
     wayOn =
       "hw did not sync "
         <> net.name
-        <> " with it. If the chain of this store is the right one, as after a test network was reset, follow it with:\n  hw sync --network "
+        <> " with it. If the chain of this store is the right one, as after a test network was reset or when the server of the last sync was wrong, follow it with:\n  hw sync --network "
         <> net.name
         <> " --new-chain"
 
@@ -977,12 +977,20 @@ askedFor asked txs =
     [] -> Right ()
     tid : _ -> Left ("The store returned a transaction it was not asked for: " <> cs (txHashToHex tid))
 
--- | Refuse a transaction the store reports of weight 0: no transaction
--- weighs nothing, and the fee rate of its summary would divide by it
-weighed :: Store.Transaction -> Either String ()
-weighed tx
-  | tx.weight == 0 = Left ("The store reports a weight of 0 for the transaction " <> cs (txHashToHex tx.txid))
+-- | Refuse a transaction the store reports with a figure that no
+-- transaction has: a weight of 0, by which the fee rate of its summary
+-- would divide, or a time past 4294967295 (2^32 - 1), the latest that a
+-- block header can hold. The time of a transaction is that of its block,
+-- or when the store saw it. hw keeps it, and the clock of the computer
+-- cannot show a time as far as 2^63: every listing of the history would
+-- fail on it.
+possibleTransaction :: Store.Transaction -> Either String ()
+possibleTransaction tx
+  | tx.weight == 0 = Left ("The store reports a weight of 0 for the transaction " <> named)
+  | tx.timestamp > fromIntegral (maxBound :: Word32) = Left ("The store reports the time " <> show tx.timestamp <> " for the transaction " <> named <> ", later than any block can be mined")
   | otherwise = Right ()
+  where
+    named = cs (txHashToHex tx.txid)
 
 -- | Refuse a raw transaction that does not hash to the id the store
 -- lists it under. The sync keeps the raw transaction of an unconfirmed
@@ -1119,9 +1127,11 @@ resumeDropped store pool full gone = do
 -- transactions they come from, which signing needs. A raw transaction
 -- never changes, so the ones already stored are not fetched again. A full sync checks them
 -- instead, and fetches those that went wrong in the database. The raw
--- transactions are stored first, and a coin they do not pay as the store
--- reports it is refused before any coin is stored ('checkListedCoins'):
--- its value is what the builders count on. Each account of the pool then
+-- transactions are stored first, each the one asked for
+-- ('rawTransactions'), so that every coin has its own. A coin its
+-- transaction does not pay as the store reports it is refused before any
+-- coin is stored ('checkListedCoins'): its value is what the views show
+-- and what the builders count on. Each account of the pool then
 -- takes the coins at its own addresses.
 syncCoins :: (MonadUnliftIO m) => Store -> Pool -> Bool -> [Store.Balance] -> ExceptT String (DB m) Refreshed
 syncCoins store pool full lookedAt = do
@@ -1134,7 +1144,7 @@ syncCoins store pool full lookedAt = do
       Left ("The store counts " <> show counted <> " coins for the addresses to update but listed " <> show (length unspents))
   let parents = nubOrd $ (.outpoint.hash) <$> unspents
   wanted <- lift $ if full then unsoundRawTxs parents else missingRawTxs parents
-  rawTxs <- answeredBy store $ fromStore $ rawTransactions store wanted
+  rawTxs <- fromStore $ rawTransactions store wanted
   lift $ forM_ rawTxs insertRawTx
   refusedAnswer store =<< checkListedCoins unspents
   -- Each coin takes the time of the summary of its transaction, which the

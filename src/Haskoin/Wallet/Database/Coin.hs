@@ -117,6 +117,7 @@ module Haskoin.Wallet.Database.Coin
     checkCoinOutput,
     checkListedCoins,
     checkCoinsPaid,
+    coinsByParent,
     coinParents,
     coinsSpentBy,
     Refreshed (..),
@@ -1018,9 +1019,11 @@ coinbaseMaturity :: Natural
 coinbaseMaturity = 100
 
 -- | Whether the transaction is a coinbase, as the raw transaction stored for
--- its coins shows. One whose raw transaction is missing counts as an
--- ordinary transaction: the builder needs the raw transaction of every coin
--- it spends, and fails without it.
+-- its coins shows. The sync stores the raw transaction of every coin
+-- before the coin ('checkListedCoins'). A coin without one, which only a
+-- database written apart from the sync holds, counts as ordinary: the
+-- builder needs the raw transaction of every coin it spends, and fails
+-- without it.
 isCoinbaseTx :: (MonadUnliftIO m) => TxHash -> ExceptT String (DB m) Bool
 isCoinbaseTx tid = maybe False coinbase <$> lookupRawTx tid
   where
@@ -1245,20 +1248,18 @@ checkCoinOutput parent coin = do
 -- | Whether the raw transaction stored under the hash of its outpoint
 -- pays each coin the store lists ('checkCoinOutput'): Left the reason to
 -- refuse the answer of the store, for the first coin it does not pay. The
--- sync asks this once it has stored the raw transactions, before it
--- stores a coin. A coin whose raw transaction is not stored is not
--- checked: no builder spends it, since signing needs the raw transaction.
+-- sync asks this once it has stored the raw transactions, each checked
+-- against the id it was asked under
+-- ('Haskoin.Wallet.Store.rawTransactions'), before it stores a coin. So
+-- every coin is checked, and its value is the one its transaction pays,
+-- in the views as in the payments.
 --
 -- The refusal is given, not thrown: it is a failure of the store, which
 -- the sync tells the store of ('Haskoin.Wallet.Store.refusedAnswer').
--- A failure of the action itself is one of the database: a stored raw
--- transaction that does not read.
+-- A failure of the action itself is one of the database: a raw
+-- transaction that is not stored, or that does not read.
 checkListedCoins :: (MonadUnliftIO m) => [Store.Unspent] -> ExceptT String (DB m) (Either String ())
-checkListedCoins coins = do
-  checks <- forM coins $ \coin -> do
-    parentM <- lookupRawTx coin.outpoint.hash
-    return $ maybe (Right ()) (`checkCoinOutput` coin) parentM
-  return (sequence_ checks)
+checkListedCoins coins = checkCoinsPaid <$> storedParents coins
 
 -- | The transactions the coins come from, each once, in the order of the
 -- coins, as a builder puts them in the signing data: read from the
@@ -1266,22 +1267,31 @@ checkListedCoins coins = do
 -- so that no transaction is built on a value that a store got wrong.
 coinParents :: (MonadUnliftIO m) => [Store.Unspent] -> ExceptT String (DB m) [Tx]
 coinParents coins = do
-  parents <- mapM getRawTx $ nubOrd $ (.outpoint.hash) <$> coins
-  liftEither $ checkCoinsPaid parents coins
-  return parents
+  paid <- storedParents coins
+  liftEither $ checkCoinsPaid paid
+  return (fst <$> paid)
 
--- | Refuse a coin whose transaction is not among the transactions given,
--- by its hash, or does not pay it ('checkCoinOutput'): for coins and
--- transactions that come from the store together, as those of a sweep
-checkCoinsPaid :: [Tx] -> [Store.Unspent] -> Either String ()
-checkCoinsPaid parents coins =
-  forM_ coins $ \coin -> do
-    parent <-
-      maybe (Left ("The store gave no transaction of the coin " <> coinText coin.outpoint)) Right $
-        Map.lookup coin.outpoint.hash byHash
-    checkCoinOutput parent coin
+-- | The stored transaction of each of the coins, with the coins that come
+-- from it ('coinsByParent'). A coin whose raw transaction is not stored
+-- fails, as a failure of the database: the sync stores it before the coin.
+storedParents :: (MonadUnliftIO m) => [Store.Unspent] -> ExceptT String (DB m) [(Tx, [Store.Unspent])]
+storedParents coins = forM (coinsByParent coins) $ \(tid, its) -> (,its) <$> getRawTx tid
+
+-- | Refuse a coin that its transaction does not pay ('checkCoinOutput'),
+-- each transaction given with the coins that come from it
+-- ('coinsByParent'): for the coins of the wallet and their stored
+-- transactions, and for coins and transactions that come from the store
+-- together, as those of a sweep
+checkCoinsPaid :: [(Tx, [Store.Unspent])] -> Either String ()
+checkCoinsPaid = mapM_ (\(parent, its) -> mapM_ (checkCoinOutput parent) its)
+
+-- | The coins by the transaction they come from: each transaction once,
+-- in the order of its first coin, with its coins in their order
+coinsByParent :: [Store.Unspent] -> [(TxHash, [Store.Unspent])]
+coinsByParent coins = [(tid, Map.findWithDefault [] tid byParent) | tid <- nubOrd (parentOf <$> coins)]
   where
-    byHash = Map.fromList [(txHash tx, tx) | tx <- parents]
+    parentOf coin = coin.outpoint.hash
+    byParent = Map.fromListWith (flip (<>)) [(parentOf coin, [coin]) | coin <- coins]
 
 -- | The coins among the given ones that the inputs of the transaction
 -- spend, in the order of the inputs

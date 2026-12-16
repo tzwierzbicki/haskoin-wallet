@@ -447,8 +447,11 @@ An independent review of 0.9.4 and a security review of 0.10.0 led to these
 changes:
 
 - **`hw` checks the server's answers.** It refuses data about addresses and
-  transactions it did not ask about. It checks each coin against the
-  transaction it comes from. It reads no answer of more than 64 MiB.
+  transactions it did not ask about, and a raw transaction other than the one
+  it asked for. It checks each coin against the transaction it comes from. It
+  refuses a block height that no chain reaches, which would make a payment
+  wait for a date, and a time that no block can have. It reads no answer of
+  more than 64 MiB.
 - **Every command checks the health of the server first.** No command reads
   a fee rate, a block or a transaction from a server that fails the check,
   such as the server of another network.
@@ -459,7 +462,7 @@ changes:
   below the one it reached, and refuses a server that does not have it: a
   server far behind the wallet, or another one than before. Its answers would
   show every payment as dropped. `sync --new-chain` follows it, as after a
-  test network was reset.
+  test network was reset, or after a sync with a server that was wrong.
 - **A wallet file cannot give one key to two portfolios.** `importwallet`
   refuses a key the database holds for another account. It cannot prove that
   the keys of a file are those of your mnemonic, so import only a file you
@@ -481,7 +484,7 @@ changes:
   be sent.
 - **`hw` says when the network takes a transaction file.** Before it signs or
   sends, it warns of a relative lock, which `hw` never writes, and says when
-  a lock time has no effect.
+  a lock time has no effect. It shows a lock time that is a time as a date.
 - **`signtx` checks what the other signers of a file signed.** It refuses a
   signature that signs only a part of the transaction, a Taproot signature
   too. `signtx` and `signsweep` refuse all they can before they ask for the

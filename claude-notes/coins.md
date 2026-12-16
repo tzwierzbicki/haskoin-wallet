@@ -49,10 +49,12 @@ pending transaction holds in `claude-notes/payments.md`.
 
 ## Tests
 
-- A test that reads the raw transaction of a coin: `insertRawTx` stores it
-  under its real hash, and most stores of `SyncSpec` list it under
-  `fakeTxHash n`, so `lookupRawTx` finds none. Use a real id, as
-  `realPaymentStore` does, or the `Chain` of a workflow test.
+- A store of `SyncSpec` lists each coin under the hash of its raw
+  transaction: `sync` refuses another raw transaction (`rawAnswer` of
+  `Store.hs`), and a coin without one. Name a paid transaction by `fundingId`
+  or an id beside `paymentStore`; `fakeTxHash n` only one with no coin.
+- `summaries`, `coins` and `paidAddresses` of `SyncSpec` sort by txid: a
+  literal list there follows the order of the hashes, not of the payments.
 - A payment that its sender replaces: `unsettledPayment` and
   `raisedFeePayment` in `TestUtils.hs`. `takingTx` in `HwTestUtils.hs` puts
   the second in the mempool of a `Chain` in the place of the first, and

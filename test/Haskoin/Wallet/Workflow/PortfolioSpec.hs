@@ -4156,11 +4156,35 @@ syncSpec =
           `shouldSatisfy` printed
             ( "/ has reached block 799901 of btc only, and the wallet synced as far as block 800002. "
                 <> "A store that is new or still reads the chain is that far behind, and so is another server than the one of the last sync. "
-                <> "hw did not sync btc with it. If the chain of this store is the right one, as after a test network was reset, follow it with:"
+                <> "hw did not sync btc with it. If the chain of this store is the right one, as after a test network was reset or when the server of the last sync was wrong, follow it with:"
             )
         -- The command to copy is on a line of its own
         run `shouldSatisfy` printed "\n  hw sync --network btc --new-chain\n"
         (spendableOn btc <$> hwJson home ["portfolios"] []) `shouldReturn` Right [(PortfolioRef 0 0, 50000)]
+
+    -- From 500,000,000 on, the lock time of a payment, which hw takes
+    -- from the height of the best block, is a time and not a height
+    it "leaves out a network whose store reports its best block at height 4000000000, and keeps nothing of that block" $
+      withChain (Chain 4000000000 []) $ \home chain -> do
+        newTestPortfolio home
+        run <- hw home ["sync", "--network", "btc"] []
+        runExit run `shouldBe` ExitFailure 1
+        run `shouldSatisfy` printed "btc  not synced: The store at http://127.0.0.1:"
+        run `shouldSatisfy` printed "/ reports its best block at height 4000000000, which no chain reaches in thousands of years"
+        -- A store at block 800002 is not behind the wallet, which kept
+        -- no block of the store that lied
+        writeIORef chain (Chain 800002 [])
+        (runExit <$> hw home ["sync", "--network", "btc"] []) `shouldReturn` ExitSuccess
+
+    -- The wallet keeps that block: a store at block 800002 is then far
+    -- behind it
+    it "syncs with a store whose best block is at height 499999999, the highest lock time that is a height" $
+      withChain (Chain 499999999 []) $ \home chain -> do
+        newTestPortfolio home
+        (runExit <$> hw home ["sync", "--network", "btc"] []) `shouldReturn` ExitSuccess
+        writeIORef chain (Chain 800002 [])
+        behind <- hw home ["sync", "--network", "btc"] []
+        behind `shouldSatisfy` printed "/ has reached block 800002 of btc only, and the wallet synced as far as block 499999999."
 
     it "names every network whose store is far behind the wallet as not synced" $
       withChain paidChain $ \home chain -> do

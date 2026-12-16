@@ -68,6 +68,8 @@ import Control.Monad.Except
 import Control.Monad.Reader (MonadTrans (lift))
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (fromRight, isRight)
+import Data.Functor.Compose (Compose (..))
+import Data.Functor.Identity (Identity (..))
 import Data.List (find, inits, intercalate, sortOn)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
@@ -220,7 +222,7 @@ pendingSent p = do
 -- than needed.
 historySent :: (MonadUnliftIO m) => Store -> Pool -> TxHash -> TxSummary -> ExceptT String (DB m) Sent
 historySent store pool tid summary = do
-  raw <- liftMaybe ("The store has no transaction " <> hex tid) . listToMaybe =<< rawTxs store [tid]
+  raw <- runIdentity <$> rawTxs store (Identity tid)
   parents <- rawTxs store $ nubOrd [input.outpoint.hash | input <- raw.inputs]
   fee <- liftEither (paidFee raw parents)
   label <- lift $ txLabel pool tid
@@ -237,14 +239,16 @@ paidFee transaction parents = do
   where
     values = Map.fromList [(OutPoint (txHash parent) index, fromIntegral out.value :: Natural) | parent <- parents, (index, out) <- zip [0 ..] parent.outputs]
 
--- | The raw transactions: those the wallet keeps, and the others from the
--- store
-rawTxs :: (MonadUnliftIO m) => Store -> [TxHash] -> ExceptT String (DB m) [Tx]
+-- | The raw transactions with the ids, in their places: those the wallet
+-- keeps, and the others from the store, which hash to their ids
+-- ('rawTransactions'), all asked in one question. Each place holds the
+-- raw transaction kept (Left) or the id to ask (Right), and the store
+-- fills the Right ones: t'Compose' traverses those alone.
+rawTxs :: (Traversable t, MonadUnliftIO m) => Store -> t TxHash -> ExceptT String (DB m) (t Tx)
 rawTxs store tids = do
-  kept <- mapM lookupRawTx tids
-  fetched <- fromStore $ rawTransactions store [tid | (tid, Nothing) <- zip tids kept]
-  let byId = Map.fromList [(txHash raw, raw) | raw <- catMaybes kept <> fetched]
-  forM tids $ \tid -> liftMaybe ("The store has no transaction " <> hex tid) (Map.lookup tid byId)
+  places <- mapM (\tid -> maybe (Right tid) Left <$> lookupRawTx tid) tids
+  filled <- fromStore $ rawTransactions store (Compose places)
+  return (either id id <$> getCompose filled)
 
 -- | Refuse to replace a transaction that does not spend the coins of the
 -- portfolio alone, or that does not mark itself replaceable. The network

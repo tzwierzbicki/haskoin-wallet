@@ -1,3 +1,4 @@
+{-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE QuasiQuotes #-}
 
@@ -17,6 +18,7 @@ import Control.Monad (forM_)
 import Control.Monad.Except (ExceptT, catchError, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import Data.Aeson (object)
+import qualified Data.Aeson as Json
 import Data.Default (def)
 import Data.Either (isLeft)
 import Data.IORef (modifyIORef, newIORef, readIORef)
@@ -25,13 +27,13 @@ import Data.String.Conversions (cs)
 import Data.Text (Text)
 import qualified Data.Text as Text
 import Data.Time (diffUTCTime, getCurrentTime)
-import Haskoin (Network, bch, bchRegTest, btc, btcRegTest, btcTest4, txHash, txHashToHex)
+import Haskoin (Network, bch, bchRegTest, btc, btcRegTest, btcTest4, marshalValue, txHash, txHashToHex)
 import Haskoin.Store.Api.Client (StoreFailure)
 import Haskoin.Store.Api.Errors (ApiError (..))
 import qualified Haskoin.Store.Data as Store
 import Haskoin.Wallet.HwTestUtils (withServerAnswering, withServerCountingConnections, withServerNotingRequests, withServerRefusing)
 import Haskoin.Wallet.Store
-import Haskoin.Wallet.TestUtils (blocksWell, blocksWith, databaseWell, databaseWith, emptyStore, fakeTxHash, fleetWell, fleetWith, healthAnswer, mempoolWell, mempoolWith, nodeWell, nodeWith, otherAddr, replaced, segwitAddr, spendingTx, storeReport, storeTx, storesAt, toStore, typedTxid, unhealthy, unreachableHost, wellReport, withoutServer)
+import Haskoin.Wallet.TestUtils (blockAt, blocksWell, blocksWith, databaseWell, databaseWith, emptyStore, fakeTxHash, fleetWell, fleetWith, healthAnswer, mempoolWell, mempoolWith, nodeWell, nodeWith, otherAddr, replaced, segwitAddr, spendingTx, storeReport, storeTx, storesAt, toStore, typedTxid, unhealthy, unreachableHost, wellReport, withoutServer)
 import Haskoin.Wallet.Testnet3 (btcTestnet3)
 import Network.HTTP.Types.Status (status200, status400, status500)
 import System.Timeout (timeout)
@@ -250,6 +252,25 @@ answerSpec =
         storeOn <- uncheckedWebStores (storesAt (cs url))
         runExceptT (map (txHashToHex . txHash) <$> storeRawTransactions (storeOn btc) [typedTxid "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"])
           `shouldReturn` Right ["4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"]
+
+    -- From 500,000,000 on, the lock time of a payment, which hw takes
+    -- from the height of the best block, is a time and not a height
+    it "refuses a best block at height 4000000000, which no chain reaches" $
+      withServerAnswering (cs (Json.encode (marshalValue btc (blockAt 4000000000 1)))) $ \_ url -> do
+        storeOn <- uncheckedWebStores (storesAt (cs url))
+        (fmap (.height) <$> runExceptT (storeBestBlock (storeOn btc)))
+          `shouldReturn` Left ("The store at " <> url <> " reports its best block at height 4000000000, which no chain reaches in thousands of years")
+
+    it "refuses a best block at height 500000000, the lowest lock time that is a time" $
+      withServerAnswering (cs (Json.encode (marshalValue btc (blockAt 500000000 1)))) $ \_ url -> do
+        storeOn <- uncheckedWebStores (storesAt (cs url))
+        (fmap (.height) <$> runExceptT (storeBestBlock (storeOn btc)))
+          `shouldReturn` Left ("The store at " <> url <> " reports its best block at height 500000000, which no chain reaches in thousands of years")
+
+    it "takes a best block at height 499999999, the highest lock time that is a height" $
+      withServerAnswering (cs (Json.encode (marshalValue btc (blockAt 499999999 1)))) $ \_ url -> do
+        storeOn <- uncheckedWebStores (storesAt (cs url))
+        (fmap (.height) <$> runExceptT (storeBestBlock (storeOn btc))) `shouldReturn` Right 499999999
 
     -- The best block is an object, and this server answers a list
     it "fails as an answer hw could not read when it is not the JSON of what was asked" $

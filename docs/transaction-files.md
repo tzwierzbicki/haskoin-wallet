@@ -284,6 +284,16 @@ line then says so:
 `hw` writes the sequence `0xfffffffd` on Bitcoin and `0xfffffffe` on Bitcoin
 Cash. The lock time applies under both.
 
+**A lock time that is a date.** From 500000000 on, a lock time counts the
+seconds since 1970, and the network takes the transaction only once the chain
+has passed that time. `hw` never writes such a lock time, but the file of
+another wallet can hold one. The line shows it as a date, on the clock of the
+computer, as the time of a transaction:
+
+```
+  Lock time: 02 Oct 2096 09:06:40 CEST
+```
+
 **A relative lock.** In a transaction of version 2, a low sequence number is
 a lock on the age of the coin that its input spends ([BIP 68]). The network
 refuses the transaction until that coin has a number of confirmations, up to

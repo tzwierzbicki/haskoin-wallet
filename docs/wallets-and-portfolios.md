@@ -2684,17 +2684,19 @@ btc  not synced: The store at http://localhost:3000/ has reached block 412230 of
 btc only, and the wallet synced as far as block 975304. A store that is new or
 still reads the chain is that far behind, and so is another server than the one
 of the last sync. hw did not sync btc with it. If the chain of this store is the
-right one, as after a test network was reset, follow it with:
+right one, as after a test network was reset or when the server of the last sync
+was wrong, follow it with:
   hw sync --network btc --new-chain
 ```
 
 Wait for the server to catch up, or correct its address with
 [`setconfig --host`](#hw-setconfig), and run `sync` again.
 `--new-chain` is for the day the chain of the server is the right one, which
-happens on a test network that was reset, and on a regtest chain that you
-started again. It follows the server on the network that `--network` names,
-and downloads everything again as `--full` does. The transactions that the new
-chain does not have are then shown as dead.
+happens on a test network that was reset, on a regtest chain that you started
+again, and after a sync with a server that was wrong: one that reported a
+chain far ahead of the real one, for instance. It follows the server on the
+network that `--network` names, and downloads everything again as `--full`
+does. The transactions that the new chain does not have are then shown as dead.
 
 On a terminal, a status line says what `sync` is doing while it works, with a
 bar for the steps whose size it knows. The line starts with the network whose

@@ -120,7 +120,7 @@ Following it would show the payments of the wallet as dropped from the
 network. `sync` then leaves that network as it was and says why, as for a
 server that is down.
 When the chain of the server is the right one, as after a test network was
-reset, --new-chain follows it.
+reset or when the server of the last sync was wrong, --new-chain follows it.
 |],
       args =
         CommandSync

@@ -85,7 +85,7 @@ import Haskoin.Wallet.Amounts (AmountUnit)
 import Haskoin.Wallet.CashTokens (holdsTokens)
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Address
-import Haskoin.Wallet.Database.Coin (checkCoinsPaid, coinText)
+import Haskoin.Wallet.Database.Coin (checkCoinsPaid, coinText, coinsByParent)
 import Haskoin.Wallet.Database.TxInfo
 import Haskoin.Wallet.Keys (AccountKind, PoolPath)
 import Haskoin.Wallet.Store
@@ -160,12 +160,12 @@ fetchSweepCoins net store poolM secKeys sweepFrom given sweepTo = do
       else fromStore $ storeTransactions store (nub $ (.hash) <$> given)
   givenCoins <- liftEither $ coinsOfTransactions given parents
   let (withTokens, coins) = partition (holdsTokens net . (.script)) $ nubBy ((==) `on` (.outpoint)) (found <> givenCoins)
-      spentFrom = nub $ (.outpoint.hash) <$> coins
+      byParent = coinsByParent coins
   -- The store lists the coins, so it must have every transaction they
   -- come from, and each must pay its coin as the store reports it: the
   -- fee is counted from the values of the coins
-  transactions <- fromStore $ rawTransactions store spentFrom
-  liftEither $ checkCoinsPaid transactions coins
+  transactions <- fromStore $ rawTransactions store (fst <$> byParent)
+  liftEither $ checkCoinsPaid (zip transactions (snd <$> byParent))
   destinationPaths <- maybe (return Map.empty) (`poolPaths` sweepTo) poolM
   let compressedAddrs = nub $ compressedKeyAddr <$> secKeys
   return SweepCoins {coins, withTokens, transactions, destinationPaths, compressedAddrs}

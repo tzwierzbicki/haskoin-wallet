@@ -698,7 +698,7 @@ fetchSpec =
       inDatabaseE $ do
         pool <- walletPool
         lift $
-          dbShouldFailWith "The store was asked for 1 raw transactions but returned 0" $
+          dbShouldFailWith "The store did not return the raw transaction b3aa78f0cd7d3fc81b9d7c0778c5c99339aeebf8487afc294e1ee5979f70fc22" $
             fetchSweepCoins btc (toStore store {fakeRawTransactions = []}) (Just pool) [] [sweptKeyAddrs !! 0] [] [otherAddr 0]
     -- The funding of the swept key pays 100000 to the first of its
     -- addresses. Its txid, b3aa78f0...fc22, is worked out apart from hw.

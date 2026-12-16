@@ -17,13 +17,16 @@ import Control.Monad
 import Control.Monad.Except
 import Control.Monad.Reader (MonadIO (..), MonadTrans (lift))
 import Data.Bifunctor (first)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Default (def)
+import Data.Foldable (toList)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.List (intercalate)
 import Data.List.Split (chunksOf)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe)
+import qualified Data.Set as Set
 import Data.String.Conversions (cs)
 import Data.Text (Text)
 import qualified Data.Text as Text
@@ -39,6 +42,7 @@ import qualified Haskoin.Store.Data as Store
 import Haskoin.Store.WebCommon (GetAddrTxs (..), GetAddrsBalance (..), GetAddrsUnspent (..), GetBlockBest (..), GetBlockHeights (..), GetBlockLatest (..), GetHealth (..), GetTxs (..), GetTxsBlock (..), GetTxsRaw (..), HeightsParam (..), LimitParam (..), LimitsParam (..), NoTx (..), PostTx (..))
 import Haskoin.Wallet.Config
 import Haskoin.Wallet.Indexer.Address (indexerOfAddress)
+import Haskoin.Wallet.Tx.LockTime (lockTimeThreshold)
 import Haskoin.Wallet.Util (quotedText)
 import Network.HTTP.Types.Status (statusCode)
 import Numeric.Natural (Natural)
@@ -60,7 +64,8 @@ data Store = Store
     storeHealth :: ExceptT HealthFailure IO (),
     -- | The best block of the chain, without its list of transactions:
     -- hw reads its header and its height, and the list of a full block of
-    -- Bitcoin is some 400 kB of an answer
+    -- Bitcoin is some 400 kB of an answer. The web store refuses a height
+    -- that no chain reaches ('reachableBest').
     storeBestBlock :: ExceptT String IO Store.BlockData,
     -- | The blocks the store knows at each of the heights, in the main
     -- chain or not, without their lists of transactions: one question for
@@ -873,7 +878,7 @@ webStore connections net host =
               Just served -> throwError (Unhealthy (otherNetworkStore host net served))
               Nothing -> throwError (Unhealthy (noNetworkStore host))
             forM_ (storeRefusal host health) (throwError . Unhealthy),
-      storeBestBlock = call (getBlockBest net) (GetBlockBest (NoTx True)),
+      storeBestBlock = liftEither . reachableBest host =<< call (getBlockBest net) (GetBlockBest (NoTx True)),
       storeBlocksAtHeights = \heights ->
         callList (getBlockHeights net) (GetBlockHeights (HeightsParam (fromIntegral <$> heights)) (NoTx True)),
       storeLatestBlocks = callList (getBlockLatest net) (GetBlockLatest (NoTx True)),
@@ -1121,15 +1126,50 @@ inParallel atATime questions = do
 workersFor :: Natural -> Int -> Int
 workersFor atATime questions = max 1 (fromIntegral (min atATime (fromIntegral questions)))
 
--- | The raw transactions with the given ids, which the store must all have
-rawTransactions :: Store -> [TxHash] -> ExceptT String IO [Tx]
-rawTransactions _ [] = return []
+-- | The raw transactions with the given ids, in their places. The store
+-- must return each of them once, and no other ('rawAnswer'). A raw
+-- transaction is named by its hash, so hw checks the hash of each against
+-- the ids asked: a store that answered with another transaction would
+-- have it taken for the one asked, and the coins of the sync shown at the
+-- values the store reports, which nothing could check against their
+-- transactions. A refused answer is a failure of the store
+-- ('refusedAnswer'). Nothing is asked for no id.
+rawTransactions :: (Traversable t) => Store -> t TxHash -> ExceptT String IO (t Tx)
 rawTransactions store tids = do
-  txs <- storeRawTransactions store tids
-  when (length txs /= length tids) $
-    throwError $
-      "The store was asked for " <> show (length tids) <> " raw transactions but returned " <> show (length txs)
-  return txs
+  answer <- if null tids then return [] else storeRawTransactions store (nubOrd (toList tids))
+  refusedAnswer store (rawAnswer tids answer)
+
+-- | The answer of the store about the raw transactions with the ids asked,
+-- each in the place of its id: Left the reason to refuse the answer, for
+-- a transaction not asked for, one returned twice, or one asked for and
+-- not returned
+rawAnswer :: (Traversable t) => t TxHash -> [Tx] -> Either String (t Tx)
+rawAnswer asked answer = do
+  byHash <- foldM returned Map.empty answer
+  forM asked $ \tid ->
+    maybe (Left ("The store did not return the raw transaction " <> hex tid)) Right (Map.lookup tid byHash)
+  where
+    askedSet = Set.fromList (toList asked)
+    returned :: Map TxHash Tx -> Tx -> Either String (Map TxHash Tx)
+    returned before tx
+      | tid `Set.notMember` askedSet = Left ("The store returned a raw transaction it was not asked for: " <> hex tid)
+      | tid `Map.member` before = Left ("The store returned the raw transaction " <> hex tid <> " twice")
+      | otherwise = Right (Map.insert tid tx before)
+      where
+        tid = txHash tx
+    hex = cs . txHashToHex
+
+-- | Refuse a best block at a height of 'lockTimeThreshold' or more, which
+-- no chain reaches in thousands of years. hw takes the height of the best
+-- block as the lock time of a payment ("Haskoin.Wallet.Tx.LockTime"),
+-- and from that height on a lock time is a time: a store that lied so
+-- would have the payment wait for a date, as far as the year 2106. sync
+-- would keep the height too, and refuse the honest store after it.
+reachableBest :: Text -> Store.BlockData -> Either String Store.BlockData
+reachableBest host best
+  | best.height >= lockTimeThreshold =
+      Left ("The store at " <> cs host <> " reports its best block at height " <> show best.height <> ", which no chain reaches in thousands of years")
+  | otherwise = Right best
 
 {- Broadcasting -}
 

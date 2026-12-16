@@ -1182,6 +1182,15 @@ inputFileSpec = do
         run <- hw home ["signtx", "--input", home </> "locked.psbt", "--output", home </> "signed.psbt"] seedOnce
         shownBeforeMnemonic run `shouldSatisfy` Text.isInfixOf "  Lock time: block 5000000\n"
 
+    -- 4000000000 seconds of Unix time are 2 Oct 2096 07:06:40 UTC: 09:06:40
+    -- on the clock of Central Europe, in summer time then
+    it "shows the lock time of a file that is a time as its date, on the clock of the computer" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        writeTxFile (home </> "locked.psbt") (paymentWaiting 4000000000 0xfffffffd)
+        run <- hwWithEnv [("TZ", centralEurope)] home ["signtx", "--input", home </> "locked.psbt", "--output", home </> "signed.psbt"] seedOnce
+        shownBeforeMnemonic run `shouldSatisfy` Text.isInfixOf "  Lock time: 02 Oct 2096 09:06:40 CEST\n"
+
     it "show --json gives the version of the transaction of a file and the sequence of each input" $
       withHome $ \home -> do
         newTestPortfolio home

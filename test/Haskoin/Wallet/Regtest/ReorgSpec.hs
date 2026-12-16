@@ -306,7 +306,7 @@ spec = aroundAll withRegtest $
                 ( Text.isSuffixOf
                     ( " at height 3, which is too deep for a reorganization to replace. hw did not sync "
                         <> net
-                        <> " with it. If the chain of this store is the right one, as after a test network was reset, follow it with:\n  hw sync --network "
+                        <> " with it. If the chain of this store is the right one, as after a test network was reset or when the server of the last sync was wrong, follow it with:\n  hw sync --network "
                         <> net
                         <> " --new-chain"
                     )

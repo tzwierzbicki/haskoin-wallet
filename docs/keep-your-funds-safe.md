@@ -62,7 +62,9 @@ This page is part of the [manual of `hw`](README.md).
   computer, read the path of the `Change` line before you type the mnemonic.
 - **`hw` trusts what the server says about the chain.** It checks that the
   server answers about the addresses and transactions it asked about and no
-  others, and that the counts agree. But it cannot detect a payment that the
+  others, and that the counts agree. It refuses a best block at a height that
+  no chain reaches, which would make a payment wait for a date, and a time
+  that no block can have. But it cannot detect a payment that the
   server hides. So a payment that `hw` handed to the server is never called
   "not sent": when the server does not list it, it stays pending as sent, and
   [`deletetx`](transactions.md#hw-deletetx) warns that it may still be confirmed. A payment

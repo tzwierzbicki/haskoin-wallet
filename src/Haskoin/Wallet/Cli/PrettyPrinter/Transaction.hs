@@ -55,7 +55,7 @@ import Haskoin.Wallet.Database.TxInfo
 import Haskoin.Wallet.Keys (PoolPath (..), kindName, poolPathText)
 import Haskoin.Wallet.ShortId (shortCoinText, shortHashText)
 import Haskoin.Wallet.Tx.Addresses (HeldAddress (..), TxAddress (..), paidOutputs, paidTo, spentFrom)
-import Haskoin.Wallet.Tx.LockTime (CoinAge (..), lockTimeApplies, longestLocks)
+import Haskoin.Wallet.Tx.LockTime (CoinAge (..), lockTimeApplies, lockTimeDate, longestLocks)
 import Haskoin.Wallet.Tx.Size (PaidRate, paidRateText)
 import Haskoin.Wallet.Util
 import Numeric.Natural (Natural)
@@ -93,9 +93,10 @@ import Prettyprinter (Doc, align, annotate, fillSep, hcat, indent, pretty, punct
 listedTxDoc :: PathNaming -> View -> Network -> AmountUnit -> Maybe PortfolioRef -> Maybe Integer -> TxInfo -> IO (Doc Style)
 listedTxDoc paths view net unit portfolioM balanceM info = do
   time <- localTxTime info
+  lockDate <- localLockDate info
   return $ case view of
     Compact -> compactTxDoc paths net unit portfolioM balanceM time info
-    Verbose -> verboseTxDoc paths net unit (whereFields net (listedWhere <$> portfolioM) info) balanceM time info
+    Verbose -> verboseTxDoc paths net unit (whereFields net (listedWhere <$> portfolioM) info) balanceM time lockDate info
     -- The table needs the width of its column of tags: sectionsPrinter
     -- lays it out ('txRowDoc', 'pendingRowDoc')
     Table -> compactTxDoc paths net unit portfolioM balanceM time info
@@ -124,13 +125,21 @@ whereFields net portfolioM info =
 txAnswerDoc :: WalletNaming -> Network -> Maybe SeenFrom -> UnitChoice -> TxInfo -> IO (Doc Style)
 txAnswerDoc naming net seenM choice info = do
   time <- localTxTime info
+  lockDate <- localLockDate info
   let paths = maybe (activePaths naming) (pathsSeenFrom naming) seenM
-  return $ verboseTxDoc paths net (unitOn net choice) (whereFields net (seenPortfolioDoc naming <$> seenM) info) Nothing time info
+  return $ verboseTxDoc paths net (unitOn net choice) (whereFields net (seenPortfolioDoc naming <$> seenM) info) Nothing time lockDate info
 
 -- | That time in the time zone of the computer, as the clock read it then.
 -- A transaction of the summer shows summer time, even in winter.
 localTxTime :: TxInfo -> IO (Maybe ZonedTime)
 localTxTime = traverse utcToLocalZonedTime . txTime
+
+-- | The date the lock time of the transaction waits for, in the time zone
+-- of the computer, when the lock time is a time ('lockTimeDate'), as
+-- 'localTxTime' gives the time of the transaction. Nothing when the lock
+-- time is a block, or none.
+localLockDate :: TxInfo -> IO (Maybe ZonedTime)
+localLockDate = traverse utcToLocalZonedTime . lockTimeDate . summaryLockTime . txInfoSummary
 
 -- | The first line of the verbose view of a transaction: its time, its
 -- type, what it adds to the account or takes from it, fee included, and
@@ -770,9 +779,11 @@ pendingRowDoc choice naming paths headed place time info@(TxInfo summary status 
 -- if any (@addressRow@). A change address is marked as one, except under
 -- Change, which says it. A path is written as the paths of the view are
 -- (the type t'PathNaming'), and the path of an address of another portfolio
--- names that portfolio.
-verboseTxDoc :: PathNaming -> Network -> AmountUnit -> [Doc Style] -> Maybe Integer -> Maybe ZonedTime -> TxInfo -> Doc Style
-verboseTxDoc paths net unit named balanceM time info@(TxInfo summary status label _ _ _ _ _ _) =
+-- names that portfolio. The time of the transaction and the date its lock
+-- time waits for, if it is a time, are given in the time zone of the
+-- computer ('localTxTime', @localLockDate@).
+verboseTxDoc :: PathNaming -> Network -> AmountUnit -> [Doc Style] -> Maybe Integer -> Maybe ZonedTime -> Maybe ZonedTime -> TxInfo -> Doc Style
+verboseTxDoc paths net unit named balanceM time lockDate info@(TxInfo summary status label _ _ _ _ _ _) =
   vcat $
     headlineDoc fullConfirmations unit time info
       : ( indent 2
@@ -784,7 +795,7 @@ verboseTxDoc paths net unit named balanceM time info@(TxInfo summary status labe
               <> spendsField unit info
               <> [feeField unit summary]
               <> [field 9 "Balance" <> neutralAmount unit balance | Just balance <- [balanceM]]
-              <> lockTimeField summary
+              <> lockTimeField summary lockDate
               <> section "From" Nothing True from
               <> section "To" (Just Incoming) True to
               <> section "Change" (Just Incoming) False change
@@ -1025,20 +1036,21 @@ feeField unit summary =
       )
 
 -- | The lock time of a transaction that has one: the block it waits for,
--- which hw sets near the best block (see "Haskoin.Wallet.Tx.LockTime"). A
--- lock time of 500,000,000 or more is a Unix time instead, which hw never
--- writes.
+-- which hw sets near the best block (see "Haskoin.Wallet.Tx.LockTime"), or
+-- the date given, the time it waits for when it is a time
+-- (@localLockDate@). hw never writes a time: only the file of another
+-- wallet holds one, and a date says more than its number of seconds.
 --
 -- A lock time waits for nothing when every input has the final sequence
 -- ('lockTimeApplies'), and the line says so: a file to sign can name a
 -- far block and be valid at once, and the line alone would promise a
 -- wait. hw writes no such transaction.
-lockTimeField :: TxSummary -> [Doc Style]
-lockTimeField summary =
-  [field 9 "Lock time" <> flow (wordsOf (kind <> show lockTime <> effect)) | lockTime /= 0]
+lockTimeField :: TxSummary -> Maybe ZonedTime -> [Doc Style]
+lockTimeField summary lockDate =
+  [field 9 "Lock time" <> flow (wordsOf (waitsFor <> effect)) | lockTime /= 0]
   where
     lockTime = summaryLockTime summary
-    kind = if lockTime < 500000000 then "block " else "Unix time "
+    waitsFor = maybe ("block " <> show lockTime) secondText lockDate
     effect
       | lockTimeApplies (summarySequences summary) = ""
       | otherwise = ", with no effect: every input is final"

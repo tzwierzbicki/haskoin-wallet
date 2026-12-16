@@ -2018,7 +2018,7 @@ syncSpec =
             [ ( btc,
                 "The store at http://localhost:3000/ has reached block 412230 of btc only, and the wallet synced as far as block 975304. "
                   <> "A store that is new or still reads the chain is that far behind, and so is another server than the one of the last sync. "
-                  <> "hw did not sync btc with it. If the chain of this store is the right one, as after a test network was reset, follow it with:\n"
+                  <> "hw did not sync btc with it. If the chain of this store is the right one, as after a test network was reset or when the server of the last sync was wrong, follow it with:\n"
                   <> "  hw sync --network btc --new-chain"
               )
             ]
@@ -2027,7 +2027,8 @@ syncSpec =
                      "btc only, and the wallet synced as far as block 975304. A store that is new or",
                      "still reads the chain is that far behind, and so is another server than the one",
                      "of the last sync. hw did not sync btc with it. If the chain of this store is the",
-                     "right one, as after a test network was reset, follow it with:",
+                     "right one, as after a test network was reset or when the server of the last sync",
+                     "was wrong, follow it with:",
                      "  hw sync --network btc --new-chain"
                    ]
 
@@ -2522,7 +2523,7 @@ compactSpec = do
         `shouldBe` "  to 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU"
 
     it "follows the fee in the verbose view" $
-      take 2 (drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] (Just 1208000) (Just seenTimeInCet) (spent "" Map.empty Map.empty noTxTags Map.empty [] []))))
+      take 2 (drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] (Just 1208000) (Just seenTimeInCet) Nothing (spent "" Map.empty Map.empty noTxTags Map.empty [] []))))
         `shouldBe` [ "  Fee      : 0.00001000 btc, 4.4 sat/vB",
                      "  Balance  : 0.01208000 btc"
                    ]
@@ -3222,7 +3223,7 @@ verboseSpec =
     -- back as change to /1/0.
     it "lists the address a payment spends from, the one it pays, and its change, in columns" $ do
       let info = TxInfo spendSummary (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info)
+      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)
         `shouldBe` [ "14 Nov 2023 23:13  Outgoing     -0.00041000 btc  2 confirmations",
                      "  Txid     : 0000000000000000000000000000000000000000000000000000000000000002",
                      "  Short id : 00000000",
@@ -3237,7 +3238,7 @@ verboseSpec =
     -- the user named as a recipient. 9000 come back as change to /1/0.
     it "lists a receiving address of the portfolio that a payment pays under To, with its path, after the address of the other wallet" $ do
       let info = TxInfo selfPaidSummary (Pending (PendingStatus (fakeTxHash 7) Nothing False False Nothing [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing info))
+      drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing info))
         `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
                      "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00010000 btc",
                      "             1AVj9WSYayTwUd8rS1mTTo4A6CPsS83VTg  0.00030000 btc  bip44/0/1",
@@ -3254,7 +3255,7 @@ verboseSpec =
     -- The 40000 go to one address in two outputs, 25000 then 15000
     it "lists an address that several outputs pay on a line for each output, with what that output pays" $ do
       let info = TxInfo twoOutputsSummary (Pending (PendingStatus (fakeTxHash 7) Nothing False False Nothing [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing info))
+      drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing info))
         `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
                      "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00025000 btc",
                      "             1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00015000 btc",
@@ -3265,7 +3266,7 @@ verboseSpec =
     -- the amounts are right-aligned, and the paths start in one column
     it "lines up the paths of the addresses of the portfolio after amounts of different widths" $ do
       let info = TxInfo spendSummary (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitSatoshi [] Nothing (Just seenTimeInCet) info))
+      drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitSatoshi [] Nothing (Just seenTimeInCet) Nothing info))
         `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  50000 sats  bip44/0/0",
                      "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  40000 sats",
                      "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn   9000 sats  bip44/1/0"
@@ -3273,24 +3274,24 @@ verboseSpec =
 
     it "gives the txid in full, then its short id, its first 8 digits" $ do
       let info = TxInfo spendSummary (OnChain (ChainStatus a1075db5First (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 2 (drop 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info)))
+      take 2 (drop 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  Txid     : a1075db5c0ffee00000000000000000000000000000000000000000000000001",
                      "  Short id : a1075db5"
                    ]
 
     it "gives the full count of the confirmations, past 999 too" $ do
       let info = TxInfo spendSummary (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 1234 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info))
+      take 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info))
         `shouldBe` ["14 Nov 2023 23:13  Outgoing     -0.00041000 btc  1234 confirmations"]
 
     it "says 1 confirmation in the singular" $ do
       let info = TxInfo spendSummary (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 1 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info))
+      take 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info))
         `shouldBe` ["14 Nov 2023 23:13  Outgoing     -0.00041000 btc  1 confirmation"]
 
     it "shows the label of a transaction, quoted, as its first field" $ do
       let info = TxInfo spendSummary (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "Rent of October" Map.empty Map.empty noTxTags Map.empty [] []
-      take 2 (drop 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info)))
+      take 2 (drop 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  Label    : \"Rent of October\"",
                      "  Txid     : 0000000000000000000000000000000000000000000000000000000000000002"
                    ]
@@ -3298,7 +3299,7 @@ verboseSpec =
     -- "  From     : " takes 13 characters
     it "shows the label of an address of the portfolio, quoted, on the line below, under the address" $ do
       let info = TxInfo spendFromRent (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 2 (drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info)))
+      take 2 (drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
                      "             \"Rent\""
                    ]
@@ -3309,7 +3310,7 @@ verboseSpec =
     it "shows the tags of an address of the portfolio between brackets, after its label" $ do
       let tags = noTxTags {txAddressTags = Map.fromList [(externalAddr 0, [plainTag coldTag, ShownTag kycTag (Just TagRed)])]}
           info = TxInfo spendFromRent (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty tags Map.empty [] []
-      take 2 (drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info)))
+      take 2 (drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
                      "             \"Rent\"  [cold] [kyc]"
                    ]
@@ -3319,7 +3320,7 @@ verboseSpec =
     it "gives the tags of the transaction a Tags field" $ do
       let tags = noTxTags {txOwnTags = [plainTag coldTag, plainTag kycTag]}
           info = TxInfo spendSummary (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty tags Map.empty [] []
-      filter (Text.isPrefixOf "  Tags" . Text.pack) (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info))
+      filter (Text.isPrefixOf "  Tags" . Text.pack) (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info))
         `shouldBe` ["  Tags     : cold kyc"]
 
     -- The first line of the compact view is about the transaction, and
@@ -3467,14 +3468,14 @@ verboseSpec =
     -- The coin spent is of transaction 1, the payment labelled Salary
     it "follows the label of an address spent from with the labels of its coins, after the word from" $ do
       let info = TxInfo spendFromRent (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" (Map.fromList [(fakeTxHash 1, "Salary")]) Map.empty noTxTags Map.empty [] []
-      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info) !! 6)
+      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info) !! 6)
         `shouldBe` "             \"Rent\"  from \"Salary\""
 
     -- The spending from the first change address, 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn
     it "marks a change address spent from as one, on the line below the address" $ do
       let fromChange = spendSummary {summaryMyInputs = Map.fromList [(internalAddr 0, MyInputs 50000 (legacyPath (Deriv :/ idx 1 :/ idx 0)) "" [OutPoint (fakeTxHash 1) 0])]}
           info = TxInfo fromChange (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 2 (drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info)))
+      take 2 (drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  From     : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00050000 btc  bip44/1/0",
                      "             change address"
                    ]
@@ -3485,7 +3486,7 @@ verboseSpec =
     -- fee. The change is the larger output, and is still the change.
     it "lists the change of a transaction between addresses of the portfolio under Change, and the address it pays under To" $ do
       let info = txOnChain moveToCold 2 (Store.BlockRef 800001 1) 2 False "move to cold"
-      drop 6 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info))
+      drop 6 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info))
         `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj          0.00050000 btc  bip44/0/0",
                      "  To       : bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc  0.00009000 btc  bip84/0/0",
                      "             \"Cold storage\"",
@@ -3507,7 +3508,7 @@ verboseSpec =
 
     it "gives the labels of the coins of an address spent from without a label of its own on the line below" $ do
       let info = TxInfo spendSummary (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" (Map.fromList [(fakeTxHash 1, "Salary")]) Map.empty noTxTags Map.empty [] []
-      take 2 (drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info)))
+      take 2 (drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
                      "             from \"Salary\""
                    ]
@@ -3515,7 +3516,7 @@ verboseSpec =
     -- The payer spends 51000 from otherAddr 0, which is nothing to the wallet
     it "shows the addresses the payer of a payment received spends from, without their amounts" $ do
       let info = TxInfo paymentSummary (OnChain (ChainStatus (fakeTxHash 1) (Store.BlockRef 800000 1) (Just seenTime) 3 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info))
+      drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info))
         `shouldBe` [ "  From     : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
                      "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0"
                    ]
@@ -3523,13 +3524,13 @@ verboseSpec =
     -- The user may be the one who signs it, as in a sweep: 51000 are spent
     -- at 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU
     it "gives the amount an address of another wallet spends, while the transaction is not sent yet" $ do
-      let shown = renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) (txHeldPending splitSummary))
+      let shown = renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing (txHeldPending splitSummary))
       filter (isPrefixOf "  From") shown
         `shouldBe` ["  From     : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00051000 btc"]
 
     -- 20000 to /0/0 of the portfolio, 30000 to another wallet
     it "lists every address a payment received pays while it is not sent yet, those of the portfolio first" $ do
-      let shown = renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) (txHeldPending splitSummary))
+      let shown = renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing (txHeldPending splitSummary))
       dropWhile (not . isPrefixOf "  To") shown
         `shouldBe` [ "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00020000 btc  bip44/0/0",
                      "             1PxH6Yutj49mRAabGvcTxnLkFZCuXDXvRJ  0.00030000 btc"
@@ -3538,7 +3539,7 @@ verboseSpec =
     -- The first line says +20000, what the portfolio gains: the 51000 the
     -- transaction spends are stated apart, before the fee
     it "says what a transaction not sent yet spends of coins that are not the portfolio's, before its fee" $ do
-      let shown = renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) (txHeldPending splitSummary))
+      let shown = renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing (txHeldPending splitSummary))
       take 3 (drop 3 shown)
         `shouldBe` [ "  Created  : 14 Nov 2023 23:13:20 CET",
                      "  Spends   : 0.00051000 btc of coins that are not this portfolio's",
@@ -3549,7 +3550,7 @@ verboseSpec =
     -- change of the payer, or what the payer paid to somebody else
     it "leaves out what a payment received pays to others, and what it spends, once it is on the chain" $ do
       let info = txOnChain splitSummary 1 (Store.BlockRef 800000 1) 3 False ""
-      drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info))
+      drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info))
         `shouldBe` [ "  Fee      : 0.00001000 btc, 4.4 sat/vB",
                      "  From     : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
                      "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00020000 btc  bip44/0/0"
@@ -3558,12 +3559,12 @@ verboseSpec =
     -- 50000 paid + 1000 of fee = 51000 spent, which the portfolio neither
     -- gains nor loses: no sign
     it "heads a transaction between addresses of other wallets External, with the total it spends, fee included" $ do
-      take 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) (txHeldPending externalSummary)))
+      take 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing (txHeldPending externalSummary)))
         `shouldBe` ["14 Nov 2023 23:13  External      0.00051000 btc  not signed, 4.4 sat/vB"]
 
     -- The first line states the total already: no Spends line
     it "lists what an external transaction spends and pays, each address with its amount" $ do
-      drop 3 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing (txOfFile externalSummary)))
+      drop 3 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing (txOfFile externalSummary)))
         `shouldBe` [ "  Fee      : 0.00001000 btc, 4.4 sat/vB",
                      "  From     : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00051000 btc",
                      "  To       : 1PxH6Yutj49mRAabGvcTxnLkFZCuXDXvRJ  0.00050000 btc"
@@ -3572,7 +3573,7 @@ verboseSpec =
     -- The wallet does not hold it, so it has no time for it. "from a
     -- file" takes the 17 columns of a time.
     it "says from a file where the time goes, for a transaction in preparation read from a file" $ do
-      take 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing (txOfFile spendSummary)))
+      take 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing (txOfFile spendSummary)))
         `shouldBe` ["from a file        Outgoing     -0.00041000 btc  not signed, 4.4 sat/vB"]
 
     -- The 30000 to another wallet are more than the 20000 to /0/0
@@ -3585,21 +3586,21 @@ verboseSpec =
     it "puts each address of a section on a line of its own, under the first" $ do
       let twoPaid = spendSummary {summaryOtherOutputs = Map.fromList [(otherAddr 0, 30000), (otherAddr 1, 10000)]}
           info = TxInfo twoPaid (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 2 (drop 6 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info)))
+      take 2 (drop 6 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00030000 btc",
                      "             1PxH6Yutj49mRAabGvcTxnLkFZCuXDXvRJ  0.00010000 btc"
                    ]
 
     it "names the transaction that replaced a dead one in full, under the words replaced by" $ do
       let info = TxInfo spendSummary (OnChain (ChainStatus (fakeTxHash 2) (Store.MemRef 1700000000) (Just seenTime) 0 True [b2d4f6a8Txid])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 2 (drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info)))
+      take 2 (drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  Status   : replaced by",
                      "             b2d4f6a8c0ffee00000000000000000000000000000000000000000000000001"
                    ]
 
     it "names every transaction that replaced a dead one, one under the other" $ do
       let info = TxInfo spendSummary (OnChain (ChainStatus (fakeTxHash 2) (Store.MemRef 1700000000) (Just seenTime) 0 True [b2d4f6a8Txid, a1075db5Second])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 3 (drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info)))
+      take 3 (drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  Status   : replaced by",
                      "             b2d4f6a8c0ffee00000000000000000000000000000000000000000000000001",
                      "             a1075db5c0ffee00000000000000000000000000000000000000000000000002"
@@ -3609,18 +3610,18 @@ verboseSpec =
     -- its coins, and the portfolio would hold it
     it "says the network dropped a dead payment of the portfolio that nothing replaced" $ do
       let info = TxInfo spendSummary (OnChain (ChainStatus (fakeTxHash 2) (Store.MemRef 1700000000) (Just seenTime) 0 True [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info) !! 4)
+      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info) !! 4)
         `shouldBe` "  Status   : dropped from the network"
 
     -- Its payer can replace it with a transaction the portfolio never sees
     it "says a dead payment received was replaced or dropped, which the portfolio cannot tell apart" $ do
       let info = TxInfo paymentSummary (OnChain (ChainStatus (fakeTxHash 1) (Store.MemRef 1700000000) (Just seenTime) 0 True [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info) !! 4)
+      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info) !! 4)
         `shouldBe` "  Status   : replaced, or dropped from the network"
 
     it "shows under the fee the change too small for an output that the fee took in" $ do
       let info = TxInfo spendSummary {summaryChangeInFee = Just 300} (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 2 (drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info)))
+      take 2 (drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  Fee      : 0.00001000 btc, 4.4 sat/vB",
                      "             includes 0.00000300 btc of change too small for an output"
                    ]
@@ -3628,52 +3629,54 @@ verboseSpec =
     it "shows the lock time under the fee, as the block the transaction waits for, and no field without one" $ do
       let locked = TxInfo spendSummary {summaryLockTime = 814037, summarySequences = [0xfffffffd]} (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
           unlocked = TxInfo spendSummary (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 2 (drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) locked)))
+      take 2 (drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing locked)))
         `shouldBe` [ "  Fee      : 0.00001000 btc, 4.4 sat/vB",
                      "  Lock time: block 814037"
                    ]
-      length (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) unlocked)) `shouldBe` 8
+      length (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing unlocked)) `shouldBe` 8
 
-    -- 500,000,000 and above, a lock time is a Unix time; hw writes none
-    it "shows a lock time of 500,000,000 or more as a Unix time" $ do
+    -- 500,000,000 and above, a lock time is a Unix time; hw writes none.
+    -- 1700000000 is 14 Nov 2023 22:13:20 UTC, 23:13:20 on the clock of
+    -- Central Europe ('seenTimeInCet').
+    it "shows a lock time that is a time as its date, to the second with its time zone, as the time of the transaction" $ do
       let locked = TxInfo spendSummary {summaryLockTime = 1700000000, summarySequences = [0xfffffffd]} (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) locked) !! 5
-        `shouldBe` "  Lock time: Unix time 1700000000"
+      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) (Just seenTimeInCet) locked) !! 5
+        `shouldBe` "  Lock time: 14 Nov 2023 23:13:20 CET"
 
     -- Every input is final, so the network takes the transaction at
     -- once: the block of the line is no wait
     it "says that a lock time has no effect when every input is final" $ do
       let locked = txOfFile spendSummary {summaryLockTime = 5000000, summarySequences = [0xffffffff]}
-      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing locked) !! 4
+      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing locked) !! 4
         `shouldBe` "  Lock time: block 5000000, with no effect: every input is final"
 
     it "says so too when one input of several is not final, and the lock time applies" $ do
       let locked = txOfFile spendSummary {summaryLockTime = 5000000, summarySequences = [0xffffffff, 0xfffffffe]}
-      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing locked) !! 4
+      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing locked) !! 4
         `shouldBe` "  Lock time: block 5000000"
 
     -- 1000 blocks of 10 minutes are 600000 seconds, 6.9 days
     it "warns of a transaction not sent yet that waits for the confirmations of a coin, and says that hw did not write it so" $ do
       let waiting = txOfFile spendSummary {summaryVersion = 2, summarySequences = [1000]}
-      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing waiting) !! 3
+      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing waiting) !! 3
         `shouldBe` "  Warning  : The network takes this transaction only when a coin that it spends has 1000 confirmations (about 7 days). This is a relative lock, which hw never writes: the transaction was made or changed outside hw."
 
     -- 0x0040ffff is 65535 units of 512 seconds: 33553920 seconds, 388.4 days
     it "warns of a transaction that waits for a time after a coin was confirmed" $ do
       let waiting = txOfFile spendSummary {summaryVersion = 2, summarySequences = [0x0040ffff]}
-      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing waiting) !! 3
+      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing waiting) !! 3
         `shouldBe` "  Warning  : The network takes this transaction only when a coin that it spends has been confirmed for about 388 days. This is a relative lock, which hw never writes: the transaction was made or changed outside hw."
 
     -- 65535 blocks are 39321000 seconds, 455.1 days. 0x00400001 is one
     -- unit of 512 seconds, 8.5 minutes.
     it "gives the longest wait of each sort when the inputs have several relative locks" $ do
       let waiting = txOfFile spendSummary {summaryVersion = 2, summarySequences = [10, 65535, 0x00400001, 0xfffffffd]}
-      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing waiting) !! 3
+      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing waiting) !! 3
         `shouldBe` "  Warning  : The network takes this transaction only when a coin that it spends has 65535 confirmations (about 455 days), and another has been confirmed for about 9 minutes. This is a relative lock, which hw never writes: the transaction was made or changed outside hw."
 
     it "breaks the warning of a relative lock between words on a screen of 80 columns, under its first word" $ do
       let waiting = txOfFile spendSummary {summaryVersion = 2, summarySequences = [1000]}
-      take 4 (drop 3 (linesOnScreen 80 (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing waiting)))
+      take 4 (drop 3 (linesOnScreen 80 (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing waiting)))
         `shouldBe` [ "  Warning  : The network takes this transaction only when a coin that it spends",
                      "             has 1000 confirmations (about 7 days). This is a relative lock,",
                      "             which hw never writes: the transaction was made or changed outside",
@@ -3682,7 +3685,7 @@ verboseSpec =
 
     it "gives the warning of a relative lock before the one of an output that a recovery would not find, in one field" $ do
       let waiting = (txOfFile spendSummary {summaryVersion = 2, summarySequences = [1000]}) {txInfoPastGap = [PastGap (segwitPath (Deriv :/ idx 0 :/ idx 25)) Nothing 20]}
-      take 2 (drop 3 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing waiting)))
+      take 2 (drop 3 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing waiting)))
         `shouldBe` [ "  Warning  : The network takes this transaction only when a coin that it spends has 1000 confirmations (about 7 days). This is a relative lock, which hw never writes: the transaction was made or changed outside hw.",
                      "             A wallet restored from the mnemonic with a gap of 20 does not find bip84/0/25: no address of its chain is in use before it."
                    ]
@@ -3690,7 +3693,7 @@ verboseSpec =
     -- Version 1 has no relative lock (BIP 68)
     it "shows no such warning for a transaction of version 1" $ do
       let old = txOfFile spendSummary {summaryVersion = 1, summarySequences = [1000]}
-      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing old)
+      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing old)
         `shouldSatisfy` (not . any ("  Warning" `isPrefixOf`))
 
     -- The server took it, so its coins were old enough
@@ -3698,12 +3701,12 @@ verboseSpec =
       let locked = spendSummary {summaryVersion = 2, summarySequences = [1000]}
           sent = TxInfo locked (Pending (PendingStatus (fakeTxHash 7) (Just (fakeTxHash 2)) True False (Just seenTime) [])) "" Map.empty Map.empty noTxTags Map.empty [] []
           mined = TxInfo locked (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      concatMap (renderedLines . verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet)) [sent, mined]
+      concatMap (renderedLines . verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing) [sent, mined]
         `shouldSatisfy` (not . any ("  Warning" `isPrefixOf`))
 
     it "shows an unsigned transaction by its nosigHash, in full then by its short id, with the time it was created" $ do
       let info = TxInfo spendSummary (Pending (PendingStatus a1075db5First Nothing False False (Just seenTime) [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 3 (drop 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info)))
+      take 3 (drop 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  NoSigHash: a1075db5c0ffee00000000000000000000000000000000000000000000000001",
                      "  Short id : a1075db5",
                      "  Created  : 14 Nov 2023 23:13:20 CET"
@@ -3711,49 +3714,49 @@ verboseSpec =
 
     it "shows a signed transaction by its txid, in full then by its short id" $ do
       let info = TxInfo spendSummary (Pending (PendingStatus a1075db5First (Just b2d4f6a8Txid) False False (Just seenTime) [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 2 (drop 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info)))
+      take 2 (drop 1 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  Txid     : b2d4f6a8c0ffee00000000000000000000000000000000000000000000000001",
                      "  Short id : b2d4f6a8"
                    ]
 
     it "explains a conflict, and how to free the coins" $ do
       let info = TxInfo spendSummary (Pending (PendingStatus (fakeTxHash 7) (Just (fakeTxHash 2)) False True (Just seenTime) [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info) !! 4)
+      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info) !! 4)
         `shouldBe` "  Conflict : A coin it spends was spent by another transaction, or is gone. It can no longer be sent. Delete it with deletetx."
 
     -- 30 - 2 = 28 addresses past the last one in use
     it "warns of an output that a recovery would not find, with the last address in use before it" $ do
       let info = (txHeldPending spendSummary) {txInfoPastGap = [PastGap (legacyPath (Deriv :/ idx 1 :/ idx 30)) (Just (Deriv :/ idx 1 :/ idx 2)) 20]}
-      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info) !! 4)
+      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info) !! 4)
         `shouldBe` "  Warning  : A wallet restored from the mnemonic with a gap of 20 does not find bip44/1/30: it is 28 addresses past bip44/1/2, the last address in use before it."
 
     it "warns of an output on a chain with no address in use before it" $ do
       let info = (txHeldPending spendSummary) {txInfoPastGap = [PastGap (segwitPath (Deriv :/ idx 0 :/ idx 25)) Nothing 20]}
-      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info) !! 4)
+      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info) !! 4)
         `shouldBe` "  Warning  : A wallet restored from the mnemonic with a gap of 20 does not find bip84/0/25: no address of its chain is in use before it."
 
     it "breaks the warning between words on a screen of 80 columns, under its first word" $ do
       let info = (txHeldPending spendSummary) {txInfoPastGap = [PastGap (legacyPath (Deriv :/ idx 1 :/ idx 30)) (Just (Deriv :/ idx 1 :/ idx 2)) 20]}
-      take 3 (drop 4 (linesOnScreen 80 (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info)))
+      take 3 (drop 4 (linesOnScreen 80 (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  Warning  : A wallet restored from the mnemonic with a gap of 20 does not find",
                      "             bip44/1/30: it is 28 addresses past bip44/1/2, the last address in",
                      "             use before it."
                    ]
 
     it "shows no warning for a transaction whose outputs a recovery finds" $
-      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) (txHeldPending spendSummary))
+      renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing (txHeldPending spendSummary))
         `shouldSatisfy` (not . any ("  Warning" `isPrefixOf`))
 
     -- The file spends the coin 0 of the transaction a1075db5, which the
     -- pending payment b2d4f6a8 of the wallet spends too
     it "warns of a transaction of a file that spends the coin of a pending payment, which can then no longer be sent" $ do
       let info = (txOfFile spendSummary) {txInfoRivals = [Rival (OutPoint a1075db5First 0) True b2d4f6a8Txid Nothing SpendsCoin False]}
-      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing info) !! 3)
+      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing info) !! 3)
         `shouldBe` "  Warning  : This transaction spends the coin a1075db5:0, which the pending transaction b2d4f6a8 spends already: once this one is sent, b2d4f6a8 can no longer be sent."
 
     it "breaks that warning between words on a screen of 80 columns, under its first word" $ do
       let info = (txOfFile spendSummary) {txInfoRivals = [Rival (OutPoint a1075db5First 0) True b2d4f6a8Txid Nothing SpendsCoin False]}
-      take 3 (drop 3 (linesOnScreen 80 (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing info)))
+      take 3 (drop 3 (linesOnScreen 80 (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing info)))
         `shouldBe` [ "  Warning  : This transaction spends the coin a1075db5:0, which the pending",
                      "             transaction b2d4f6a8 spends already: once this one is sent,",
                      "             b2d4f6a8 can no longer be sent."
@@ -3761,29 +3764,29 @@ verboseSpec =
 
     it "says of a pending payment that was sent that the network keeps one of the two" $ do
       let info = (txOfFile spendSummary) {txInfoRivals = [Rival (OutPoint a1075db5First 0) True b2d4f6a8Txid Nothing SpendsCoin True]}
-      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing info) !! 3)
+      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing info) !! 3)
         `shouldBe` "  Warning  : This transaction spends the coin a1075db5:0, which the pending transaction b2d4f6a8 spends already: b2d4f6a8 was sent, and the network keeps one of the two."
 
     -- pendingtxs of the active portfolio does not list that transaction
     it "names the portfolio of a pending payment of another portfolio than the one of the view" $ do
       let info = (txOfFile spendSummary) {txInfoRivals = [Rival (OutPoint a1075db5First 0) True b2d4f6a8Txid (Just (PortfolioRef 0 1)) SpendsCoin False]}
-      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing info) !! 3)
+      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing info) !! 3)
         `shouldBe` "  Warning  : This transaction spends the coin a1075db5:0, which the pending transaction b2d4f6a8 of portfolio1 spends already: once this one is sent, b2d4f6a8 can no longer be sent."
 
     -- A short id names a coin of the wallet alone
     it "names in full a coin that the wallet does not have, as a pending sweep spends" $ do
       let info = (txOfFile spendSummary) {txInfoRivals = [Rival (OutPoint a1075db5First 0) False b2d4f6a8Txid Nothing SpendsCoin False]}
-      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing info) !! 3)
+      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing info) !! 3)
         `shouldBe` "  Warning  : This transaction spends the coin a1075db5c0ffee00000000000000000000000000000000000000000000000001:0, which the pending transaction b2d4f6a8 spends already: once this one is sent, b2d4f6a8 can no longer be sent."
 
     it "warns of a transaction of a file that spends a coin which a pending replacement removes" $ do
       let info = (txOfFile spendSummary) {txInfoRivals = [Rival (OutPoint a1075db5First 0) True b2d4f6a8Txid Nothing ReplacesItsPayment False]}
-      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing info) !! 3)
+      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing info) !! 3)
         `shouldBe` "  Warning  : This transaction spends the coin a1075db5:0, and the pending transaction b2d4f6a8 replaces the payment this coin comes from: the coin goes once b2d4f6a8 is on the network, and this transaction with it."
 
     it "names every transaction a replacement replaces, one under the other" $ do
       let info = TxInfo spendSummary (Pending (PendingStatus (fakeTxHash 7) Nothing False False (Just seenTime) [fakeTxHash 5, fakeTxHash 6])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 2 (drop 3 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info)))
+      take 2 (drop 3 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  Replaces : 0000000000000000000000000000000000000000000000000000000000000005",
                      "             0000000000000000000000000000000000000000000000000000000000000006"
                    ]
@@ -3792,7 +3795,7 @@ verboseSpec =
     -- and the types of the portfolio's addresses it involves
     it "gives in a listing the network of the transaction and the types of the addresses of the portfolio it involves, first" $ do
       let info = TxInfo spendSummary (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 3 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin (whereFields btc Nothing info) Nothing (Just seenTimeInCet) info))
+      take 3 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin (whereFields btc Nothing info) Nothing (Just seenTimeInCet) Nothing info))
         `shouldBe` [ "14 Nov 2023 23:13  Outgoing     -0.00041000 btc  2 confirmations",
                      "  Network  : btc",
                      "  Types    : bip44"
@@ -4340,7 +4343,7 @@ otherPortfolioSpec = do
   describe "A payment to another portfolio of the wallet, with every detail" $ do
     -- portfolio0 is active and pays: its own paths are alone
     it "names the portfolio of the address it pays after the path of that address" $
-      drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) transfer))
+      drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing transfer))
         `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
                      "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1",
                      "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0"
@@ -4348,20 +4351,20 @@ otherPortfolioSpec = do
 
     -- "  To       : " takes 13 characters
     it "shows the label the address has in its portfolio, quoted, on the line below, under the address" $
-      take 2 (drop 6 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) transfer {txInfoElsewhere = inPortfolio1 "Savings"})))
+      take 2 (drop 6 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing transfer {txInfoElsewhere = inPortfolio1 "Savings"})))
         `shouldBe` [ "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1",
                      "             \"Savings\""
                    ]
 
     it "names the wallet of the other portfolio in a database of several wallets" $ do
       let inWallet2 = Map.fromList [(account1Addr, HeldElsewhere otherRef (legacyPath (Deriv :/ idx 0 :/ idx 0)) "")]
-      (renderedLines (verboseTxDoc (activePaths WithWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) transfer {txInfoElsewhere = inWallet2}) !! 6)
+      (renderedLines (verboseTxDoc (activePaths WithWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing transfer {txInfoElsewhere = inWallet2}) !! 6)
         `shouldBe` "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1 of wallet2"
 
     -- The other portfolio is portfolio1 of wallet0. Its name alone would
     -- read as the portfolio1 of any wallet.
     it "names wallet0 after the other portfolio too in a database of several wallets" $
-      (renderedLines (verboseTxDoc (activePaths WithWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) transfer) !! 6)
+      (renderedLines (verboseTxDoc (activePaths WithWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing transfer) !! 6)
         `shouldBe` "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1 of wallet0"
 
     -- portfolio1 is active, and the transfer is of portfolio0, which pays
@@ -4390,7 +4393,7 @@ otherPortfolioSpec = do
     -- there.
     it "gives what the address of the other portfolio spends, and names its portfolio after its path" $ do
       let received = TxInfo paymentSummary {summaryOtherInputs = Map.fromList [(account1Addr, 51000)]} (OnChain (ChainStatus (fakeTxHash 1) (Store.BlockRef 800000 1) (Just seenTime) 3 False [])) "" Map.empty (inPortfolio1 "") noTxTags Map.empty [] []
-      drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) received))
+      drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing received))
         `shouldBe` [ "  From     : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00051000 btc  bip44/0/0 of portfolio1",
                      "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0"
                    ]
@@ -4680,7 +4683,7 @@ compactLinesBelow info = drop 1 (renderedLines (compactTxDoc (activePaths Withou
 -- | The lines of the verbose view of a transaction, from the field given
 verboseFrom :: String -> TxInfo -> [String]
 verboseFrom fieldName info =
-  dropWhile ((/= fieldName) . take (length fieldName)) (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) info))
+  dropWhile ((/= fieldName) . take (length fieldName)) (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info))
 
 addressBookSpec :: Spec
 addressBookSpec = do
@@ -5154,8 +5157,8 @@ screenFixtures =
   [ ("indexer status", indexerAnswerDoc (IndexerStatuses [followingBtc {sync = Just (SyncRuns (Just 41620) (Just 166480))}])),
     ("compact tx", compactTxDoc paths btc UnitBitcoin Nothing (Just 1208000) (Just seenTimeInCet) labelled),
     ("compact tx to three payees", compactTxDoc paths btc UnitBitcoin Nothing (Just 1208000) (Just seenTimeInCet) threeWay),
-    ("verbose tx", verboseTxDoc paths btc UnitBitcoin [] (Just 1208000) (Just seenTimeInCet) labelled),
-    ("verbose tx transfer", verboseTxDoc paths btc UnitBitcoin [] Nothing (Just seenTimeInCet) transfer),
+    ("verbose tx", verboseTxDoc paths btc UnitBitcoin [] (Just 1208000) (Just seenTimeInCet) Nothing labelled),
+    ("verbose tx transfer", verboseTxDoc paths btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing transfer),
     ("wallet compact", walletDoc Compact unitB (NonEmpty.fromList [(seenTimeInCet, mainPortfolioView {viewNetworks = [btcView, cashView, notSyncedOn bchTest4]})])),
     ("wallet verbose", walletDoc Verbose unitB (NonEmpty.fromList [(seenTimeInCet, mainPortfolioView {viewNetworks = [btcView {networkViewAccounts = [legacyKeys, segwitKeys]}]})])),
     ("address compact", compactAddressDoc btc UnitBitcoin 9 segwitAddressRow {dBAddressLabel = "Wages 2027", dBAddressBalanceTxs = 2, dBAddressBalanceReceived = 80000} (Holds (CoinTotals 80000 50000)) [plainTag kycTag]),
@@ -5347,7 +5350,7 @@ screenSpec = do
         `shouldBe` ["* │ wallet0 │ bc560f95    │ portfolio0 │ btc     │     0.05100000 btc │     0.04900000 btc │     0.00200000 btc │     3 │        17 │ \"savings\""]
 
   describe "A label on a screen" $ do
-    let verbose label = verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] (Just 1208000) (Just seenTimeInCet) (spendingLabelled label)
+    let verbose label = verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] (Just 1208000) (Just seenTimeInCet) Nothing (spendingLabelled label)
         chinese = Text.replicate 40 "中"
 
     -- "  Label    : " takes 13 columns, and the label 2 + 28 = 30: 43 on
