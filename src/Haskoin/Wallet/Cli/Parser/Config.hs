@@ -14,13 +14,14 @@ module Haskoin.Wallet.Cli.Parser.Config
 where
 
 import Control.Applicative (Alternative (..), optional)
+import Control.Monad (when)
 import Data.List (intercalate)
 import Data.String.Conversions (cs)
 import Haskoin
 import Haskoin.Wallet.Cli.Command (Command (..), SetConfig (..), ShowConfig (..))
 import Haskoin.Wallet.Cli.Parser.Args
 import Haskoin.Wallet.Cli.Parser.Options (everyNetwork, networkOptionWith, orderFlags, readNetwork, typeOptionWith, viewFlags)
-import Haskoin.Wallet.Config (NetworkHost, hostOfText, localHostWord, localRefusal, noHostWord, offlineHostWord)
+import Haskoin.Wallet.Config (NetworkHost, holdsUser, hostOfText, localHostWord, localRefusal, noHostWord, offlineHostWord, userRefusal)
 import Haskoin.Wallet.Indexer.Address (runsIndexer)
 import Haskoin.Wallet.Keys (portfolioNetworks)
 import Haskoin.Wallet.Testnet3 (isDeprecatedNetwork)
@@ -179,11 +180,14 @@ hostOption =
 -- | A network and its key, as --host takes them: btc=https:\/\/...,
 -- btc=local, btc=offline or btc=none. The network is any of a portfolio,
 -- hidden or not: --host is how a hidden network is shown. The indexer of
--- hw is refused on a network it does not run on ('localRefusal').
+-- hw is refused on a network it does not run on ('localRefusal'), and an
+-- address that holds a user or a password without the address, so that
+-- the refusal shows no password ('holdsUser').
 readNetworkHost :: String -> Either String (Network, NetworkHost)
 readNetworkHost typed = case break (== '=') typed of
   (name, '=' : address) -> do
     net <- readNetwork name
+    when (holdsUser (cs address)) (Left ("The address of " <> net.name <> " " <> userRefusal))
     host <- maybe (Left (notAHost net address)) Right (hostOfText (cs address))
     maybe (Right ()) (Left . ((show address <> " is no server of " <> net.name <> ": ") <>)) (localRefusal net host)
     return (net, host)

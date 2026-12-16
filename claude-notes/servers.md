@@ -21,7 +21,11 @@ tests of all this. The memory `host-per-network` has the decisions.
   in a run (`checkedOnce`): a new command needs no check of its own. Call
   `checkHealth` only where the moment matters, as before a mnemonic.
 - A message names the address as the file has it, with its path: `The store
-  at http://localhost:3000/btc/`.
+  at http://localhost:3000/btc/`. No quotes: `hostOfText`, the one reader of
+  an address the user gives, refuses a space, a control character, a user
+  and a password (`holdsUser`), so no address breaks a message.
+- hw follows no redirect because it gives warpy no `recovery`; a test of
+  `StoreSpec` fails if one is set.
 - Calls go through `Haskoin.Store.Api.Client` of haskoin-core, on warpy: one
   client per network and address (`Connections`). `callFailure` puts warpy's
   `Failure` in words; warpy passes the HTTP library's names, as

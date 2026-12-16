@@ -32,7 +32,7 @@ import Haskoin (Network, bch, bchRegTest, btc, btcRegTest, btcTest4, marshalValu
 import Haskoin.Store.Api.Client (StoreFailure)
 import Haskoin.Store.Api.Errors (ApiError (..))
 import qualified Haskoin.Store.Data as Store
-import Haskoin.Wallet.HwTestUtils (withServerAnswering, withServerCountingConnections, withServerNotingRequests, withServerNotingSending, withServerRefusing)
+import Haskoin.Wallet.HwTestUtils (withServerAnswering, withServerCountingConnections, withServerNotingRequests, withServerNotingSending, withServerRedirecting, withServerRefusing)
 import Haskoin.Wallet.Store
 import Haskoin.Wallet.TestUtils (blockAt, blocksWell, blocksWith, databaseWell, databaseWith, emptyStore, fakeTxHash, fleetWell, fleetWith, healthAnswer, mempoolWell, mempoolWith, nodeWell, nodeWith, otherAddr, replaced, segwitAddr, spendingTx, storeReport, storeTx, storesAt, toStore, typedTxid, unhealthy, unreachableHost, wellReport, withoutServer)
 import Haskoin.Wallet.Testnet3 (btcTestnet3)
@@ -496,6 +496,17 @@ healthSpec = do
         storeOn <- uncheckedWebStores (storesAt (cs url))
         runExceptT (storeHealth (storeOn btc))
           `shouldReturn` Left (Unhealthy ("There is no haskoin-store at " <> url <> ": the server answered its health check with 404 Not Found. Check the key host-btc of the configuration file. To leave btc without a server:\n  hw setconfig --host btc=offline"))
+
+    -- A store can send the computer of the user to a server it cannot
+    -- reach itself, as a device of the local network, which then acts on
+    -- a request it did not expect. A 307 keeps the method and the body.
+    it "of the web store sends no request to the server a redirect names, and names where the store sent hw" $
+      withServerNotingRequests "[]" $ \device asked ->
+        withServerRedirecting 307 (device <> "admin/reboot?confirm=yes") $ \url -> do
+          storeOn <- uncheckedWebStores (storesAt (cs url))
+          runExceptT (storeHealth (storeOn btc))
+            `shouldReturn` Left (Unhealthy ("The store at " <> url <> " sent hw to \"" <> device <> "admin/reboot?confirm=yes\" (HTTP 307). hw follows no redirect: if the store is there, give that address in the configuration"))
+          asked `shouldReturn` []
 
     -- The same store, whose node does not answer its RPC
     it "of the web store tells a store whose JSON reports that it is not well" $

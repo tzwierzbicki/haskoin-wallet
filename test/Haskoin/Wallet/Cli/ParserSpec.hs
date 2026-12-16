@@ -12,6 +12,7 @@ import Data.Either (isLeft, isRight)
 import Data.Maybe (isJust)
 import Data.Time (fromGregorian)
 import Haskoin (bch, bchTest4, btc, btcRegTest, txHashToHex)
+import Haskoin.Wallet.Cli.Command (SetConfig (..), noSettings)
 import Haskoin.Wallet.Cli.Listing (ListingOrder (..), Paging (..))
 import Haskoin.Wallet.Cli.Parser
   ( BumpFee (..),
@@ -56,6 +57,7 @@ import Haskoin.Wallet.Cli.Parser.Completion (completionParts, escapedForBash, ke
 import Haskoin.Wallet.Cli.Parser.Help (mentionedCommands, usageParts)
 import Haskoin.Wallet.Cli.Parser.Run (Request (..), commandNamed, pagerOff, requestOf)
 import Haskoin.Wallet.Cli.Style (renderPlain)
+import Haskoin.Wallet.Config (NetworkHost (..), Server (..))
 import Haskoin.Wallet.Config.View (View (..))
 import Haskoin.Wallet.Database.Address (AddrType (..), AddressNamed (..))
 import Haskoin.Wallet.Database.Tag (TagFilter (..), TxTagFilter (..), noTxTagFilter)
@@ -593,6 +595,30 @@ spec = do
     it "is refused for a network of haskoin-core that a portfolio does not have, with the networks hw has" $
       parsedLine ["sync", "--network", "bchchip"]
         `shouldBe` Left "option --network: Invalid network name. Select one of the following: btc, bch, btctest, btctest4, btcreg, bchtest3, bchtest4, bchreg"
+
+  describe "The server that setconfig --host gives a network" $ do
+    it "is the address after the name of the network and an equals sign" $
+      parsedLine ["setconfig", "--host", "btc=http://127.0.0.1:3000/"]
+        `shouldBe` Right (CommandSetConfig noSettings {hosts = [(btc, ServedBy (ServerAt "http://127.0.0.1:3000/"))]})
+
+    -- A line break would start a line of its own in each message that
+    -- names the store
+    it "is refused with a line break in its address, as an address of no server" $
+      parsedLine ["setconfig", "--host", "btc=http://127.0.0.1:3000/x\nError:"]
+        `shouldBe` Left "option --host: \"http://127.0.0.1:3000/x\\nError:\" is no address of a server: it must start with http:// or https://, as in http://localhost:3000/. Give local for the indexer of hw, offline for no server, or none to hide the network."
+
+    it "is refused with a tab in its address, as an address of no server" $
+      parsedLine ["setconfig", "--host", "btc=http://127.0.0.1:3000/a\tb"]
+        `shouldBe` Left "option --host: \"http://127.0.0.1:3000/a\\tb\" is no address of a server: it must start with http:// or https://, as in http://localhost:3000/. Give local for the indexer of hw, offline for no server, or none to hide the network."
+
+    -- The refusal does not show the password once more
+    it "is refused with a user and a password in its address, without them, since hw does not send them" $
+      parsedLine ["setconfig", "--host", "btc=http://alice:secret@127.0.0.1:3000/"]
+        `shouldBe` Left "option --host: The address of btc holds a user or a password, which hw does not send to a server"
+
+    it "is taken with an @ in the path of its address" $
+      parsedLine ["setconfig", "--host", "btc=http://127.0.0.1:3000/a@b/"]
+        `shouldBe` Right (CommandSetConfig noSettings {hosts = [(btc, ServedBy (ServerAt "http://127.0.0.1:3000/a@b/"))]})
 
   describe "The options of sync" $ do
     it "sync what changed on every network, with no option" $

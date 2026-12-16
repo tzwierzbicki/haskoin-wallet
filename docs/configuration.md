@@ -455,6 +455,13 @@ computer answers at an address such as `http://localhost:3000/`. The public
 server has each of its stores under the name of the network, so that name is
 part of the address there. A slash at the end changes nothing.
 
+An address holds no user and no password, as in
+`http://alice:secret@localhost:3000/`: a haskoin-store asks for none, and
+`hw` sends none. `hw` refuses such an address, so that no message shows a
+password that it does not use. It also refuses an address with a space, a
+tab or a line break, which no address of a server has. The refusal comes at
+once: at the line of the file, after `--host`, or in the setup.
+
 [`setconfig --host`](wallets-and-portfolios.md#hw-setconfig) sets the server of a network, by the name
 of the network, an equals sign and the address. A hidden network is then
 shown. Without options, `setconfig` asks for the server of each network that

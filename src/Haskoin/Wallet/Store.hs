@@ -688,6 +688,9 @@ storeClient (Connections cell) net host =
           socket = Nothing,
           settings = defaultTransportSettings {timeout = Just answerWait, maxAnswer = Just answerLimit},
           limits = unknownLimits,
+          -- No recovery: it would follow a redirect of the store to
+          -- another server, which the user did not choose
+          -- ('redirectedStore')
           recovery = Nothing
         }
 

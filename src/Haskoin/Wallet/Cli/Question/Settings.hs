@@ -382,17 +382,19 @@ hostEntry net now =
       | otherwise = ""
 
 -- | The server of a network as typed: a web address, which starts with
--- http:\/\/ or https:\/\/ and has no space, or the word for the indexer
--- of hw or for no server ('hostOfText'). hw can send a request to no
--- other address, so a name alone, as in localhost:3000, is refused here
--- rather than at the next sync.
+-- http:\/\/ or https:\/\/ and has no space and no control character,
+-- or the word for the indexer of hw or for no server ('hostOfText'). hw
+-- can send a request to no other address, so a name alone, as in
+-- localhost:3000, is refused here rather than at the next sync.
 --
 -- The word for the indexer of hw is refused on a network it does not run
--- on ('localRefusal'), with why. The word that hides a network is
--- refused too: the network is one the user chose to show, and the first
--- question is where a network is hidden.
+-- on ('localRefusal'), with why, and an address that holds a user or a
+-- password ('holdsUser'). The word that hides a network is refused too:
+-- the network is one the user chose to show, and the first question is
+-- where a network is hidden.
 readHost :: Network -> Text -> Either String NetworkHost
 readHost net typed = case hostOfText typed of
+  Nothing | holdsUser typed -> Left ("The address " <> userRefusal)
   Nothing -> Left ("Type the address of a server, which starts with http:// or https://, " <> localWords <> cs offlineHostWord <> " for no server")
   Just HiddenNetwork -> Left ("The word " <> cs noHostWord <> " hides a network. To hide " <> net.name <> ", leave it out of the networks of the first question")
   Just host -> maybe (Right host) (\why -> Left ("The word " <> cs localHostWord <> " cannot be used here: " <> why)) (localRefusal net host)

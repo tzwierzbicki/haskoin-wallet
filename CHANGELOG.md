@@ -315,7 +315,8 @@ Using `hw`:
   in front of it. `setconfig --host NETWORK=URL` sets one, and `none` leaves
   a network without a server. A network has no server until the file names
   one, so no server sees an address that you did not choose to ask it about.
-  `sync` refuses a store of another network than the one it asks about.
+  `sync` refuses a store of another network than the one it asks about. An
+  address with a user and a password is refused: `hw` sends neither.
 - **`hw` needs Haskoin Store 3.** It supports no older server. It asks the
   server through the client of Haskoin Store that haskoin-core holds, in
   JSON, so `hw` 0.9 does not work with such a server. It reads the health

@@ -164,6 +164,17 @@ serverSpec =
     it "is refused as an address with a space" $
       readHost btc "https://store.example.org/ now" `shouldBe` Left "Type the address of a server, which starts with http:// or https://, local for the indexer of hw, or offline for no server"
 
+    -- A paste from a terminal can bring a tab
+    it "is refused as an address with a tab" $
+      readHost btc "https://store.example.org/\tnow" `shouldBe` Left "Type the address of a server, which starts with http:// or https://, local for the indexer of hw, or offline for no server"
+
+    -- A paste from a web page can bring a no-break space (U+00A0)
+    it "is refused as an address with a no-break space" $
+      readHost btc "https://store.example.org/\160now" `shouldBe` Left "Type the address of a server, which starts with http:// or https://, local for the indexer of hw, or offline for no server"
+
+    it "is refused as an address with a user and a password, which hw does not send" $
+      readHost btc "https://alice:secret@store.example.org/" `shouldBe` Left "The address holds a user or a password, which hw does not send to a server"
+
     it "shows the address the question starts on as it is" $
       (hostEntry btc (ServedBy (ServerAt "http://localhost:3000/"))).entryName (ServedBy (ServerAt "http://localhost:3000/")) `shouldBe` "http://localhost:3000/"
 

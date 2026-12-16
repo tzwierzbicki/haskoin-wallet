@@ -146,6 +146,36 @@ keySpec =
       decodeConfig "gap = 20\nhost-bch = \"localhost:3000\""
         `shouldBe` Left "at line 2: the key \"host-bch\" must be the address of a server, which starts with http:// or https://, \"local\" for the indexer of hw, \"offline\" to show the network without a server, or \"none\" to hide it"
 
+    -- A line break of the address would start a line of its own in each
+    -- message that names the store
+    it "cannot be an address of the server with a line break" $
+      decodeConfig "gap = 20\nhost-btc = \"http://127.0.0.1:3000/x\\nError:\""
+        `shouldBe` Left "at line 2: the key \"host-btc\" must be the address of a server, which starts with http:// or https://, \"local\" for the indexer of hw, \"offline\" to show the network without a server, or \"none\" to hide it"
+
+    it "cannot be an address of the server with a tab, a carriage return or an escape character" $
+      map (fmap (`networkHost` btc) . decodeConfig) ["host-btc = \"http://127.0.0.1:3000/a\\tb\"", "host-btc = \"http://127.0.0.1:3000/a\\rb\"", "host-btc = \"http://127.0.0.1:3000/a\\u001bb\""]
+        `shouldBe` replicate 3 (Left "at line 1: the key \"host-btc\" must be the address of a server, which starts with http:// or https://, \"local\" for the indexer of hw, \"offline\" to show the network without a server, or \"none\" to hide it")
+
+    -- U+00A0 and U+3000 look like the space of a web page and of CJK text
+    it "cannot be an address of the server with a no-break space or an ideographic space" $
+      map (fmap (`networkHost` btc) . decodeConfig) ["host-btc = \"http://127.0.0.1:3000/a\\u00a0b\"", "host-btc = \"http://127.0.0.1:3000/a\\u3000b\""]
+        `shouldBe` replicate 2 (Left "at line 1: the key \"host-btc\" must be the address of a server, which starts with http:// or https://, \"local\" for the indexer of hw, \"offline\" to show the network without a server, or \"none\" to hide it")
+
+    -- hw sends no user and no password to a server, and would show the
+    -- password in each message that names the store
+    it "cannot be an address of the server with a user and a password, and says that hw does not send them" $
+      decodeConfig "host-btc = \"http://alice:secret@127.0.0.1:3000/\""
+        `shouldBe` Left "at line 1: the key \"host-btc\" holds a user or a password, which hw does not send to a server"
+
+    it "cannot be an address of the server with a user and no password" $
+      decodeConfig "host-btc = \"https://alice@store.example.org/btc/\""
+        `shouldBe` Left "at line 1: the key \"host-btc\" holds a user or a password, which hw does not send to a server"
+
+    -- Only the part before the path names a user (RFC 3986, 3.2)
+    it "takes an address of the server with an @ in its path or its parameters" $
+      map (fmap (`networkHost` btc) . decodeConfig) ["host-btc = \"http://127.0.0.1:3000/a@b/\"", "host-btc = \"http://127.0.0.1:3000?to=a@b\""]
+        `shouldBe` [Right (Just "http://127.0.0.1:3000/a@b/"), Right (Just "http://127.0.0.1:3000?to=a@b")]
+
     -- The key of every network, before each network had a server of its own
     it "leaves aside the key host without a network, as a key hw does not know" $
       snd <$> configOfText "host = \"http://localhost:3000/\"" `shouldBe` Right ["host"]

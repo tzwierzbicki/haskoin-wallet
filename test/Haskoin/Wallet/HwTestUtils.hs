@@ -82,6 +82,7 @@ module Haskoin.Wallet.HwTestUtils
     withServerNotingRequests,
     withServerNotingSending,
     withServerRefusing,
+    withServerRedirecting,
   )
 where
 
@@ -113,7 +114,7 @@ import Haskoin.Wallet.Cli.Response (Response)
 import Haskoin.Wallet.Keys (portfolioNetworks)
 import Haskoin.Wallet.Store (PublishFailure (..), Store (..), checkHealth, transactionsOf)
 import Haskoin.Wallet.TestUtils (addressScript, blockMinedAt, otherAddr, wellReport)
-import Network.HTTP.Types (Status, hContentType, status200, status202, status400, status404, status500, status502)
+import Network.HTTP.Types (Status, hContentType, hLocation, status200, status202, status400, status404, status500, status502)
 import Network.Wai (Application, pathInfo, queryString, rawPathInfo, rawQueryString, requestMethod, responseLBS, strictRequestBody)
 import Network.Wai.Handler.Warp (defaultSettings, setOnOpen, testWithApplication, testWithApplicationSettings)
 import System.Directory (createDirectoryIfMissing, doesFileExist)
@@ -1211,6 +1212,16 @@ withServerRefusing status text test =
   testWithApplication (return refusing) $ \port -> test ("http://127.0.0.1:" <> show port <> "/")
   where
     refusing _ respond = respond $ responseLBS (toEnum status) [] (BL.fromStrict (encodeUtf8 text))
+
+-- | Run a test against a server that answers every question with a
+-- redirect of the HTTP status given to the address given, as a store that
+-- moved does, or one that sends the computer of the user elsewhere. The
+-- test gets the address of the server, as config.toml has it.
+withServerRedirecting :: Int -> String -> (String -> IO a) -> IO a
+withServerRedirecting status location test =
+  testWithApplication (return redirecting) $ \port -> test ("http://127.0.0.1:" <> show port <> "/")
+  where
+    redirecting _ respond = respond $ responseLBS (toEnum status) [(hLocation, encodeUtf8 (Text.pack location))] ""
 
 -- | Run a test against a server that answers every question with the
 -- same text, as 'withServerAnswering' does, and that counts the

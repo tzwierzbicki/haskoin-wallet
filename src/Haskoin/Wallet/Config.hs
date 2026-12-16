@@ -201,11 +201,12 @@ import Control.Monad (foldM, unless, when)
 import Control.Monad.Except (ExceptT, liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bifunctor (first)
+import Data.Char (isControl, isSpace)
 import Data.Default
 import Data.List (intercalate, sortOn)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.String.Conversions (cs)
 import Data.Text (Text)
 import qualified Data.Text as Text
@@ -753,10 +754,13 @@ versionRead value = case value of
 -- for the indexer of hw, for no server and for a hidden network
 -- ('hostOfText'). An address hw could send no request to is refused
 -- here, with its line, rather than at the next sync, and so is the
--- indexer on a network it does not run on ('localRefusal').
+-- indexer on a network it does not run on ('localRefusal'). An address
+-- that holds a user or a password gets a reason of its own
+-- ('userRefusal'): it does start with http:\/\/ or https:\/\/.
 hostRead :: Network -> ValueReader NetworkHost
 hostRead net value = case value of
   Text' _ written
+    | holdsUser written -> Left userRefusal
     | Just host <- hostOfText written -> maybe (Right host) (Left . ("is " <>) . (show localHostWord <>) . (", but " <>)) (localRefusal net host)
   _ -> Left ("must be the address of a server, which starts with http:// or https://, " <> localWords <> show offlineHostWord <> " to show the network without a server, or " <> show noHostWord <> " to hide it")
   where
@@ -1058,18 +1062,43 @@ hostText host = case host of
 -- of hw ('localHostWord'), the word for no server ('offlineHostWord'),
 -- the word for a hidden network ('noHostWord'), each word in capitals
 -- too, or Nothing when the text is none of these. An address is a web
--- address: it starts with http:\/\/ or https:\/\/, goes on after that,
--- and has no space. hw can send a request to no other address, so a name
--- alone, as in localhost:3000, is not one. The file, the option --host
--- and the questions of setconfig all read a key this way.
+-- address: it starts with http:\/\/ or https:\/\/ and goes on after that.
+-- hw can send a request to no other address, so a name alone, as in
+-- localhost:3000, is not one.
+--
+-- An address has no space and no control character, as no address of a
+-- server has: a line break of the configuration would start a line of
+-- its own in each message that names the store. Nor does it hold a user
+-- or a password ('holdsUser'). The file, the option --host and the
+-- questions of setconfig all read a key this way.
 hostOfText :: Text -> Maybe NetworkHost
 hostOfText written
   | Text.toLower written == noHostWord = Just HiddenNetwork
   | Text.toLower written == offlineHostWord = Just OfflineNetwork
   | Text.toLower written == localHostWord = Just (ServedBy LocalIndexer)
-  | Text.any (== ' ') written = Nothing
+  | Text.any (\c -> isSpace c || isControl c) written || holdsUser written = Nothing
   | any (\scheme -> scheme `Text.isPrefixOf` written && written /= scheme) ["http://", "https://"] = Just (ServedBy (ServerAt written))
   | otherwise = Nothing
+
+-- | Whether a web address holds a user or a password, as
+-- http:\/\/alice:secret\@store.example\/ does: an \@ in the part between
+-- the scheme and the first \/, ? or #, which RFC 3986 (3.2) calls its
+-- authority, where nothing else may hold one. An \@ of the path or of the
+-- parameters is no user.
+--
+-- hw sends no user and no password to a server: a haskoin-store asks for
+-- none. So it refuses such an address ('hostOfText') rather than show a
+-- password that it does not use in each message that names the store.
+holdsUser :: Text -> Bool
+holdsUser written = case mapMaybe (`Text.stripPrefix` written) ["http://", "https://"] of
+  afterScheme : _ -> Text.any (== '@') (Text.takeWhile (`notElem` ['/', '?', '#']) afterScheme)
+  [] -> False
+
+-- | Why an address that holds a user or a password ('holdsUser') is
+-- refused, after the words that name it, as in "the key host-btc".
+-- The refusal does not show the address, so that it shows no password.
+userRefusal :: String
+userRefusal = "holds a user or a password, which hw does not send to a server"
 
 -- | Why a value cannot be the key of a network, or Nothing when it can:
 -- the indexer of hw does not run on the networks of testnet3, which no
