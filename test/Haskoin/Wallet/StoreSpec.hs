@@ -19,6 +19,7 @@ import Control.Monad.Except (ExceptT, catchError, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import Data.Aeson (object)
 import qualified Data.Aeson as Json
+import qualified Data.ByteString.Lazy as BL
 import Data.Default (def)
 import Data.Either (isLeft)
 import Data.IORef (modifyIORef, newIORef, readIORef)
@@ -31,7 +32,7 @@ import Haskoin (Network, bch, bchRegTest, btc, btcRegTest, btcTest4, marshalValu
 import Haskoin.Store.Api.Client (StoreFailure)
 import Haskoin.Store.Api.Errors (ApiError (..))
 import qualified Haskoin.Store.Data as Store
-import Haskoin.Wallet.HwTestUtils (withServerAnswering, withServerCountingConnections, withServerNotingRequests, withServerRefusing)
+import Haskoin.Wallet.HwTestUtils (withServerAnswering, withServerCountingConnections, withServerNotingRequests, withServerNotingSending, withServerRefusing)
 import Haskoin.Wallet.Store
 import Haskoin.Wallet.TestUtils (blockAt, blocksWell, blocksWith, databaseWell, databaseWith, emptyStore, fakeTxHash, fleetWell, fleetWith, healthAnswer, mempoolWell, mempoolWith, nodeWell, nodeWith, otherAddr, replaced, segwitAddr, spendingTx, storeReport, storeTx, storesAt, toStore, typedTxid, unhealthy, unreachableHost, wellReport, withoutServer)
 import Haskoin.Wallet.Testnet3 (btcTestnet3)
@@ -79,7 +80,7 @@ checkedOnceSpec =
       answers <- newHealthAnswers
       let store = checkedOnce answers btc (unhealthy up)
       (() <$) <$> runExceptT (storeBestBlock store) `shouldReturn` Left "The store is down"
-      (() <$) <$> runExceptT (storeTransactions store [fakeTxHash 1]) `shouldReturn` Left "The store is down"
+      (() <$) <$> runExceptT (transactionsOf store [fakeTxHash 1]) `shouldReturn` Left "The store is down"
       (() <$) <$> runExceptT (storeLatestBlocks store) `shouldReturn` Left "The store is down"
 
     it "is handed no transaction when it fails its health check" $ do
@@ -118,6 +119,7 @@ spec = do
   blockQuestionSpec
   connectionsSpec
   workersSpec
+  batchSpec
   healthSpec
   checkedOnceSpec
   failureSpec
@@ -351,6 +353,38 @@ workersSpec =
 
     it "are one when there is nothing to ask" $
       workersFor 100 0 `shouldBe` 1
+
+-- | The questions about many items, to a store whose answer passes the
+-- limit of one answer, 64 MiB (67108864 bytes). The question about
+-- transactions tells that failure apart, so that the sync can ask again
+-- about fewer of them ("Haskoin.Wallet.SyncSpec"). No question asks
+-- again by itself: an honest answer about a wallet is far below the
+-- limit, and each smaller question would let a store that lies make hw
+-- hold one more answer.
+batchSpec :: Spec
+batchSpec =
+  describe "A question to the store about many items, whose answer passes 64 MiB" $ do
+    let tooLarge = BL.replicate 67108865 0
+    it "fails, for transactions, as an answer too large, after one request" $
+      withServerNotingSending tooLarge $ \url asked -> do
+        storeOn <- uncheckedWebStores (storesAt (cs url))
+        (() <$) <$> runExceptT (storeTransactions (storeOn btc) [fakeTxHash 1, fakeTxHash 2])
+          `shouldReturn` Left (TxsTooLarge ("The store at " <> url <> " sent an answer of more than 64 MiB, which hw does not read"))
+        length <$> asked `shouldReturn` 1
+
+    it "fails, for the coins of addresses, with the message of an answer too large, after one request" $
+      withServerNotingSending tooLarge $ \url asked -> do
+        storeOn <- uncheckedWebStores (storesAt (cs url))
+        (() <$) <$> runExceptT (storeUnspents (storeOn btc) [otherAddr 0, otherAddr 1])
+          `shouldReturn` Left ("The store at " <> url <> " sent an answer of more than 64 MiB, which hw does not read")
+        length <$> asked `shouldReturn` 1
+
+    it "fails, for transactions asked by a command other than sync, with the message of an answer too large, after one request" $
+      withServerNotingSending tooLarge $ \url asked -> do
+        storeOn <- uncheckedWebStores (storesAt (cs url))
+        (() <$) <$> runExceptT (transactionsOf (storeOn btc) [fakeTxHash 1, fakeTxHash 2])
+          `shouldReturn` Left ("The store at " <> url <> " sent an answer of more than 64 MiB, which hw does not read")
+        length <$> asked `shouldReturn` 1
 
 -- | The web address of a question to a store, made from the address of
 -- the store in the configuration. Users type that address with a slash
@@ -870,7 +904,7 @@ broadcastSpec = do
     -- The store took the transaction, so the network may have it: a
     -- store that fails afterwards does not make the sending a failure
     it "is not listed, with the failure of the store, when the store fails after it took the transaction" $
-      runExceptT (broadcastWith 0 0 ((toStore emptyStore) {storeTransactions = \_ -> throwError "The store at http://store.test/ could not be reached: the connection failed"}) tx)
+      runExceptT (broadcastWith 0 0 ((toStore emptyStore) {storeTransactions = \_ -> throwError (TxsFailed "The store at http://store.test/ could not be reached: the connection failed")}) tx)
         `shouldReturn` Right (NotListed "The transaction was handed to the network, and the store then failed before it said whether it has seen it. The store at http://store.test/ could not be reached: the connection failed")
     it "fails when the store did not take the transaction" $
       runExceptT (broadcastWith 0 0 ((toStore emptyStore) {storePublish = \_ -> throwError (NotPublished "The store at http://store.test/ refused the transaction: The fee is too low")}) tx)

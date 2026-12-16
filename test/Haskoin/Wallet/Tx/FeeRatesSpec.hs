@@ -34,35 +34,35 @@ ratesSpec =
     -- the low and the median rate are 10. Nine tenths is 450, reached by
     -- the last 100: the high rate is 50.
     it "weigh each rate by the bytes it bought" $
-      feeRatesOf [(blockAt 800000 1, [txPaying 1 3000 1200, txPaying 2 2000 400, txPaying 3 5000 400])]
+      feeRatesOf [(blockAt 800000 1, paidRates [txPaying 1 3000 1200, txPaying 2 2000 400, txPaying 3 5000 400])]
         `shouldBe` Just (FeeRates 10 10 50 800000 800000 seenTime)
 
     -- 1000 satoshis for 85 bytes is 11.76 per byte
     it "round a rate up to a whole satoshi, so that paying it pays at least as much" $
-      feeRatesOf [(blockAt 800000 1, [txPaying 1 1000 340])]
+      feeRatesOf [(blockAt 800000 1, paidRates [txPaying 1 1000 340])]
         `shouldBe` Just (FeeRates 12 12 12 800000 800000 seenTime)
 
     -- A weight of 6 is 2 virtual bytes, not 1: 3 satoshis for 2 bytes is
     -- 1.5 per byte
     it "count the weight in quarters, rounded up, as Bitcoin Core does" $
-      feeRatesOf [(blockAt 800000 1, [txPaying 1 3 6])]
+      feeRatesOf [(blockAt 800000 1, paidRates [txPaying 1 3 6])]
         `shouldBe` Just (FeeRates 2 2 2 800000 800000 seenTime)
 
     it "are at least 1 satoshi per virtual byte" $
-      feeRatesOf [(blockAt 800000 1, [txPaying 1 1 4000])]
+      feeRatesOf [(blockAt 800000 1, paidRates [txPaying 1 1 4000])]
         `shouldBe` Just (FeeRates 1 1 1 800000 800000 seenTime)
 
     it "leave the coinbase out, which pays no fee" $
-      feeRatesOf [(blockAt 800000 1, [txPaying 1 0 1000, txPaying 2 500 400])]
+      feeRatesOf [(blockAt 800000 1, paidRates [txPaying 1 0 1000, txPaying 2 500 400])]
         `shouldBe` Just (FeeRates 5 5 5 800000 800000 seenTime)
 
     it "are nothing for blocks without a transaction paying a fee" $ do
-      feeRatesOf [(blockAt 800000 1, [txPaying 1 0 1000])] `shouldBe` Nothing
+      feeRatesOf [(blockAt 800000 1, paidRates [txPaying 1 0 1000])] `shouldBe` Nothing
       feeRatesOf [] `shouldBe` Nothing
 
     -- 1700000300 is 300 seconds after 1700000000, the time of seenTime
     it "name the blocks they come from, and the time of the latest" $
-      feeRatesOf [(blockMined 800003 1700000300, [txPaying 1 400 400]), (blockMined 800001 1700000100, [txPaying 2 400 400])]
+      feeRatesOf [(blockMined 800003 1700000300, paidRates [txPaying 1 400 400]), (blockMined 800001 1700000100, paidRates [txPaying 2 400 400])]
         `shouldBe` Just (FeeRates 4 4 4 800001 800003 (addUTCTime 300 seenTime))
 
     it "are written in JSON with the time of the latest block as text in UTC, like every time of an answer" $

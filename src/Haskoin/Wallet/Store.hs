@@ -82,8 +82,11 @@ data Store = Store
     -- | The newest n transactions of an address, newest first
     storeAddressTxs :: Address -> Natural -> ExceptT String IO [Store.TxRef],
     -- | The transactions with the given ids, deleted ones included; a
-    -- transaction the store does not know is left out
-    storeTransactions :: [TxHash] -> ExceptT String IO [Store.Transaction],
+    -- transaction the store does not know is left out. Its failure tells
+    -- an answer too large from any other ('TxsFailure'): the sync asks
+    -- again about fewer transactions. Every other caller takes
+    -- 'transactionsOf'.
+    storeTransactions :: [TxHash] -> ExceptT TxsFailure IO [Store.Transaction],
     -- | Every unspent output of the addresses
     storeUnspents :: [Address] -> ExceptT String IO [Store.Unspent],
     -- | The raw transactions with the given ids; a transaction the store
@@ -108,6 +111,29 @@ data Store = Store
     -- failure of the store from one of its own.
     storeFailed :: String -> IO ()
   }
+
+-- | Why the store gave no transactions ('storeTransactions')
+data TxsFailure
+  = -- | The answer passed 'answerLimit', and hw read no more of it. A
+    -- question about fewer transactions may pass: the sync asks again
+    -- about each half of them ('Haskoin.Wallet.Sync.storeFetched').
+    TxsTooLarge !String
+  | -- | Any other failure, in its message
+    TxsFailed !String
+  deriving (Eq, Show)
+
+-- | The message of a failure to give transactions, whichever its kind
+txsFailureMessage :: TxsFailure -> String
+txsFailureMessage (TxsTooLarge message) = message
+txsFailureMessage (TxsFailed message) = message
+
+-- | The transactions with the given ids, as 'storeTransactions' gives
+-- them, an answer too large failing as any other failure does. A caller
+-- other than the sync asks about a few transactions, whose honest answer
+-- is far below the limit, and asks no smaller question: asking again in
+-- halves would only let a store that lies make hw hold more answers.
+transactionsOf :: Store -> [TxHash] -> ExceptT String IO [Store.Transaction]
+transactionsOf store = withExceptT txsFailureMessage . storeTransactions store
 
 {- The health of a store -}
 
@@ -448,9 +474,11 @@ otherNetworkStore host net served =
 {- The web client -}
 
 -- | Why a call to the store failed, told apart by whether it reached the
--- host. Only the health check needs to know. A host that could not be
--- reached would fail the same way for every network, so the checks of the
--- other networks are not made ('servedNetworks').
+-- host, and by whether its answer passed 'answerLimit'. The health check
+-- needs to know the first: a host that could not be reached would fail
+-- the same way for every network, so the checks of the other networks are
+-- not made ('servedNetworks'). The question about transactions needs to
+-- know the second, for the sync ('TxsFailure').
 data CallFailure
   = -- | hw could not reach the host, and sent no part of the request: why
     -- ('unreachedReason')
@@ -459,6 +487,8 @@ data CallFailure
     -- call failed: an error the store answered, no answer, or an answer hw
     -- could not read
     CallFailed !String
+  | -- | The answer passed 'answerLimit', and hw read no more of it
+    TooLargeAnswer !String
   deriving (Eq, Show)
 
 -- | The message of a failed call to the store at the host, whichever way
@@ -467,6 +497,7 @@ callFailureMessage :: Text -> CallFailure -> String
 callFailureMessage host failure = case failure of
   HostUnreached reason -> unreachableStore host reason
   CallFailed message -> message
+  TooLargeAnswer message -> message
 
 -- | A failure of the client of Haskoin Store ("Haskoin.Store.Api.Client")
 -- in the words of hw, told apart by whether the host was reached.
@@ -492,7 +523,7 @@ callFailure host failure = case failure of
   Warpy.Refused _ err -> CallFailed (apiError host err)
   Warpy.Unexpected status _ -> CallFailed (unreadableError host (statusCode status))
   Warpy.Undecodable _ why -> CallFailed (unreadableAnswer host why)
-  Warpy.AnswerTooLarge limit -> CallFailed ("The store at " <> cs host <> " sent an answer of more than " <> show (limit `div` (1024 * 1024)) <> " MiB, which hw does not read")
+  Warpy.AnswerTooLarge limit -> TooLargeAnswer ("The store at " <> cs host <> " sent an answer of more than " <> show (limit `div` (1024 * 1024)) <> " MiB, which hw does not read")
   Warpy.Redirected status location -> CallFailed (redirectedStore host (statusCode status) location)
   Warpy.Unwritable _ why -> CallFailed ("hw cannot ask the store at " <> cs host <> " this question: " <> cs why)
 
@@ -587,13 +618,26 @@ answerWait :: Int
 answerWait = 30 * 1000000
 
 -- | The most bytes hw reads of one answer of the store: 64 MiB. The
--- largest answer hw asks for is the transactions of a block. In JSON,
--- those of a full block of 1.6 MB took 6.7 MB, so the limit leaves room
--- for about ten of them. The answers about a wallet's addresses and
--- transactions, a hundred at a time ('requestBatch'), are far smaller. A
--- store that sends more is refused before the answer is decoded: a body
--- without end, read in full, filled 1.28 GB in half a second. The client
--- of Haskoin Store reads 512 MiB unless it is told.
+-- transactions of a block are one answer. In JSON, those of a full block
+-- of 1.6 MB took 6.7 MB, so the limit leaves room for about ten of them.
+-- The answers about a wallet's addresses and transactions, a hundred at a
+-- time ('requestBatch'), are most often far smaller, but not always: a
+-- hundred honest transactions of some 4000 outputs each pass the limit.
+-- The sync asks again in halves such a batch of transactions, and stores
+-- each half before it asks the next ('TxsTooLarge'). The answers about a
+-- wallet have no lower limit of their own for that reason. A store that sends more is refused before the answer is
+-- decoded: a body without end, read in full, filled 1.28 GB in half a
+-- second. The client of Haskoin Store reads 512 MiB unless it is told.
+--
+-- The limit bounds one answer, not the memory of a command: a decoded
+-- answer takes some twenty times its JSON. So a command that reads many
+-- answers keeps what it needs of each one before it asks the next: the
+-- sync stores the transactions of each answer
+-- ('Haskoin.Wallet.Sync.storeFetched'), and the fee rates keep the rates
+-- of each block ('Haskoin.Wallet.Tx.FeeRates.recentFeeRates').
+-- The other questions about a wallet are not asked again in halves: their
+-- honest answers are far below the limit, and each smaller question would
+-- let a store that lies make hw hold one more answer.
 answerLimit :: Int
 answerLimit = 64 * 1024 * 1024
 
@@ -665,7 +709,7 @@ healthIn net host = do
     Right health -> Right health
     Left failure -> case askFailure host failure of
       HostUnreached reason -> Left reason
-      CallFailed message -> Left message
+      failed -> Left (callFailureMessage host failed)
 
 -- | The message of an answer of the store that hw could not read, and
 -- why. The reader says why in its own words, with the value it could not
@@ -735,7 +779,9 @@ unreachableStore host reason =
 
 -- | How many addresses or transactions one request to the store asks
 -- about. A question about more of them goes in several requests. The store
--- puts no limit on a request; a hundred keeps each one short.
+-- puts no limit on a request; a hundred keeps each one short. The sync
+-- asks again in halves a batch of transactions whose answer passes
+-- 'answerLimit' ('TxsTooLarge').
 requestBatch :: Natural
 requestBatch = 100
 
@@ -805,7 +851,7 @@ checkedOnce (HealthAnswers cell) net store =
       storeBlockTransactions = checked . storeBlockTransactions store,
       storeBalances = checked . storeBalances store,
       storeAddressTxs = \addr count -> checked (storeAddressTxs store addr count),
-      storeTransactions = checked . storeTransactions store,
+      storeTransactions = \txids -> withExceptT (TxsFailed . healthMessage) health >> storeTransactions store txids,
       storeUnspents = checked . storeUnspents store,
       storeRawTransactions = checked . storeRawTransactions store,
       storePublish = \tx -> withExceptT (PublishFailed . healthMessage) health >> storePublish store tx
@@ -837,7 +883,7 @@ noStore net =
       storeBlockTransactions = const refused,
       storeBalances = const refused,
       storeAddressTxs = \_ _ -> refused,
-      storeTransactions = const refused,
+      storeTransactions = const (throwError (TxsFailed refusal)),
       storeUnspents = const refused,
       storeRawTransactions = const refused,
       storePublish = const (throwError (PublishFailed refusal)),
@@ -869,7 +915,7 @@ webStore connections net host =
           Left (Right (Warpy.Redirected status location)) -> throwError (Unhealthy (redirectedStore host (statusCode status) (storeOfHealthPage location)))
           Left failure -> case askFailure host failure of
             HostUnreached reason -> throwError (Unreachable host reason)
-            CallFailed message -> throwError (Unhealthy message)
+            failed -> throwError (Unhealthy (callFailureMessage host failed))
           Right health -> do
             -- The network comes first: the health of the store of
             -- another network says nothing of this one
@@ -884,15 +930,15 @@ webStore connections net host =
       storeLatestBlocks = callList (getBlockLatest net) (GetBlockLatest (NoTx True)),
       storeBlockTransactions = callList (getTxsBlock net) . GetTxsBlock,
       storeBalances =
-        batched $ callList (getAddrsBalance net) . GetAddrsBalance,
+        batched (callFailureMessage host) $ askList (getAddrsBalance net) . GetAddrsBalance,
       storeAddressTxs = \addr count ->
         callList (getAddrTxs net unknownLimits) (GetAddrTxs addr def {limit = Just (LimitParam count)}),
       storeTransactions =
-        batched $ callList (getTxs net) . GetTxs,
+        batched txsFailure $ askList (getTxs net) . GetTxs,
       storeUnspents =
-        batched $ \addrs -> callList (getAddrsUnspent net unknownLimits) (GetAddrsUnspent addrs everything),
+        batched (callFailureMessage host) $ \addrs -> askList (getAddrsUnspent net unknownLimits) (GetAddrsUnspent addrs everything),
       storeRawTransactions =
-        batched $ callList (getTxsRaw net) . GetTxsRaw,
+        batched (callFailureMessage host) $ askList (getTxsRaw net) . GetTxsRaw,
       storePublish = \tx -> do
         answer <- liftIO $ ask (postTx net) (PostTx tx)
         published <- case answer of
@@ -921,13 +967,22 @@ webStore connections net host =
     call endpoint = failing . ask endpoint
     -- A question whose answer is a list, which the store streams: read
     -- whole, within the limit of one answer ('answerLimit')
+    askList :: Endpoint i (Stream a) -> i -> ExceptT CallFailure IO [a]
+    askList endpoint question = withExceptT (askFailure host) (ExceptT (askWith (\client -> storeStrict client endpoint question)))
     callList :: Endpoint i (Stream a) -> i -> ExceptT String IO [a]
-    callList endpoint question = failing (askWith (\client -> storeStrict client endpoint question))
+    callList endpoint = withExceptT (callFailureMessage host) . askList endpoint
+    -- The failure of the question about transactions, which tells an
+    -- answer too large apart for the sync
+    txsFailure = \case
+      TooLargeAnswer message -> TxsTooLarge message
+      failure -> TxsFailed (callFailureMessage host failure)
     failing :: IO (Either (Either Text StoreFailure) o) -> ExceptT String IO o
     failing = withExceptT (callFailureMessage host . askFailure host) . ExceptT
     -- The items asked about, a hundred at a time, each request its own
-    -- answer, the answers in the order asked
-    batched ask' items = concat <$> mapM ask' (chunksOf (fromIntegral requestBatch) items)
+    -- answer, the answers in the order asked. A failure of any request,
+    -- in the form given, fails the question.
+    batched :: (CallFailure -> e) -> ([a] -> ExceptT CallFailure IO [b]) -> [a] -> ExceptT e IO [b]
+    batched failure ask' items = withExceptT failure $ concat <$> mapM ask' (chunksOf (fromIntegral requestBatch) items)
     -- A limit of zero asks the store for as many as it gives in one
     -- answer, two hundred thousand for a haskoin-store 3. Without a limit,
     -- the store answers with its default page and says nothing about the
@@ -958,7 +1013,10 @@ notingFailures noted store =
       storeBlockTransactions = noted' . storeBlockTransactions store,
       storeBalances = noted' . storeBalances store,
       storeAddressTxs = \addr count -> noted' (storeAddressTxs store addr count),
-      storeTransactions = noted' . storeTransactions store,
+      -- An answer too large that the sync then asks about in halves is
+      -- noted too: only the failure that ends the action counts
+      -- ('storeFailureApart')
+      storeTransactions = \txids -> storeTransactions store txids `catchError` \failure -> liftIO (note (txsFailureMessage failure)) >> throwError failure,
       storeUnspents = noted' . storeUnspents store,
       storeRawTransactions = noted' . storeRawTransactions store,
       -- A store that says it did not publish a transaction has not
@@ -1239,7 +1297,7 @@ listedWithin longest wait store = asking (listingPauses longest wait)
     asking pauses txids
       | null txids = return []
       | otherwise = do
-          known <- storeTransactions store txids
+          known <- transactionsOf store txids
           let listed = [t.txid | t <- known, t.txid `elem` txids, not t.deleted]
               missing = filter (`notElem` listed) txids
           case pauses of

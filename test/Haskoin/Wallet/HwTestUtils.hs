@@ -80,6 +80,7 @@ module Haskoin.Wallet.HwTestUtils
     withServerSending,
     withServerCountingConnections,
     withServerNotingRequests,
+    withServerNotingSending,
     withServerRefusing,
   )
 where
@@ -89,7 +90,7 @@ import Control.Concurrent.Chan (newChan, readChan, writeChan)
 import Control.Exception (IOException, finally, onException, try)
 import Control.Monad (filterM, forM_, forever, join, unless, void, when)
 import Control.Monad.Except (ExceptT, runExceptT, throwError, withExceptT)
-import Control.Monad.IO.Class (liftIO)
+import Control.Monad.IO.Class (MonadIO, liftIO)
 import qualified Data.Aeson as Json
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Lazy as BL
@@ -110,7 +111,7 @@ import qualified Haskoin.Store.Data as Store
 import Haskoin.Store.WebCommon (HeightsParam (..), LimitParam (..), Param (..))
 import Haskoin.Wallet.Cli.Response (Response)
 import Haskoin.Wallet.Keys (portfolioNetworks)
-import Haskoin.Wallet.Store (PublishFailure (..), Store (..), checkHealth)
+import Haskoin.Wallet.Store (PublishFailure (..), Store (..), checkHealth, transactionsOf)
 import Haskoin.Wallet.TestUtils (addressScript, blockMinedAt, otherAddr, wellReport)
 import Network.HTTP.Types (Status, hContentType, status200, status202, status400, status404, status500, status502)
 import Network.Wai (Application, pathInfo, queryString, rawPathInfo, rawQueryString, requestMethod, responseLBS, strictRequestBody)
@@ -967,6 +968,7 @@ chainStore ref bestTime =
       storeFailed = \_ -> return ()
     }
   where
+    now :: (MonadIO m) => m Chain
     now = liftIO (readIORef ref)
     -- A block of the main chain, its hash its own at each height. Every
     -- block has the time of the best one, which does not move with the
@@ -1229,14 +1231,19 @@ withServerCountingConnections text test = do
 -- test gets the address of the server, as config.toml has it, and the
 -- action that reads the requests so far, the first one first.
 withServerNotingRequests :: Text -> (String -> IO [Text] -> IO a) -> IO a
-withServerNotingRequests text test = do
+withServerNotingRequests text = withServerNotingSending (BL.fromStrict (encodeUtf8 text))
+
+-- | 'withServerNotingRequests' with the bytes of the answer, which the
+-- server sends as it makes them, as 'withServerSending' does
+withServerNotingSending :: BL.ByteString -> (String -> IO [Text] -> IO a) -> IO a
+withServerNotingSending body test = do
   asked <- newIORef []
   testWithApplication (return (answering asked)) $ \port ->
     test ("http://127.0.0.1:" <> show port <> "/") (readIORef asked)
   where
     answering asked req respond = do
       atomicModifyIORef' asked (\before -> (before <> [decodeUtf8 (rawPathInfo req <> rawQueryString req)], ()))
-      respond $ responseLBS status200 [] (BL.fromStrict (encodeUtf8 text))
+      respond $ responseLBS status200 [] body
 
 -- | Why the fake store answers no 200: a question it does not answer, or
 -- a transaction it does not publish
@@ -1292,7 +1299,7 @@ storeApp store req respond = do
         limit <- maybe 0 (\(LimitParam l) -> l) <$> optionalQuery "limit"
         Json.encode <$> storeAddressTxs store addr limit
       ("GET", ["address", "unspent"]) -> listOnNetwork <$> (storeUnspents store =<< query "addresses")
-      ("GET", ["transactions"]) -> listOnNetwork <$> (storeTransactions store =<< query "txids")
+      ("GET", ["transactions"]) -> listOnNetwork <$> (transactionsOf store =<< query "txids")
       ("GET", ["transactions", "raw"]) -> Json.encode . Store.RawResultList <$> (storeRawTransactions store =<< query "txids")
       (method, path) -> throwError $ "The fake store does not answer " <> show method <> " " <> show path
     -- The network the web client names first in the path, which reads

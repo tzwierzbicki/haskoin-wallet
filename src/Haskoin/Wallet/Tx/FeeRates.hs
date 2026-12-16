@@ -10,8 +10,11 @@
 -- offers them beside a number, is here too.
 module Haskoin.Wallet.Tx.FeeRates where
 
+import Control.DeepSeq (force)
+import Control.Exception (evaluate)
 import Control.Monad (when)
 import Control.Monad.Except (ExceptT, throwError)
+import Control.Monad.IO.Class (liftIO)
 import Data.Aeson (FromJSON (..), ToJSON (..), object, withObject, (.:), (.=))
 import Data.List (intercalate, maximumBy, sortOn)
 import Data.Maybe (listToMaybe)
@@ -208,10 +211,16 @@ rateWords rate = rate <> " satoshis per virtual byte"
 
 {- Computing them -}
 
--- | The fee rates of the transactions of the blocks, each with its
--- transactions: Nothing when none of them pays a fee. A coinbase pays no
--- fee, and no other transaction gets mined without one.
-feeRatesOf :: [(Store.BlockData, [Store.Transaction])] -> Maybe FeeRates
+-- | The fee rate and the virtual bytes of each transaction that pays a
+-- fee, in the order given: what 'feeRatesOf' needs of the transactions of
+-- a block. A coinbase pays no fee, and no other transaction gets mined
+-- without one.
+paidRates :: [Store.Transaction] -> [(Rational, Natural)]
+paidRates txs = [(txRate tx, storeTxSize tx) | tx <- txs, tx.fee > 0]
+
+-- | The fee rates of the blocks, each with the rates its transactions
+-- paid ('paidRates'): Nothing when none of them pays a fee
+feeRatesOf :: [(Store.BlockData, [(Rational, Natural)])] -> Maybe FeeRates
 feeRatesOf [] = Nothing
 feeRatesOf blocks
   | null paying = Nothing
@@ -226,7 +235,7 @@ feeRatesOf blocks
             ratesLatestTime = posixSecondsToUTCTime (fromIntegral (maximumBy (comparing (.height)) (fst <$> blocks)).header.timestamp)
           }
   where
-    paying = sortOn fst [(txRate tx, storeTxSize tx) | (_, txs) <- blocks, tx <- txs, tx.fee > 0]
+    paying = sortOn fst (concatMap snd blocks)
     heights = (.height) . fst <$> blocks
     at level = rateAtShare (levelShare level) paying
 
@@ -259,13 +268,25 @@ blocksRead = 6
 -- 'blocksRead' that hold a transaction paying a fee, since an empty block
 -- says nothing of the rates. Their transactions are asked the given number
 -- at a time.
+--
+-- Each answer is cut down to its rates as it comes ('paidRates'), which
+-- are evaluated before its question ends, so that the transactions of a
+-- block are not kept while the next blocks are read. The answer for a
+-- block may hold 64 MiB of JSON ('answerLimit'), which takes some twenty
+-- times that once decoded: six of them held together could take
+-- gigabytes, for what two numbers per transaction sum up. Only the
+-- answers asked at the same time are held together.
 recentFeeRates :: Natural -> Store -> ExceptT String IO FeeRates
 recentFeeRates atATime store = do
   latest <- storeLatestBlocks store
   let blocks = take blocksRead [b | b <- latest, b.fee > 0]
   when (null blocks) $ throwError noFeesPaid
-  txs <- inParallel atATime [storeBlockTransactions store (headerHash b.header) | b <- blocks]
-  maybe (throwError noFeesPaid) return (feeRatesOf (zip blocks txs))
+  rates <- inParallel atATime [blockRates (headerHash b.header) | b <- blocks]
+  maybe (throwError noFeesPaid) return (feeRatesOf (zip blocks rates))
+  where
+    blockRates hash = do
+      txs <- storeBlockTransactions store hash
+      liftIO $ evaluate (force (paidRates txs))
 
 -- | The refusal of rates when no recent block paid a fee. On a real
 -- network that is a store behind it; on a test chain, a quiet chain.

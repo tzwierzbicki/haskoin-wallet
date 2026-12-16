@@ -54,6 +54,7 @@ import Haskoin.Wallet.Tx.SignData
 import Haskoin.Wallet.Util (liftMaybe)
 import Numeric.Natural (Natural)
 import Test.Hspec
+import UnliftIO (askRunInIO)
 
 -- | The question of a scan answered yes the given number of times, then
 -- no, each time noted
@@ -305,11 +306,81 @@ spec = do
     it "keeps every coin of an address with two hundred of them" $
       inDatabaseE $ do
         pool <- account
-        res <- syncWith manyCoinsStore pool
+        res <- syncWith (manyCoinsStore 200) pool
         liftIO $ (syncResTxUpdates res, syncResCoinUpdates res) `shouldBe` (200, 200)
         (length <$> coins pool) `dbShouldBeE` 200
         (length <$> summaries pool) `dbShouldBeE` 200
         balances pool `dbShouldBeE` (200000, 0, 200)
+
+    -- The store notes how many summaries the database holds each time it
+    -- is asked for transactions. The 250 payments come in three requests:
+    -- 100, 100 and 50.
+    it "stores the summaries of each hundred transactions it fetches before it asks for the next hundred" $
+      inDatabaseE $ do
+        pool <- account
+        runInIO <- lift askRunInIO
+        held <- liftIO $ newIORef []
+        let store = toStore (manyCoinsStore 250)
+            noting =
+              store
+                { storeTransactions = \tids -> do
+                    count <- liftIO $ runInIO (P.count ([] :: [P.Filter DBTxInfo]))
+                    liftIO $ modifyIORef held (<> [count])
+                    storeTransactions store tids
+                }
+        _ <- sync cfg noting pool Incremental noQuestion
+        liftIO $ readIORef held `shouldReturn` [0, 100, 200]
+
+    -- The second request for transactions gets a transaction it did not
+    -- ask for, once the summaries of the first hundred are written
+    it "keeps none of the summaries of the first hundred transactions when it refuses the answer about the second hundred" $
+      inDatabaseE $ do
+        pool <- account
+        asked <- liftIO $ newIORef (0 :: Int)
+        let store = toStore (manyCoinsStore 200)
+            stranger = incomingTx (fakeTxHash 9) (Store.BlockRef 800000 9) (otherAddr 0) 1000
+            refusedSecond =
+              store
+                { storeTransactions = \tids -> do
+                    times <- liftIO $ atomicModifyIORef' asked (\n -> (n + 1, n + 1))
+                    txs <- storeTransactions store tids
+                    return (if times == 2 then txs <> [stranger] else txs)
+                }
+        _ <- syncPools cfg (const refusedSecond) [pool] Incremental noQuestion
+        summaries pool `dbShouldBeE` []
+
+    -- The store answers too large a question about more than 30
+    -- transactions, and notes how many it is asked about and how many
+    -- summaries the database holds. The 100 payments are one batch:
+    -- 100 is too large, then 50 and 50, then 25 and 25 of each.
+    it "asks again in two halves a batch whose answer is too large, and stores each half before it asks the next" $
+      inDatabaseE $ do
+        pool <- account
+        runInIO <- lift askRunInIO
+        held <- liftIO $ newIORef []
+        let store = tooLargeOver 30 (toStore (manyCoinsStore 100))
+            noting =
+              store
+                { storeTransactions = \tids -> do
+                    count <- liftIO $ runInIO (P.count ([] :: [P.Filter DBTxInfo]))
+                    liftIO $ modifyIORef held (<> [(length tids, count)])
+                    storeTransactions store tids
+                }
+        _ <- sync cfg noting pool Incremental noQuestion
+        liftIO $ readIORef held `shouldReturn` [(100, 0), (50, 0), (25, 0), (25, 25), (50, 50), (25, 50), (25, 75)]
+        (length <$> summaries pool) `dbShouldBeE` 100
+
+    -- The two payments are asked together, then the first alone, which
+    -- is stored, then the second alone, too large
+    it "fails with the message of an answer too large, and keeps no summary, when the answer about one transaction is too large" $
+      inDatabaseE $ do
+        pool <- account
+        let fake = manyCoinsStore 2
+            second = (last fake.fakeTransactions).txid
+            store = (toStore fake) {storeTransactions = \tids -> if second `elem` tids then throwError (TxsTooLarge tooLargeMessage) else storeTransactions (toStore fake) tids}
+        synced <- syncPools cfg (const store) [pool] Incremental noQuestion
+        liftIO $ syncedDown synced `shouldBe` [(btc, "The store at http://store.test/ sent an answer of more than 64 MiB, which hw does not read")]
+        summaries pool `dbShouldBeE` []
 
     it "lists the transactions of more addresses than it asks about at a time" $
       inDatabaseE $ do
@@ -2333,6 +2404,24 @@ spec = do
         told <- liftIO $ toldOf steps
         liftIO $ [done | Counted ListingTransactions done _ <- told] `shouldBe` [0, 1, 2, 3, 4, 5, 6, 7]
 
+    -- 250 payments, fetched and stored a hundred at a time
+    it "counts the transactions fetched once for the whole sync, as each hundred is stored, from none to all" $
+      inDatabaseE $ do
+        pool <- account
+        steps <- liftIO $ newIORef []
+        _ <- sync cfg (toStore (manyCoinsStore 250)) pool Incremental (watching steps)
+        told <- liftIO $ toldOf steps
+        liftIO $ [(done, total) | Counted FetchingTransactions done total <- told] `shouldBe` [(0, 250), (100, 250), (200, 250), (250, 250)]
+
+    -- 100 payments, one batch asked again in halves of 25 ('tooLargeOver')
+    it "counts each transaction fetched once when its batch is asked again in halves" $
+      inDatabaseE $ do
+        pool <- account
+        steps <- liftIO $ newIORef []
+        _ <- sync cfg (tooLargeOver 30 (toStore (manyCoinsStore 100))) pool Incremental (watching steps)
+        told <- liftIO $ toldOf steps
+        liftIO $ [(done, total) | Counted FetchingTransactions done total <- told] `shouldBe` [(0, 100), (100, 100)]
+
   describe "Recovering the portfolios of a seed" $ do
     -- Portfolios 0 and 2 of the test seed were paid at the first receiving
     -- address of their bip44 account on Bitcoin; portfolio 1 and the ones
@@ -2930,20 +3019,20 @@ spec = do
         listedRef = Store.TxRef (Store.BlockRef 800001 1) (fakeTxHash 2)
 
     it "counts a fetched transaction the store reports deleted as dead" $
-      deadTransactions False known [fakeTxHash 1] [replaced alive] [listedRef] `shouldBe` [fakeTxHash 1]
+      deadTransactions False known [fakeTxHash 1] (aliveIds [replaced alive]) [listedRef] `shouldBe` [fakeTxHash 1]
 
     it "counts a fetched transaction the store does not return as dead" $
-      deadTransactions False known [fakeTxHash 1] [] [listedRef] `shouldBe` [fakeTxHash 1]
+      deadTransactions False known [fakeTxHash 1] (aliveIds []) [listedRef] `shouldBe` [fakeTxHash 1]
 
     it "leaves alone a transaction the store returns alive" $
-      deadTransactions False known [fakeTxHash 1] [alive] [listedRef] `shouldBe` []
+      deadTransactions False known [fakeTxHash 1] (aliveIds [alive]) [listedRef] `shouldBe` []
 
     it "ignores a fetched transaction it never knew" $
-      deadTransactions False known [fakeTxHash 9] [] [listedRef] `shouldBe` []
+      deadTransactions False known [fakeTxHash 9] (aliveIds []) [listedRef] `shouldBe` []
 
     it "counts a known transaction no address lists any more as dead, when the sync looked at every address only" $ do
-      deadTransactions True known [] [] [listedRef] `shouldBe` [fakeTxHash 1]
-      deadTransactions False known [] [] [listedRef] `shouldBe` []
+      deadTransactions True known [] (aliveIds []) [listedRef] `shouldBe` [fakeTxHash 1]
+      deadTransactions False known [] (aliveIds []) [listedRef] `shouldBe` []
 
   describe "The balances to update" $ do
     -- externalAddr 0 holds 50000 as stored; externalAddr 1 was empty and
@@ -3466,23 +3555,37 @@ leftOutStore =
       fakeUnspents = [coinOf paid30000Id (Just 800001) (externalAddr 0) 30000]
     }
 
--- | externalAddr 0 paid 1000 by each of two hundred transactions, all in
--- block 800000
-manyCoinsStore :: FakeStore
-manyCoinsStore =
+-- | The store, answering that the answer is too large to a question
+-- about more transactions than the number given
+tooLargeOver :: Int -> Store -> Store
+tooLargeOver most store =
+  store
+    { storeTransactions = \tids ->
+        if length tids > most then throwError (TxsTooLarge tooLargeMessage) else storeTransactions store tids
+    }
+
+-- | The message of an answer of the store that passes 64 MiB
+tooLargeMessage :: String
+tooLargeMessage = "The store at http://store.test/ sent an answer of more than 64 MiB, which hw does not read"
+
+-- | externalAddr 0 paid 1000 by each of the given number of transactions,
+-- all in block 800000
+manyCoinsStore :: Word8 -> FakeStore
+manyCoinsStore count =
   FakeStore
     { fakeBest = blockAt 800002 1,
       fakeBlocks = [blockAt 800002 1],
       fakeLatestBlocks = [],
       fakeBlockTxs = [],
-      fakeBalances = [Store.Balance (externalAddr 0) 200000 0 200 200 200000],
+      fakeBalances = [Store.Balance (externalAddr 0) (1000 * total) 0 total total (1000 * total)],
       fakeTxRefs = [(externalAddr 0, [Store.TxRef (Store.BlockRef 800000 (fromIntegral i)) (paymentId i) | i <- indexes])],
       fakeTransactions = [incomingTx (paymentId i) (Store.BlockRef 800000 (fromIntegral i)) (externalAddr 0) 1000 | i <- indexes],
       fakeUnspents = [coinOf (paymentId i) (Just 800000) (externalAddr 0) 1000 | i <- indexes],
       fakeRawTransactions = [(paymentId i, fundingTx i [(externalAddr 0, 1000)]) | i <- indexes]
     }
   where
-    indexes = [1 .. 200] :: [Word8]
+    indexes = [1 .. count]
+    total = fromIntegral count
     paymentId i = fundingId i [(externalAddr 0, 1000)]
 
 -- | externalAddr 0 to externalAddr 6 each paid 1000, by transactions 1 to

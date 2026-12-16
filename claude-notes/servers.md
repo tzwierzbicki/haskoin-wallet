@@ -26,7 +26,10 @@ tests of all this. The memory `host-per-network` has the decisions.
   client per network and address (`Connections`). `callFailure` puts warpy's
   `Failure` in words; warpy passes the HTTP library's names, as
   "NoResponseDataReceived" (`unansweredReason`). `answerLimit` (64 MiB) is the
-  `maxAnswer` of the client: warpy's own bound is 512 MiB.
+  `maxAnswer` of the client: warpy's own bound is 512 MiB. Only `sync` asks
+  again, in halves, a batch of transactions whose answer passes it, and stores
+  each half first (`TxsTooLarge`, `storeFetched`). Other callers take
+  `transactionsOf`; no other question halves.
 - A list endpoint answers a `Stream` (warpy's `Warpy.Stream`): `webStore` reads
   it whole with `callList` (`storeStrict`), a single value with `call`.
 - A failing check is told from its data (`failingReasons`), in the store's

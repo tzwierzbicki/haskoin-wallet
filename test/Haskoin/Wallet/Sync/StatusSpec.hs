@@ -13,7 +13,7 @@ import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.Text (Text)
 import Haskoin
 import qualified Haskoin.Store.Data as Store
-import Haskoin.Wallet.Store (Store (..))
+import Haskoin.Wallet.Store (Store (..), TxsFailure (..), transactionsOf)
 import Haskoin.Wallet.Sync.Status
 import Haskoin.Wallet.TestUtils
 import System.IO (hClose)
@@ -190,8 +190,8 @@ spec = do
 
     it "fails with the store, and stops counting there" $ do
       steps <- newIORef []
-      let failing = (toStore emptyStore) {storeTransactions = \_ -> throwError "The store is down"}
-      runExceptT (storeTransactions (telling steps failing) manyIds) `shouldReturn` Left "The store is down"
+      let failing = (toStore emptyStore) {storeTransactions = \_ -> throwError (TxsFailed "The store is down")}
+      runExceptT (transactionsOf (telling steps failing) manyIds) `shouldReturn` Left "The store is down"
       readIORef steps `shouldReturn` [("portfolio0 btc", Counted FetchingTransactions 0 250)]
 
     it "names each list by what it asks: balances, coins and raw transactions" $ do

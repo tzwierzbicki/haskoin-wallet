@@ -451,7 +451,8 @@ changes:
   it asked for. It checks each coin against the transaction it comes from. It
   refuses a block height that no chain reaches, which would make a payment
   wait for a date, and a time that no block can have. It reads no answer of
-  more than 64 MiB.
+  more than 64 MiB, and `sync` stores the transactions a hundred at a time,
+  so a long history no longer fills the memory.
 - **Every command checks the health of the server first.** No command reads
   a fee rate, a block or a transaction from a server that fails the check,
   such as the server of another network.

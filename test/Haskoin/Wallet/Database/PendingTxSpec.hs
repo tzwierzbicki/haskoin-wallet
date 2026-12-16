@@ -108,7 +108,7 @@ withBrokenSignature tx =
 
 -- | The store, failing every question about transactions
 notAnswering :: Store -> Store
-notAnswering store = store {storeTransactions = \_ -> throwError "The store is down"}
+notAnswering store = store {storeTransactions = \_ -> throwError (TxsFailed "The store is down")}
 
 -- | The store, counting the times it is asked for transactions
 countingAsks :: IORef Int -> Store -> Store

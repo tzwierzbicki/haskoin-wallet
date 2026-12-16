@@ -36,6 +36,7 @@ module Haskoin.Wallet.Sync.Status
     tellingStore,
     scanningStore,
     countedInParallel,
+    countedBatches,
 
     -- * The line on the terminal
     StatusLine (..),
@@ -50,7 +51,7 @@ import Control.Concurrent.MVar (modifyMVar_, newMVar)
 import Control.Exception (IOException, catch, finally)
 import Control.Monad (forM, when)
 import Control.Monad.Except (ExceptT)
-import Control.Monad.IO.Class (liftIO)
+import Control.Monad.IO.Class (MonadIO, liftIO)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List (genericLength)
 import Data.List.Split (chunksOf)
@@ -270,14 +271,21 @@ countedInParallel tell task atATime questions = do
 
 -- | Ask about the items a batch at a time, counting them as a task on the
 -- line. A batch is one request of the web client.
-inBatches :: Tell -> Task -> ([a] -> ExceptT String IO [b]) -> [a] -> ExceptT String IO [b]
-inBatches tell task ask items = do
+inBatches :: Tell -> Task -> ([a] -> ExceptT e IO [b]) -> [a] -> ExceptT e IO [b]
+inBatches tell task ask items = concat <$> countedBatches tell task ask items
+
+-- | Work on the items a batch at a time ('requestBatch'), one batch after
+-- the other, counting the items of each batch as a task on the line once
+-- the work on it is done. The sync fetches and stores the transactions
+-- this way, a batch at a time, so that it never holds them all
+-- ('Haskoin.Wallet.Sync.storeFetched').
+countedBatches :: (MonadIO m) => Tell -> Task -> ([a] -> m b) -> [a] -> m [b]
+countedBatches tell task work items = do
   addDone <- liftIO $ counting tell task (genericLength items)
-  answers <- forM (chunksOf (fromIntegral requestBatch) items) $ \batch -> do
-    answer <- ask batch
+  forM (chunksOf (fromIntegral requestBatch) items) $ \batch -> do
+    done <- work batch
     liftIO $ addDone (genericLength batch)
-    return answer
-  return (concat answers)
+    return done
 
 -- | Start a task of the given total: it shows at zero, unless there is
 -- nothing to do, and the function returned adds to what is done. Several

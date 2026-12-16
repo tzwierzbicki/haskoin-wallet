@@ -62,35 +62,39 @@ This page is part of the [manual of `hw`](README.md).
   computer, read the path of the `Change` line before you type the mnemonic.
 - **`hw` trusts what the server says about the chain.** It checks that the
   server answers about the addresses and transactions it asked about and no
-  others, and that the counts agree. It refuses a best block at a height that
-  no chain reaches, which would make a payment wait for a date, and a time
-  that no block can have. But it cannot detect a payment that the
-  server hides. So a payment that `hw` handed to the server is never called
-  "not sent": when the server does not list it, it stays pending as sent, and
-  [`deletetx`](transactions.md#hw-deletetx) warns that it may still be confirmed. A payment
-  that the server stops listing later is pending again the same way. Do not pay
-  again from other coins before you know. `hw` keeps the transaction that each coin comes from, and
-  checks the coin against it, so a server cannot change what a coin is worth.
-  `txs` and `show` give the fee that the server reports. But
-  [`bumpfee`](payments.md#hw-bumpfee) counts the fee and the size of a
-  stuck payment from the transaction itself, so a server cannot make you pay
-  more to replace it. `hw` reads no answer of more than 64 MiB. A server that lies can report
-  used addresses without end. So after a thousand used addresses in a row,
-  `sync` and `recover` ask whether to keep looking. Below that, `hw` takes
-  the word of the server: it generates each address that the server reports
-  as used, and the next address and the next change come after them. When
-  the report was false, they lie further along the chain than a wallet
-  restored from the mnemonic looks. A payment there is under your keys, and
-  a recovery with a larger [`gap`](configuration.md#configuration) finds it, up to 1000
-  addresses. The fee rates of `low`, `median` and `high` are the word of the
-  server too. `hw` shows the rate, asks above 100 satoshis per virtual byte,
-  and with `--yes` does not take such a rate from the server. Every command
-  asks the server whether it is healthy before anything else, once. `recover` asks the same
-  after every 20 portfolios that the server reports as paid. `sync` also
-  refuses a server whose chain is not the one of the last sync: one that is
+  others, and that the counts agree. It refuses a best block at a height that no
+  chain reaches, which would make a payment wait for a date, and a time that no
+  block can have. But it cannot detect a payment that the server hides. So a
+  payment that `hw` handed to the server is never called "not sent": when the
+  server does not list it, it stays pending as sent, and
+  [`deletetx`](transactions.md#hw-deletetx) warns that it may still be
+  confirmed. A payment that the server stops listing later is pending again the
+  same way. Do not pay again from other coins before you know. `hw` keeps the
+  transaction that each coin comes from, and checks the coin against it, so a
+  server cannot change what a coin is worth. `txs` and `show` give the fee that
+  the server reports. But [`bumpfee`](payments.md#hw-bumpfee) counts the fee and
+  the size of a stuck payment from the transaction itself, so a server cannot
+  make you pay more to replace it. `hw` reads no answer of more than 64 MiB.
+  `sync` stores the transactions a hundred at a time, and the fee rates keep two
+  numbers for each transaction of a block, so a long history does not fill the
+  memory. A server that lies can still make a sync hold the long lists of
+  transactions and coins that it reports for each address. Such a server can
+  also report used addresses without end. So after a thousand used addresses in
+  a row, `sync` and `recover` ask whether to keep looking. Below that, `hw`
+  takes the word of the server: it generates each address that the server
+  reports as used, and the next address and the next change come after them.
+  When the report was false, they lie further along the chain than a wallet
+  restored from the mnemonic looks. A payment there is under your keys, and a
+  recovery with a larger [`gap`](configuration.md#configuration) finds it, up to
+  1000 addresses. The fee rates of `low`, `median` and `high` are the word of
+  the server too. `hw` shows the rate, asks above 100 satoshis per virtual byte,
+  and with `--yes` does not take such a rate from the server. Every command asks
+  the server whether it is healthy before anything else, once. `recover` asks
+  the same after every 20 portfolios that the server reports as paid. `sync`
+  also refuses a server whose chain is not the one of the last sync: one that is
   far behind the wallet, or that the configuration names by mistake. Before
-  that, it refuses a server that says it has another network than the one
-  `hw` asks it about. These checks catch a server that is wrong, and a server
-  that lies can pass them. To trust no one else, use the
+  that, it refuses a server that says it has another network than the one `hw`
+  asks it about. These checks catch a server that is wrong, and a server that
+  lies can pass them. To trust no one else, use the
   [indexer](indexer.md#the-indexer) that `hw` runs on your computer, or run your
   own haskoin-store.

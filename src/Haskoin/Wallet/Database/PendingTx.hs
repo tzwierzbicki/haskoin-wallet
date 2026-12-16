@@ -1892,7 +1892,7 @@ deleteTxAfter storeOn beforeDeleting named = do
   held <- requirePendingTx named
   let txid = txHash (txSignDataTx held.pendingTxData)
   when held.pendingTxOnline $ do
-    known <- fromStore $ storeTransactions (storeOn held.pendingTxPool.poolNetwork) [txid]
+    known <- fromStore $ transactionsOf (storeOn held.pendingTxPool.poolNetwork) [txid]
     when (any (\t -> t.txid == txid && not t.deleted) known) $
       throwError "The transaction is in the network's mempool or in the chain: sync retires it once it is listed"
   beforeDeleting held

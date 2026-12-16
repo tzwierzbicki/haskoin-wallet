@@ -27,6 +27,13 @@ are in the working notes of `CLAUDE.md`.
   `withServerAnswering` and `uncheckedWebStores`, or with `withChain`, whose
   `hw` reads the fake store through `webStore`.
 
+## A store that looks at the database
+
+- To check what `sync` wrote before a question to the store, take
+  `runInIO <- lift askRunInIO` (`UnliftIO`) in the test, and run a query with
+  it inside the question of the fake store: the same connection sees the rows
+  of the savepoint. `SyncSpec` counts the summaries this way.
+
 ## hw by hand
 
 - `hw` by hand in a scratch `HOME` needs `.hw/config.toml` with the keys

@@ -49,6 +49,9 @@ dependencies:
   - containers >= 0.6.2.1
   - crypton >= 1.0.0
   - data-default >= 0.7.1.1
+  # To evaluate in full what hw keeps of an answer of the store, before
+  # the answer can go: see Haskoin.Wallet.Tx.FeeRates.recentFeeRates
+  - deepseq >= 1.4
   # The width of text on a terminal, wide characters counted twice: see
   # Haskoin.Wallet.Cli.PrettyPrinter
   - doclayout >= 0.5

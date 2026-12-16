@@ -157,7 +157,7 @@ fetchSweepCoins net store poolM secKeys sweepFrom given sweepTo = do
   parents <-
     if null given
       then return []
-      else fromStore $ storeTransactions store (nub $ (.hash) <$> given)
+      else fromStore $ transactionsOf store (nub $ (.hash) <$> given)
   givenCoins <- liftEither $ coinsOfTransactions given parents
   let (withTokens, coins) = partition (holdsTokens net . (.script)) $ nubBy ((==) `on` (.outpoint)) (found <> givenCoins)
       byParent = coinsByParent coins

@@ -57,7 +57,7 @@ import Haskoin.Wallet.Database.PendingTx
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.RawTx
 import Haskoin.Wallet.Database.TxInfo
-import Haskoin.Wallet.Keys (AccountKind (..), ForeignKind, PublicSeed (..), accountDeriv, foreignAddress, foreignDeriv, keyAddress, kindName, networkForeignKinds, seedPortfolioKeys)
+import Haskoin.Wallet.Keys (AccountKind (..), ForeignKind, PoolPath, PublicSeed (..), accountDeriv, foreignAddress, foreignDeriv, keyAddress, kindName, networkForeignKinds, seedPortfolioKeys)
 import Haskoin.Wallet.Store
 import Haskoin.Wallet.Sync.Status
 import Haskoin.Wallet.Tx.SignData
@@ -629,6 +629,12 @@ accountPlaceName naming place acc =
 -- a BIP84 one is then one internal transaction, and a payment that spends
 -- coins of both types is one outgoing transaction.
 --
+-- The transactions to fetch are fetched a hundred at a time, and the
+-- summaries of each hundred are stored before the next hundred is asked
+-- ('storeFetched'): a decoded transaction takes far more memory than its
+-- JSON, and a first sync may fetch thousands. A hundred whose answer is
+-- too large is asked again in halves, each half stored before the next.
+--
 -- The sync also settles where txs lists each transaction (the type
 -- t'Haskoin.Wallet.Database.TxInfo.Standing'). A summary is stored at the
 -- position of its transaction in its block. Once the summaries are stored,
@@ -712,24 +718,13 @@ sync cfg plainStore pool mode watch = do
       else do
         known <- txInfoBlockRefs pool
         return (transactionsToFetch known addrBals listings, Map.keysSet known)
-  txs <- fromStore $ storeTransactions store toFetch
-  refusedAnswer store $ askedFor toFetch txs
-  refusedAnswer store $ mapM_ possibleTransaction txs
-  -- Each transaction with its summary and the raw transaction to keep
-  let stored =
-        [ (tx, summary, rawToKeep tx.block summary (Store.transactionData tx))
-        | tx <- txs,
-          not tx.deleted,
-          let summary = storeSummary net addrPaths tx
-        ]
-  refusedAnswer store $ sequence_ [hashedAs tx.txid raw | (tx, _, Just raw) <- stored]
-  updated <- lift $ forM stored $ \(tx, summary, rawM) ->
-    repsertSummary pool tx.txid tx.block (storeTime tx.timestamp) summary rawM
+  -- The plain store, since the batches tell the step themselves
+  fetched <- mconcat <$> countedBatches tell FetchingTransactions (storeFetched plainStore pool addrPaths) toFetch
   -- A payment of the pool that the store stopped listing is pending
   -- again, and every other transaction that is gone is dead. One that
   -- died in the mempool stands at the block the pool had reached when it
   -- was last seen alive, at the sync before this one.
-  let gone = deadTransactions everything live toFetch txs listed
+  let gone = deadTransactions everything live toFetch fetched.fetchedAlive listed
   resumed <- resumeDropped store pool full gone
   let dead = filter (`notElem` resumed) gone
   lift $ forM_ dead $ markTxInfoDead pool seen.lastSeenAlive
@@ -737,7 +732,7 @@ sync cfg plainStore pool mode watch = do
   -- now that every summary of this sync is stored. The dead ones are
   -- marked first: a full sync has then written or marked dead every
   -- summary, so a live one that does not read cannot stop it here.
-  forM_ (nubOrd [height | (tx, _, _) <- stored, Store.BlockRef height _ <- [tx.block]]) $ orderBlock pool
+  forM_ (Set.toList fetched.fetchedHeights) $ orderBlock pool
   when full $ lift $ dropUnreadableDead pool
   -- The coins, the pending transactions and the raw transactions
   refreshed <- syncCoins store pool full lookedAt
@@ -758,7 +753,7 @@ sync cfg plainStore pool mode watch = do
         syncResSpendable = totals.coinsSpendable,
         syncResBlockHash = headerHash best.header,
         syncResBlockHeight = fromIntegral best.height,
-        syncResTxUpdates = fromIntegral $ length (filter id updated) + length gone,
+        syncResTxUpdates = fromIntegral $ fetched.fetchedUpdated + length gone,
         syncResCoinUpdates = fromIntegral refreshed.refreshedCount,
         syncResLocksMoved = refreshed.movedLocks,
         syncResTokenCoins = [dBCoinValue coin | coin <- refreshed.insertedCoins, dBCoinTokens coin],
@@ -969,6 +964,96 @@ balancesToLookAt inMempool sBals aMap = filter lookAt sBals
           || s.unconfirmed /= addrBalanceUnconfirmed b
           || s.utxo /= addrBalanceCoins b
 
+-- | What a sync keeps of the transactions it fetched, once it stored
+-- their summaries ('storeFetched'): what the rest of the sync needs, and
+-- nothing of the transactions themselves. Each batch gives one, which
+-- the sync adds up.
+--
+-- The fields are strict, and so are the sets: a value of this type
+-- evaluated holds no part of the answer of the store. A lazy field would
+-- keep the whole answer it was made from alive, and the sync would hold
+-- every transaction it fetched until its end, as it did before.
+data Fetched = Fetched
+  { -- | The transactions the store returned that it does not report
+    -- deleted ('aliveIds'), for 'deadTransactions'
+    fetchedAlive :: !(Set TxHash),
+    -- | The heights of the blocks that got a summary, which take their
+    -- turns again ('Haskoin.Wallet.Database.TxInfo.orderBlock')
+    fetchedHeights :: !(Set BlockHeight),
+    -- | How many summaries were written or changed
+    fetchedUpdated :: !Int
+  }
+
+instance Semigroup Fetched where
+  Fetched alive heights updated <> Fetched alive' heights' updated' =
+    Fetched (alive <> alive') (heights <> heights') (updated + updated')
+
+instance Monoid Fetched where
+  mempty = Fetched Set.empty Set.empty 0
+
+-- | Fetch the transactions of a batch from the store, check them, and
+-- store the summary of each one alive, before the next batch is asked.
+--
+-- A decoded transaction of the store takes some twenty times its JSON,
+-- and the first sync of a wallet with a long history fetches thousands.
+-- The sync held all of them before, and stored the first summary once
+-- the last transaction came: a store that lies, or an honest one, made
+-- the memory grow without a bound. Now it holds one answer at a time,
+-- and keeps only what the type t'Fetched' holds, evaluated before the
+-- next question.
+--
+-- A batch whose answer passes 'answerLimit' ('TxsTooLarge') is asked
+-- again in two halves, each half the same way, down to one transaction,
+-- whose answer too large fails the sync. A hundred honest transactions
+-- of some 4000 outputs each pass the limit together. Each half is
+-- checked and stored before the next half is asked, so a store that lies
+-- and answers just under the limit for each transaction still makes hw
+-- hold no more than one answer.
+--
+-- Every summary is written in the savepoint of the sync of the pool
+-- ('syncEach'), so an answer refused for a later batch undoes the
+-- summaries of the batches before it too.
+storeFetched :: (MonadUnliftIO m) => Store -> Pool -> Map Address PoolPath -> [TxHash] -> ExceptT String (DB m) Fetched
+storeFetched store pool addrPaths batch = do
+  answer <- liftIO $ runExceptT (storeTransactions store batch)
+  case answer of
+    Left (TxsTooLarge _)
+      | _ : _ : _ <- batch -> do
+          let (front, back) = splitAt (length batch `div` 2) batch
+          before <- storeFetched store pool addrPaths front
+          after <- storeFetched store pool addrPaths back
+          return $! before <> after
+    Left failure -> throwError (txsFailureMessage failure)
+    Right txs -> storeAnswer store pool addrPaths batch txs
+
+-- | Check the transactions the store gave for the ones asked, and store
+-- the summary of each one alive ('storeFetched')
+storeAnswer :: (MonadUnliftIO m) => Store -> Pool -> Map Address PoolPath -> [TxHash] -> [Store.Transaction] -> ExceptT String (DB m) Fetched
+storeAnswer store pool addrPaths batch txs = do
+  refusedAnswer store $ askedFor batch txs
+  refusedAnswer store $ mapM_ possibleTransaction txs
+  -- Each transaction with its summary and the raw transaction to keep
+  let stored =
+        [ (tx, summary, rawToKeep tx.block summary (Store.transactionData tx))
+        | tx <- txs,
+          not tx.deleted,
+          let summary = storeSummary pool.poolNetwork addrPaths tx
+        ]
+  refusedAnswer store $ sequence_ [hashedAs tx.txid raw | (tx, _, Just raw) <- stored]
+  updated <- lift $ forM stored $ \(tx, summary, rawM) ->
+    repsertSummary pool tx.txid tx.block (storeTime tx.timestamp) summary rawM
+  return $!
+    Fetched
+      { fetchedAlive = aliveIds txs,
+        fetchedHeights = Set.fromList [height | (tx, _, _) <- stored, Store.BlockRef height _ <- [tx.block]],
+        fetchedUpdated = length (filter id updated)
+      }
+
+-- | The ids of the transactions the store returned that it does not
+-- report deleted
+aliveIds :: [Store.Transaction] -> Set TxHash
+aliveIds txs = Set.fromList [tx.txid | tx <- txs, not tx.deleted]
+
 -- | Refuse a transaction the store returned without being asked for it:
 -- it would enter the history of the account
 askedFor :: [TxHash] -> [Store.Transaction] -> Either String ()
@@ -1046,11 +1131,11 @@ transactionsToFetch known addrBals listings = nubOrd $ changed <> unconfirmed <>
 -- take is made pending again ('resumeDropped'). The summaries of the
 -- others are marked dead and kept, for the history, and are no longer
 -- live: a transaction the store lists again later is fetched and comes back
--- to life.
-deadTransactions :: Bool -> Set TxHash -> [TxHash] -> [Store.Transaction] -> [Store.TxRef] -> [TxHash]
-deadTransactions everything live fetched txs listed = nubOrd $ gone <> vanished
+-- to life. The transactions fetched are given by their ids, and those the
+-- store returned alive by theirs ('aliveIds').
+deadTransactions :: Bool -> Set TxHash -> [TxHash] -> Set TxHash -> [Store.TxRef] -> [TxHash]
+deadTransactions everything live fetched alive listed = nubOrd $ gone <> vanished
   where
-    alive = Set.fromList [t.txid | t <- txs, not t.deleted]
     gone = [tid | tid <- fetched, tid `Set.notMember` alive, tid `Set.member` live]
     stillListed = Set.fromList $ (.txid) <$> listed
     vanished = [tid | everything, tid <- Set.toList live, tid `Set.notMember` stillListed]
@@ -1104,7 +1189,7 @@ resumeDropped store pool full gone = do
   if null dropped
     then return []
     else do
-      listed <- fromStore $ storeTransactions store $ nubOrd (concatMap spentBy dropped)
+      listed <- fromStore $ transactionsOf store $ nubOrd (concatMap spentBy dropped)
       map idOf <$> filterM (resume listed) (spendersLast idOf spentBy dropped)
   where
     idOf payment = txHash payment.droppedTx
@@ -1289,10 +1374,10 @@ syncPending store plainStore pool seen = do
 recordStanding :: (MonadUnliftIO m) => Store -> [PendingTx] -> ExceptT String (DB m) ([(PendingTx, TxHash)], [PendingTx])
 recordStanding _ [] = return ([], [])
 recordStanding store held = do
-  parents <- fromStore $ storeTransactions store $ nubOrd (concatMap (parentIds . txOf) held)
+  parents <- fromStore $ transactionsOf store $ nubOrd (concatMap (parentIds . txOf) held)
   let rivalsOf p = rivalSpenders parents (txOf p)
       rivals = nubOrd (concatMap rivalsOf held)
-  rivalTxs <- if null rivals then return [] else fromStore (storeTransactions store rivals)
+  rivalTxs <- if null rivals then return [] else fromStore (transactionsOf store rivals)
   let rivalNosigHashes = Map.fromList [(rival.txid, nosigHash (Store.transactionData rival)) | rival <- rivalTxs, not rival.deleted]
       -- The id of the rival that is this very transaction, signed otherwise
       anotherId p = find (\rival -> Map.lookup rival rivalNosigHashes == Just (nosigHash (txOf p))) (rivalsOf p)
