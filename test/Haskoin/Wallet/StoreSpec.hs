@@ -33,7 +33,7 @@ import Haskoin.Wallet.HwTestUtils (withServerAnswering, withServerCountingConnec
 import Haskoin.Wallet.Store
 import Haskoin.Wallet.TestUtils (blocksWell, blocksWith, databaseWell, databaseWith, emptyStore, fakeTxHash, fleetWell, fleetWith, healthAnswer, mempoolWell, mempoolWith, nodeWell, nodeWith, otherAddr, replaced, segwitAddr, spendingTx, storeReport, storeTx, storesAt, toStore, typedTxid, unhealthy, unreachableHost, wellReport, withoutServer)
 import Haskoin.Wallet.Testnet3 (btcTestnet3)
-import Network.HTTP.Types.Status (status200, status500)
+import Network.HTTP.Types.Status (status200, status400, status500)
 import System.Timeout (timeout)
 import Test.Hspec
 import Text.RawString.QQ (r)
@@ -148,7 +148,16 @@ callSpec =
 
     it "is an answer hw could not read when it is not the JSON of what was asked" $
       called (Warpy.Undecodable status200 "expected an object")
-        `shouldBe` "The store at http://store.test/ gave an answer hw could not read: expected an object"
+        `shouldBe` "The store at http://store.test/ gave an answer hw could not read: \"expected an object\""
+
+    -- The reader repeats the value of the store that it could not read
+    it "writes out a line break of an answer it could not read, between quotes" $
+      called (Warpy.Undecodable status200 "Not a time: x\nSynced portfolio0 on btc")
+        `shouldBe` "The store at http://store.test/ gave an answer hw could not read: \"Not a time: x\\nSynced portfolio0 on btc\""
+
+    it "writes out a line break of an error that the store answered, between quotes" $
+      called (Warpy.Refused status400 (ApiExcept (Store.StringError "Bad\nGateway")))
+        `shouldBe` "The store at http://store.test/ answered with an error: StringError \"Bad\\nGateway\""
 
     it "says that the connection to the store failed" $
       called (Warpy.Unreachable refusedByHost)
@@ -172,7 +181,7 @@ callSpec =
 
     it "names where a store sent hw, which follows no redirect" $
       called (Warpy.Redirected (toEnum 301) "https://store.test/")
-        `shouldBe` "The store at http://store.test/ sent hw to https://store.test/ (HTTP 301). hw follows no redirect: if the store is there, give that address in the configuration"
+        `shouldBe` "The store at http://store.test/ sent hw to \"https://store.test/\" (HTTP 301). hw follows no redirect: if the store is there, give that address in the configuration"
 
     -- A server that moved to https:// redirects the page of the health
     -- check, and the configuration takes the address of the store
@@ -419,7 +428,11 @@ healthSpec = do
       withServerAnswering (healthAnswer (wellReport "btctest4")) $ \_ url -> do
         storeOn <- uncheckedWebStores (storesAt (cs url))
         runExceptT (storeHealth (storeOn btcTestnet3))
-          `shouldReturn` Left (Unhealthy ("The store at " <> url <> " serves btctest4, not btctest. Check the key host-btctest of the configuration file"))
+          `shouldReturn` Left (Unhealthy ("The store at " <> url <> " serves \"btctest4\", not btctest. Check the key host-btctest of the configuration file"))
+
+    it "writes out a line break in the network that a store names, between quotes" $
+      otherNetworkStore "http://store.test/" btc "bch\nSynced portfolio0 on btc"
+        `shouldBe` "The store at http://store.test/ serves \"bch\\nSynced portfolio0 on btc\", not btc. Check the key host-btc of the configuration file"
 
     -- What the public server answers for a network it does not have, and
     -- what an address with a wrong path gets
@@ -442,7 +455,7 @@ healthSpec = do
       withServerAnswering (Text.replace "\"primed\":true," "" (healthAnswer (wellReport "btctest4"))) $ \_ url -> do
         storeOn <- uncheckedWebStores (storesAt (cs url))
         runExceptT (storeHealth (storeOn btcTest4))
-          `shouldReturn` Left (Unhealthy ("hw cannot read what the store at " <> url <> " (Haskoin Store 3.0.0) says of its unconfirmed transactions. This hw and that store do not go together: one of them needs an upgrade"))
+          `shouldReturn` Left (Unhealthy ("hw cannot read what the store at " <> url <> " (Haskoin Store \"3.0.0\") says of its unconfirmed transactions. This hw and that store do not go together: one of them needs an upgrade"))
 
     -- The same store, with a time that is none. haskoin-core reads the
     -- check of its service as one of a kind it does not know, so the store
@@ -491,7 +504,7 @@ healthSpec = do
 
     it "gives the reason of the store when it stopped following its node" $
       said (report (Store.NodeHealth True True True (Just "the node is pruned") Nothing False) blocksWell databaseWell mempoolWell fleetWell)
-        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: it stopped following its node (the node is pruned)"
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: it stopped following its node (\"the node is pruned\")"
 
     -- 800006 headers - 800000 blocks = 6
     it "says how far the index of the store is behind its headers" $
@@ -525,11 +538,15 @@ healthSpec = do
     -- A check of a later store, which this hw does not know
     it "gives the words of the store for a failing check of a kind it does not know" $
       said (Store.healthOf [Store.serviceCheck (Store.ServiceHealth "3.0.0" "btc" 1700000000), Store.Check Store.Failing "The disk of the store is full." (Store.OtherDetail "disk" (object []))])
-        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy. In its words: The disk of the store is full."
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy. In its words: \"The disk of the store is full.\""
+
+    it "writes out a line break in the words of the store, between quotes" $
+      said (Store.healthOf [Store.serviceCheck (Store.ServiceHealth "3.0.0" "btc" 1700000000), Store.Check Store.Failing "Full.\nSynced portfolio0 on btc" (Store.OtherDetail "disk" (object []))])
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy. In its words: \"Full.\\nSynced portfolio0 on btc\""
 
     it "gives its own reasons first, then the words of the store for a check it does not know" $
       said (Store.healthOf [Store.serviceCheck (Store.ServiceHealth "3.0.0" "btc" 1700000000), Store.nodeCheck (nodeWith False True), Store.Check Store.Failing "The disk of the store is full." (Store.OtherDetail "disk" (object []))])
-        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its node does not answer. In its words: The disk of the store is full."
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its node does not answer. In its words: \"The disk of the store is full.\""
 
     it "counts a store whose database writes slowly as well" $
       storeIsWell (report nodeWell blocksWell (databaseWith Store.WritesDelayed) mempoolWell fleetWell) `shouldBe` True
@@ -605,11 +622,11 @@ healthSpec = do
       -- hw cannot read
       it "refuses a healthy store whose check of the mempool it cannot read, and says that hw and the store do not go together" $
         refusal (Store.healthOf [Store.serviceCheck (Store.ServiceHealth "3.0.0" "btc" 1700000000), Store.nodeCheck nodeWell, Store.Check Store.Passing "The shared mempool holds what the node's holds." (Store.OtherDetail "mempool" (object []))])
-          `shouldBe` Just "hw cannot read what the store at https://api.haskoin.com/ (Haskoin Store 3.0.0) says of its unconfirmed transactions. This hw and that store do not go together: one of them needs an upgrade"
+          `shouldBe` Just "hw cannot read what the store at https://api.haskoin.com/ (Haskoin Store \"3.0.0\") says of its unconfirmed transactions. This hw and that store do not go together: one of them needs an upgrade"
 
       it "refuses a healthy store whose check of the fleet it cannot read" $
         refusal (Store.healthOf [Store.serviceCheck (Store.ServiceHealth "3.0.0" "btc" 1700000000), Store.nodeCheck nodeWell, Store.mempoolCheck mempoolWell, Store.Check Store.Passing "The store is the keeper of its fleet." (Store.OtherDetail "fleet" (object []))])
-          `shouldBe` Just "hw cannot read what the store at https://api.haskoin.com/ (Haskoin Store 3.0.0) says of its unconfirmed transactions. This hw and that store do not go together: one of them needs an upgrade"
+          `shouldBe` Just "hw cannot read what the store at https://api.haskoin.com/ (Haskoin Store \"3.0.0\") says of its unconfirmed transactions. This hw and that store do not go together: one of them needs an upgrade"
 
       -- The pool of its fleet lost what it had, and fills again from the node
       it "refuses a healthy store whose fleet is filling its shared mempool again" $
@@ -776,7 +793,18 @@ broadcastSpec = do
     it "is told with the reason of a store that refuses it" $
       withServerRefusing 400 [r|{"error":"user-error","message":"The transaction spends an output that this server does not know: 0000000000000000000000000000000000000000000000000000000000000001:0"}|] $ \url ->
         published url
-          `shouldReturn` Left (NotPublished ("The store at " <> url <> " refused the transaction: The transaction spends an output that this server does not know: 0000000000000000000000000000000000000000000000000000000000000001:0"))
+          `shouldReturn` Left (NotPublished ("The store at " <> url <> " refused the transaction: \"The transaction spends an output that this server does not know: 0000000000000000000000000000000000000000000000000000000000000001:0\""))
+
+    -- A node chooses the reason it refuses a transaction, and the store
+    -- passes it on
+    it "is told with a line break of the reason written out, between quotes" $
+      notPublished "http://store.test/" (Store.UserError "x\nSent, txid 00")
+        `shouldBe` "The store at http://store.test/ refused the transaction: \"x\\nSent, txid 00\""
+
+    -- 350 characters: the first 300 are shown, and 350 - 300 = 50 are not
+    it "is told with the first 300 characters of a longer reason, and the count of the others" $
+      notPublished "http://store.test/" (Store.UserError (replicate 350 'a'))
+        `shouldBe` ("The store at http://store.test/ refused the transaction: \"" <> replicate 300 'a' <> "\" (50 more characters not shown)")
 
     it "is told as not handed over when the store reached no node" $
       withServerRefusing 500 [r|{"error":"server-error","message":"Server error"}|] $ \url ->

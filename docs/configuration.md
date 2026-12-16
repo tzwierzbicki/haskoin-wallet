@@ -505,7 +505,7 @@ show the payments of one network as those of the other:
 
 ```console
 $ hw sync
-btctest  not synced: The store at http://localhost:3000/ serves btctest4, not
+btctest  not synced: The store at http://localhost:3000/ serves "btctest4", not
 btctest. Check the key host-btctest of the configuration file
 ```
 
@@ -540,6 +540,16 @@ public server, for a network whose server is down:
 The store at https://api.haskoin.com/btc/ answered with an error: StringError
 "Bad Gateway"
 ```
+
+The words of an error are those of the server, or of a node of the network
+that refused a transaction, which the server passes on. `hw` shows them
+between double quotes, with their control characters and line breaks written
+out, such as `\n`, and shows 300 characters of them at most, with the count
+of the others. So the server cannot write a line that reads as a line of
+`hw`, such as `Sent, txid`, and a long answer cannot push the error off the
+screen. The same holds for each word of a server that `hw` repeats: the
+network that it says it serves, the address it sends `hw` to, and its words
+about its health.
 
 `sync` and `recover` skip a network whose server says it is not healthy, and
 any other command that needs that server stops. `hw` then says what the
@@ -590,7 +600,7 @@ cannot tell then whether the server has every unconfirmed transaction, so it
 refuses the server:
 
 ```console
-hw cannot read what the store at http://localhost:3000/ (Haskoin Store 3.0.0)
+hw cannot read what the store at http://localhost:3000/ (Haskoin Store "3.0.0")
 says of its unconfirmed transactions. This hw and that store do not go together:
 one of them needs an upgrade
 ```
@@ -609,8 +619,8 @@ that moved may answer with a redirect, to an address in `https://` for
 example. `hw` does not follow it, and names the address:
 
 ```console
-The store at http://store.example/ sent hw to https://store.example/ (HTTP 301).
-hw follows no redirect: if the store is there, give that address in the
+The store at http://store.example/ sent hw to "https://store.example/" (HTTP
+301). hw follows no redirect: if the store is there, give that address in the
 configuration
 ```
 

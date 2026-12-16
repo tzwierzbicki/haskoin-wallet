@@ -49,9 +49,8 @@ module Haskoin.Wallet.Cli.Layout
 where
 
 import Haskoin.Wallet.Cli.Style
-import Haskoin.Wallet.Cli.Wrap (screenColumns)
+import Haskoin.Wallet.Cli.Wrap (screenColumns, shownWidth)
 import Prettyprinter (Doc, align, annotate, column, fillSep, flatAlt, group, hang, hardline, hsep, nest, nesting, pageWidth, pretty, vsep)
-import Text.DocLayout (realLength)
 
 {- Pieces side by side -}
 
@@ -125,14 +124,6 @@ onScreenBreak :: Doc Style -> Doc Style -> Doc Style
 onScreenBreak apart piece = pageWidth $ \page -> case screenOf page of
   Just _ -> group (flatAlt hardline apart <> piece)
   Nothing -> apart <> piece
-
--- | How many columns of the terminal a text takes. A character of most
--- scripts takes one, one of the East Asian scripts or an emoji two, and a
--- combining accent none. Counting characters would put a cell after such
--- a text out of its column, so every padding counts columns. A character
--- of ambiguous width counts one, as most terminals show it.
-shownWidth :: String -> Int
-shownWidth = realLength
 
 {- Lists and words -}
 

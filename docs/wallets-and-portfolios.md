@@ -2628,7 +2628,7 @@ wallet0  fingerprint bc560f95  "paper backup in the safe"
   * portfolio0  "daily spending"
       btc  total 0.00100000 btc, spendable 0.00100000 btc, 1 coin
            synced at block 975310
-           3f2a9c1e not sent again: The store at https://api.haskoin.com/ refused the transaction: The transaction spends an output that a confirmed transaction has spent: 3b273748d0c04a80d77cc5530af411b3b907480b5d25f1146ae684dd9ef753ab:0 by 747fbb653f5e226ed66c8b59d2d60c90c342dd6b641bd64f4a02b553c8303964
+           3f2a9c1e not sent again: The store at https://api.haskoin.com/ refused the transaction: "The transaction spends an output that a confirmed transaction has spent: 3b273748d0c04a80d77cc5530af411b3b907480b5d25f1146ae684dd9ef753ab:0 by 747fbb653f5e226ed66c8b59d2d60c90c342dd6b641bd64f4a02b553c8303964"
 
 Next, delete the pending transaction that was not sent again, to free its coins:
   hw deletetx 3f2a9c1e

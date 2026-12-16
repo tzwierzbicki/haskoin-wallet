@@ -20,6 +20,9 @@ a text it did not write. The rulings are in the memories `labels` and
 - A message outside a document (`tell`, a question, `warn`, an error):
   `wrapOn` (`Cli/Wrap.hs`), through `visibleLines`, which keeps line breaks.
 - A text between quotes hw adds: `quotedText` (`Util.hs`), never `"\""` by hand.
+- Words of the store in a message (a refusal, its health, a network, a
+  redirect): `storeWords` (`Store.hs`): quoted, line breaks written out, cut
+  at 300 characters, so that they cannot start a line of their own.
 - A cell of the CSV file or the spreadsheet: `visibleText` in `Export/`.
 - The signed message of `signmsg`: on a terminal only, in `responsePrinter`.
   A pipe, `--output` and `--json` keep the bytes.

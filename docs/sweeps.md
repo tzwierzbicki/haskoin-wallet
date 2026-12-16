@@ -122,10 +122,10 @@ depends on whether the sweep was signed, and on what it pays.
 ```console
 $ hw sweep --key-file keys.txt --sweep-to MYADDRESS --fee-rate 10
 ...
-Error: The store at https://api.haskoin.com/ refused the transaction: The
+Error: The store at https://api.haskoin.com/ refused the transaction: "The
 transaction spends an output that a confirmed transaction has spent:
 3b273748d0c04a80d77cc5530af411b3b907480b5d25f1146ae684dd9ef753ab:0 by
-747fbb653f5e226ed66c8b59d2d60c90c342dd6b641bd64f4a02b553c8303964. The
+747fbb653f5e226ed66c8b59d2d60c90c342dd6b641bd64f4a02b553c8303964". The
 transaction is signed and stays pending: broadcast b6ddfd44 sends it again, and
 deletetx b6ddfd44 deletes it and frees its coins
 ```

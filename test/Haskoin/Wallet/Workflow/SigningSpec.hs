@@ -1605,7 +1605,18 @@ notPublishedSpec = do
         nosig <- paymentSigned home
         failure <- errorOf <$> hwJson home ["broadcast", nosig, "--yes"] []
         txid <- txidOf =<< onePendingTx home
-        failure `shouldSatisfy` either (const False) (Text.isSuffixOf (" refused the transaction: bad-txns-inputs-missingorspent" <> keptNote txid))
+        failure `shouldSatisfy` either (const False) (Text.isSuffixOf (" refused the transaction: \"bad-txns-inputs-missingorspent\"" <> keptNote txid))
+
+    -- A node chooses the reason it refuses a transaction, and the store
+    -- passes it on. A line break of it would start a line of its own, in
+    -- the voice of hw.
+    it "keeps a reason with a line break inside the paragraph of the error, with the line break written out" $
+      withChainNotPublishing (NotPublished "x\nSent, txid 00") paidChain $ \home _ -> do
+        nosig <- paymentSigned home
+        run <- hw home ["broadcast", nosig, "--yes"] []
+        filter (Text.isPrefixOf "Sent") (Text.lines (runOut run)) `shouldBe` []
+        map (Text.take 6) (Text.lines (unwrappedParagraphs (runOut run))) `shouldBe` ["Error:"]
+        unwrapped (runOut run) `shouldSatisfy` Text.isInfixOf "refused the transaction: \"x\\nSent, txid 00\". The transaction is signed"
 
     -- Signed, and not online: the user can send it again, or delete it
     it "leaves the transaction signed, and not marked as sent" $

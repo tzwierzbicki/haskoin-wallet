@@ -371,7 +371,7 @@ spec = aroundAll withRegtest $
     -- 20 for each byte of the payment as signed: 4500 or 4520, since a
     -- signature has 71 or 72 bytes by chance. So these words stop before
     -- that figure, and the tests read a message that far ('upTo').
-    notTaken Btc = " refused the transaction: A node refused the transaction: min relay fee not met, 2260 < "
-    notTaken Bch = " refused the transaction: A node refused the transaction: min relay fee not met (code 66)"
+    notTaken Btc = " refused the transaction: \"A node refused the transaction: min relay fee not met, 2260 < "
+    notTaken Bch = " refused the transaction: \"A node refused the transaction: min relay fee not met (code 66)\""
     -- A message, as far as the words expected of it go
     upTo expected = take (length expected)

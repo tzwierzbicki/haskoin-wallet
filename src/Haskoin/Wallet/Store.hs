@@ -39,6 +39,7 @@ import qualified Haskoin.Store.Data as Store
 import Haskoin.Store.WebCommon (GetAddrTxs (..), GetAddrsBalance (..), GetAddrsUnspent (..), GetBlockBest (..), GetBlockHeights (..), GetBlockLatest (..), GetHealth (..), GetTxs (..), GetTxsBlock (..), GetTxsRaw (..), HeightsParam (..), LimitParam (..), LimitsParam (..), NoTx (..), PostTx (..))
 import Haskoin.Wallet.Config
 import Haskoin.Wallet.Indexer.Address (indexerOfAddress)
+import Haskoin.Wallet.Util (quotedText)
 import Network.HTTP.Types.Status (statusCode)
 import Numeric.Natural (Natural)
 import UnliftIO.Async (pooledMapConcurrentlyN)
@@ -189,9 +190,9 @@ unhealthyStore host health =
     known = case concat [found | Right found <- reasons] of
       [] -> ""
       found -> ": " <> intercalate ", and " found
-    inItsWords = case [cs said | Left said <- reasons] of
+    inItsWords = case [said | Left said <- reasons] of
       [] -> ""
-      said -> ". In its words: " <> unwords said
+      said -> ". In its words: " <> storeWords (Text.unwords said)
 
 -- | Why a check of a store fails, in the words of hw, from the data of
 -- the check: 'Right', with a reason for each thing that fails it. 'Left',
@@ -235,7 +236,7 @@ nodeReasons node =
     <> ["it is checking its chain against its node, as after each start" | node.rpc, Nothing <- [node.stop], Just _ <- [node.checking]]
     <> ["it gets no news of new blocks and transactions from its node" | not node.zmq]
     <> ["its node is still downloading the chain" | not node.synced]
-    <> ["it stopped following its node (" <> cs why <> ")" | Just why <- [node.stop]]
+    <> ["it stopped following its node (" <> storeWords why <> ")" | Just why <- [node.stop]]
 
 -- | What fails the check of the blocks of a store: its index is further
 -- behind the best block of its node than it allows, or that block is
@@ -346,7 +347,7 @@ unreadMempool host health =
   "hw cannot read what the store at " <> cs host <> version <> " says of its unconfirmed transactions. This hw and that store do not go together: one of them needs an upgrade"
   where
     version = case [service.version | check <- health.checks, Store.ServiceDetail service <- [check.detail]] of
-      said : _ -> " (Haskoin Store " <> cs said <> ")"
+      said : _ -> " (Haskoin Store " <> storeWords said <> ")"
       [] -> ""
 
 -- | The network that a store serves, as the check @service@ of its health
@@ -401,7 +402,7 @@ publishFailureMessage failure = case failure of
 -- error, which hw puts in words here.
 notPublished :: Text -> Store.Except -> String
 notPublished host err = case err of
-  Store.UserError why -> "The store at " <> cs host <> " refused the transaction: " <> why
+  Store.UserError why -> "The store at " <> cs host <> " refused the transaction: " <> storeWords (cs why)
   Store.ServerError -> "The store at " <> cs host <> " could not hand the transaction to a node"
   other -> storeError host other
 
@@ -427,12 +428,12 @@ noStoreThere host net =
 -- asks it about, which its health check names. The addresses of two test
 -- networks of a coin are the same, so such a store would answer about
 -- them, with the payments of another chain. hw asks it nothing more.
-otherNetworkStore :: Text -> Network -> String -> String
+otherNetworkStore :: Text -> Network -> Text -> String
 otherNetworkStore host net served =
   "The store at "
     <> cs host
     <> " serves "
-    <> served
+    <> storeWords served
     <> ", not "
     <> net.name
     <> ". Check the key "
@@ -485,7 +486,7 @@ callFailure host failure = case failure of
   Warpy.Unanswered why -> CallFailed (unreachableStore host (unansweredReason why))
   Warpy.Refused _ err -> CallFailed (apiError host err)
   Warpy.Unexpected status _ -> CallFailed (unreadableError host (statusCode status))
-  Warpy.Undecodable _ why -> CallFailed (unreadableAnswer host (cs why))
+  Warpy.Undecodable _ why -> CallFailed (unreadableAnswer host why)
   Warpy.AnswerTooLarge limit -> CallFailed ("The store at " <> cs host <> " sent an answer of more than " <> show (limit `div` (1024 * 1024)) <> " MiB, which hw does not read")
   Warpy.Redirected status location -> CallFailed (redirectedStore host (statusCode status) location)
   Warpy.Unwritable _ why -> CallFailed ("hw cannot ask the store at " <> cs host <> " this question: " <> cs why)
@@ -497,7 +498,7 @@ callFailure host failure = case failure of
 -- choose.
 redirectedStore :: Text -> Int -> Text -> String
 redirectedStore host status location =
-  "The store at " <> cs host <> " sent hw to " <> cs location <> " (HTTP " <> show status <> "). hw follows no redirect: if the store is there, give that address in the configuration"
+  "The store at " <> cs host <> " sent hw to " <> storeWords location <> " (HTTP " <> show status <> "). hw follows no redirect: if the store is there, give that address in the configuration"
 
 -- | The address of a store, from the address a redirect of its health
 -- check names, which is that of the page of the check: a server that
@@ -662,13 +663,41 @@ healthIn net host = do
       CallFailed message -> Left message
 
 -- | The message of an answer of the store that hw could not read, and
--- why
-unreadableAnswer :: Text -> String -> String
-unreadableAnswer host reason = "The store at " <> cs host <> " gave an answer hw could not read: " <> reason
+-- why. The reader says why in its own words, with the value it could not
+-- read, which the store wrote.
+unreadableAnswer :: Text -> Text -> String
+unreadableAnswer host reason = "The store at " <> cs host <> " gave an answer hw could not read: " <> storeWords reason
 
 -- | The message of an error the store answered
 storeError :: Text -> Store.Except -> String
-storeError host err = "The store at " <> cs host <> " answered with an error: " <> show err
+storeError host err = "The store at " <> cs host <> " answered with an error: " <> named
+  where
+    -- The error by its name, and the words of the store after it
+    named = case err of
+      Store.UserError said -> "UserError " <> storeWords (cs said)
+      Store.StringError said -> "StringError " <> storeWords (cs said)
+      other -> show other
+
+-- | Words of the store in a message of hw: between quotes, with every
+-- character that is an order to the terminal written out, a line break
+-- too ('quotedText'), and cut after 'storeWordsLimit' characters. The
+-- store chooses them, and so does a node of the network for the reason
+-- it refuses a transaction, which the store passes on. A line break of
+-- theirs would start a line that reads as one of hw, such as \"Sent,
+-- txid ...\" after a refusal, and a long text would push the line of the
+-- error off the screen. A message keeps the line breaks hw writes itself.
+storeWords :: Text -> String
+storeWords said = cs (quotedText (Text.take storeWordsLimit said)) <> leftOut
+  where
+    leftOut = case Text.length said - storeWordsLimit of
+      more | more > 0 -> " (" <> show more <> " more characters not shown)"
+      _ -> ""
+
+-- | How many characters of the words of the store a message shows
+-- ('storeWords'). The longest reasons a node gives for refusing a
+-- transaction have about 190, with the words of haskoin-store before them.
+storeWordsLimit :: Int
+storeWordsLimit = 300
 
 -- | The message of an answer that is not a success of the store, and
 -- whose body is no error of haskoin-store, with its HTTP status. The error
@@ -841,7 +870,7 @@ webStore connections net host =
             -- another network says nothing of this one
             case healthNetwork health of
               Just served | served == cs net.name -> return ()
-              Just served -> throwError (Unhealthy (otherNetworkStore host net (cs served)))
+              Just served -> throwError (Unhealthy (otherNetworkStore host net served))
               Nothing -> throwError (Unhealthy (noNetworkStore host))
             forM_ (storeRefusal host health) (throwError . Unhealthy),
       storeBestBlock = call (getBlockBest net) (GetBlockBest (NoTx True)),

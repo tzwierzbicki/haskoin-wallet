@@ -18,6 +18,7 @@ module Haskoin.Wallet.Cli.Wrap
     proseColumns,
     wrapText,
     wrapTextWithin,
+    shownWidth,
     wrapOn,
     warn,
     dieWith,
@@ -33,6 +34,7 @@ import Haskoin.Wallet.Util (visibleLines)
 import qualified System.Console.Terminal.Size as Terminal
 import System.Exit (die)
 import System.IO (Handle, hPutStrLn, stderr)
+import Text.DocLayout (realLength)
 
 -- | The widest hw writes a sentence, in columns, and the width it writes
 -- one for off a terminal
@@ -102,7 +104,7 @@ wrapTextWithin width = intercalate "\n" . concatMap (wrapLine width) . splitOn "
 -- | The lines a line of a text takes on a screen of the columns given
 wrapLine :: Int -> String -> [String]
 wrapLine width line
-  | take 1 line == " " || length line <= width = [line]
+  | take 1 line == " " || shownWidth line <= width = [line]
   | otherwise = case filled width (splitOn " " text) of
       [] -> [line]
       rows -> init rows <> [last rows <> trailing]
@@ -111,15 +113,27 @@ wrapLine width line
     trailing = drop (length text) line
 
 -- | Words put on lines, each line taking the words that fit in the
--- columns given
+-- columns given, counted as the screen shows them ('shownWidth')
 filled :: Int -> [String] -> [String]
 filled _ [] = []
-filled width (word : rest) = go word rest
+filled width (word : rest) = go word (shownWidth word) rest
   where
-    go row [] = [row]
-    go row (next : others)
-      | length row + 1 + length next <= width = go (row <> " " <> next) others
-      | otherwise = row : go next others
+    go row _ [] = [row]
+    go row used (next : others)
+      | used + 1 + size <= width = go (row <> " " <> next) (used + 1 + size) others
+      | otherwise = row : go next size others
+      where
+        size = shownWidth next
+
+-- | How many columns of the terminal a text takes. A character of most
+-- scripts takes one, one of the East Asian scripts or an emoji two, and a
+-- combining accent none. Counting characters would put a cell after such
+-- a text out of its column, and let a line of such text run past the
+-- edge of the screen, where the terminal goes on at its first column. So
+-- every padding and every break counts columns. A character of ambiguous
+-- width counts one, as most terminals show it.
+shownWidth :: String -> Int
+shownWidth = realLength
 
 -- | The text wrapped for the screen of the handle it is written on
 -- ('proseColumns'), with no order to the terminal among its words: every

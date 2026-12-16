@@ -175,10 +175,10 @@ depends on whether the transaction was signed.
 ```console
 $ hw send ADDRESS:0.0002 --fee-rate 10
 ...
-Error: The store at https://api.haskoin.com/ refused the transaction: The
+Error: The store at https://api.haskoin.com/ refused the transaction: "The
 transaction spends an output that a confirmed transaction has spent:
 3b273748d0c04a80d77cc5530af411b3b907480b5d25f1146ae684dd9ef753ab:0 by
-747fbb653f5e226ed66c8b59d2d60c90c342dd6b641bd64f4a02b553c8303964. The
+747fbb653f5e226ed66c8b59d2d60c90c342dd6b641bd64f4a02b553c8303964". The
 transaction is signed and stays pending: broadcast 8d9d52e5 sends it again, and
 deletetx 8d9d52e5 deletes it and frees its coins
 ```
@@ -1155,10 +1155,10 @@ take it from there:
 
 ```console
 $ hw broadcast 3f2a9c1e --yes
-Error: The store at https://api.haskoin.com/ refused the transaction: The
+Error: The store at https://api.haskoin.com/ refused the transaction: "The
 transaction spends an output that a confirmed transaction has spent:
 3b273748d0c04a80d77cc5530af411b3b907480b5d25f1146ae684dd9ef753ab:0 by
-747fbb653f5e226ed66c8b59d2d60c90c342dd6b641bd64f4a02b553c8303964. The
+747fbb653f5e226ed66c8b59d2d60c90c342dd6b641bd64f4a02b553c8303964". The
 transaction is signed and stays pending: broadcast 3f2a9c1e sends it again, and
 deletetx 3f2a9c1e deletes it and frees its coins
 ```
@@ -1190,8 +1190,8 @@ reason on, as for a fee under what the network relays:
 
 ```console
 $ hw broadcast 3f2a9c1e --yes
-Error: The store at https://api.haskoin.com/ refused the transaction: A node
-refused the transaction: min relay fee not met, 2260 < 4520. The transaction is
+Error: The store at https://api.haskoin.com/ refused the transaction: "A node
+refused the transaction: min relay fee not met, 2260 < 4520". The transaction is
 signed and stays pending: broadcast 3f2a9c1e sends it again, and deletetx
 3f2a9c1e deletes it and frees its coins
 ```

@@ -1163,7 +1163,7 @@ notSentSpec =
           synced home
           failure <- errorOf <$> hwJson home plain seedOnce
           txid <- txidOf =<< onePendingTx home
-          failure `shouldSatisfy` either (const False) (Text.isSuffixOf (" refused the transaction: bad-txns-inputs-missingorspent" <> keptNote txid))
+          failure `shouldSatisfy` either (const False) (Text.isSuffixOf (" refused the transaction: \"bad-txns-inputs-missingorspent\"" <> keptNote txid))
 
       it "exits as a failure" $
         refusing $ \home _ -> do

@@ -4123,7 +4123,7 @@ syncSpec =
         run <- hw home ["sync"] []
         runExit run `shouldBe` ExitFailure 1
         run `shouldSatisfy` printed "btctest  not synced: The store at http://127.0.0.1:"
-        run `shouldSatisfy` printed "/btctest4/ serves btctest4, not btctest. Check the key host-btctest of the configuration file"
+        run `shouldSatisfy` printed "/btctest4/ serves \"btctest4\", not btctest. Check the key host-btctest of the configuration file"
 
     -- The store of bch answers its health check, then fails every question
     -- of the sync

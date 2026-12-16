@@ -661,7 +661,7 @@ notSentSpec = do
         sweep <- withKeys home
         failure <- errorOf <$> hwJson home sweep ["y"]
         txid <- txidOf =<< onePendingTx home
-        failure `shouldSatisfy` either (const False) (Text.isSuffixOf (" refused the transaction: bad-txns-inputs-missingorspent" <> keptNote txid))
+        failure `shouldSatisfy` either (const False) (Text.isSuffixOf (" refused the transaction: \"bad-txns-inputs-missingorspent\"" <> keptNote txid))
 
     it "exits as a failure" $
       refusing $ \home _ -> do
@@ -702,7 +702,7 @@ notSentSpec = do
           `shouldSatisfy` either
             (const False)
             ( Text.isSuffixOf
-                " refused the transaction: bad-txns-inputs-missingorspent. The wallet keeps nothing of a sweep that pays none of its portfolios: run sweep again to send it"
+                " refused the transaction: \"bad-txns-inputs-missingorspent\". The wallet keeps nothing of a sweep that pays none of its portfolios: run sweep again to send it"
             )
 
     it "keeps no pending transaction" $

@@ -219,14 +219,14 @@ feesSpec =
       withChain feesChain $ \home _ -> do
         store <- misnameStore home "btc" "bch"
         (errorOf <$> hwJson home ["fees"] [])
-          `shouldReturn` Right ("The store at " <> store <> " serves bch, not btc. Check the key host-btc of the configuration file")
+          `shouldReturn` Right ("The store at " <> store <> " serves \"bch\", not btc. Check the key host-btc of the configuration file")
 
     it "are not read from a store of another network by preparetx, which still takes a number" $
       withChain feesChain $ \home _ -> do
         synced home
         store <- misnameStore home "btc" "bch"
         (errorOf <$> hwJson home ["preparetx", fixedTo (otherAddr 0) "0.0002", "--fee-rate", "median"] [])
-          `shouldReturn` Right ("The store at " <> store <> " serves bch, not btc. Check the key host-btc of the configuration file. Give a --fee-rate to go on without the rates recent blocks paid")
+          `shouldReturn` Right ("The store at " <> store <> " serves \"bch\", not btc. Check the key host-btc of the configuration file. Give a --fee-rate to go on without the rates recent blocks paid")
         prepared <- txOf =<< answer home ["preparetx", fixedTo (otherAddr 0) "0.0002", "--fee-rate", "12"] []
         feeRateText (txInfoSummary prepared) `shouldBe` "12"
 
@@ -276,7 +276,7 @@ storeCheckSpec = do
         stuck <- sentPayment home
         store <- misnameStore home "btc" "bch"
         (errorOf <$> hwJson home ["bumpfee", stuck, "--fee-rate", "20"] [])
-          `shouldReturn` Right ("The store at " <> store <> " serves bch, not btc. Check the key host-btc of the configuration file")
+          `shouldReturn` Right ("The store at " <> store <> " serves \"bch\", not btc. Check the key host-btc of the configuration file")
 
     -- The payment was sent, and no sync has seen it. deletetx deletes
     -- such a payment once the store says that the network does not have
@@ -286,7 +286,7 @@ storeCheckSpec = do
         stuck <- sentPayment home
         store <- misnameStore home "btc" "bch"
         (errorOf <$> hwJson home ["deletetx", stuck, "--yes"] [])
-          `shouldReturn` Right ("The store at " <> store <> " serves bch, not btc. Check the key host-btc of the configuration file")
+          `shouldReturn` Right ("The store at " <> store <> " serves \"bch\", not btc. Check the key host-btc of the configuration file")
         (fmap length . txsOf <$> hwJson home ["pendingtxs"] []) `shouldReturn` Right 1
 
   describe "The store of a payment" $
@@ -741,7 +741,7 @@ receivingSpec = do
         withChainNotPublishingAgain refusal paidChain $ \home chain -> do
           _ <- forgotten home chain
           reasons <- fmap (map snd) . notPublishedOf <$> hwJson home ["sync"] []
-          reasons `shouldSatisfy` either (const False) (all (" refused the transaction: bad-txns-inputs-missingorspent" `isSuffixOf`))
+          reasons `shouldSatisfy` either (const False) (all (" refused the transaction: \"bad-txns-inputs-missingorspent\"" `isSuffixOf`))
 
       -- The coin of 50000 is still held by the payment, which the wallet
       -- keeps: only the user knows whether to give it up
@@ -867,7 +867,7 @@ droppedSpec = do
         txid <- forgottenPayment home chain
         refused <- notPublishedOf <$> hwJson home ["sync"] []
         fmap (map fst) refused `shouldBe` Right [txid]
-        refused `shouldSatisfy` either (const False) (all ((" refused the transaction: bad-txns-inputs-missingorspent" `isSuffixOf`) . snd))
+        refused `shouldSatisfy` either (const False) (all ((" refused the transaction: \"bad-txns-inputs-missingorspent\"" `isSuffixOf`) . snd))
 
     it "is shown by pendingtxs as signed and sent" $
       withChainNotPublishingAgain refusal paidChain $ \home chain -> do

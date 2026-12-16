@@ -14,6 +14,13 @@ spec = do
                    \portfolios, and the copy of it in the\n\
                    \backups replaces all of it at once."
 
+    -- Each word has 6 characters of two columns: 12 columns. Two of them
+    -- take 12 + 1 + 12 = 25 columns, more than 20; the second and "end"
+    -- take 12 + 1 + 3 = 16.
+    it "counts a character of the East Asian scripts as the two columns it takes" $
+      wrapTextWithin 20 "中文中文中文 中文中文中文 end"
+        `shouldBe` "中文中文中文\n中文中文中文 end"
+
   describe "The width of a sentence" $ do
     it "is 80 columns off a terminal" $
       proseColumns Nothing `shouldBe` 80
