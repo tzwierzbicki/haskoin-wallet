@@ -139,7 +139,9 @@ hw send Land<Tab>                 # becomes: hw send 1JCq8Aa9d9rg4T4XV93RV3DMxd5
 The Tab key writes the address and the colon, and you type the amount after
 it. bash writes that colon as `\:`, and removes the backslash when the command
 runs. For `sendall` and `preparesendall`, the Tab key writes the address
-alone, since their recipient has no amount: it takes what remains.
+alone, since their recipient has no amount: it takes what remains. When your
+word starts the address of one contact and the label of another, the Tab key
+completes nothing: type more of the word.
 
 **What a contact is.**
 

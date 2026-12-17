@@ -70,6 +70,8 @@ runProgram program = do
     Version -> leave stdout ExitSuccess (const (pretty program.version))
     BashScript name -> putStr (bashScript program.name name) >> exitSuccess
     FishScript name -> putStr (fishScript program.name name) >> exitSuccess
+    -- The name zsh registers the program under is the one hw runs by
+    ZshScript name -> getProgName >>= \runName -> putStr (zshScript runName name) >> exitSuccess
     Parse -> parse args
   where
     helpOf word output = case word >>= commandNamed program of
@@ -80,11 +82,13 @@ runProgram program = do
       case parseArguments program parsedArgs of
         Parsed result -> return result
         HelpAsked -> leaveWithHelp args stdout ExitSuccess (helpOf (commandWord (programValueOptions program) args))
-        -- The shell asked what completes a word, or for the script of zsh
-        -- or fish: optparse-applicative answers, and hw leaves
+        -- The shell asked what completes a word: optparse-applicative
+        -- answers, and hw leaves. No command line makes it print a script:
+        -- 'requestOf' finds each script option before the parser sees it,
+        -- and any other place of one is refused by the parser.
         Completion completion -> do
           answer <- O.execCompletion completion =<< getProgName
-          putStr (if scriptRequest then answer else unlines (map offered (filter completes (offeredOnce (lines answer)))))
+          putStr (unlines (map offered (filter completes (offeredOnce (lines answer)))))
           exitSuccess
         Unparsed said -> case (said, namedCommand program args) of
           -- As optparse-applicative did: a command typed alone that
@@ -96,7 +100,6 @@ runProgram program = do
           (_, command) -> leave stderr (ExitFailure 1) (const (usageError (refusalOf program command args said) program command))
       where
         (parsedArgs, valueOption) = completionRequest program args
-        scriptRequest = any ("-completion-script" `isSuffixOf`) args
         -- A word offered, as the shell inserts it: escaped for bash, and
         -- after the short option when the value was typed against it,
         -- since the word replaces the option and the value both. bash
@@ -220,6 +223,9 @@ data Request
   | -- | The script that has fish complete the program, which runs the
     -- program by the name given
     FishScript String
+  | -- | The script that has zsh complete the program, which runs the
+    -- program by the name given
+    ZshScript String
   | -- | A run: the arguments are parsed
     Parse
   deriving (Eq, Show)
@@ -237,13 +243,16 @@ data Request
 -- a signature is valid.
 --
 -- A script of a shell is asked for before the command and before --,
--- as the version is. After them the word is an argument: verifymsg --
--- ADDRESS --bash-completion-script x checks a signature.
+-- as the version is, with the name to run hw by as the next word or
+-- typed against the option: --bash-completion-script=hw. After them the
+-- word is an argument: verifymsg -- ADDRESS --bash-completion-script x
+-- checks a signature.
 requestOf :: Program cmd opts -> [String] -> Request
 requestOf program args
   | null args = HelpOf Nothing
   | Just name <- bashScriptName programWords = BashScript name
   | Just name <- fishScriptName programWords = FishScript name
+  | Just name <- zshScriptName programWords = ZshScript name
   -- The shell completes the words typed so far, --help among them maybe
   | any isCompletion args = Parse
   | typed ["-h", "--help"] = HelpOf command

@@ -29,7 +29,7 @@ import Haskoin.Wallet.HwTestUtils
 import Haskoin.Wallet.Keys (MnemonicPass (..))
 import Haskoin.Wallet.TestUtils
 import Haskoin.Wallet.Workflow.TestUtils
-import System.Directory (createDirectory, createDirectoryLink, doesDirectoryExist, doesFileExist, doesPathExist, listDirectory, removeDirectoryRecursive, renameDirectory)
+import System.Directory (createDirectory, createDirectoryLink, createFileLink, doesDirectoryExist, doesFileExist, doesPathExist, listDirectory, removeDirectoryRecursive, renameDirectory)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.Posix.Signals (sigHUP, sigTERM)
@@ -1565,6 +1565,18 @@ commandLineSpec = do
         run <- hw home (tabAfter ["signmsg", "--output", "signed.txt", "1KEn"]) []
         runOut run `shouldBe` "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\n"
 
+    -- The folder of the link has a space and a command in its name: with
+    -- the name pasted in the script as it was, bash would run touch MARK
+    it "offers the commands through a name of hw that holds a space and a command, and runs nothing" $
+      withHome $ \home -> do
+        binary <- hwBinary
+        let folder = home </> "my tools $(touch MARK)"
+        createDirectory folder
+        createFileLink binary (folder </> "hw")
+        offered <- bashCompletionBy (folder </> "hw") home home ["prepare"]
+        sort offered `shouldBe` ["preparesendall", "preparesweep", "preparetx"]
+        doesFileExist (home </> "MARK") `shouldReturn` False
+
     -- The script of optparse-applicative added a / to any value that
     -- names a directory, a portfolio 0 beside a directory named 0 for
     -- instance
@@ -1581,7 +1593,7 @@ commandLineSpec = do
               "    for word in $words",
               "        set -a request --bash-completion-word $word",
               "    end",
-              "    /opt/bin/hw $request",
+              "    '/opt/bin/hw' $request",
               "end",
               "",
               "complete --no-files --command hw --arguments '(_hw)'"

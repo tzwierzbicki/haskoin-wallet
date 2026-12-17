@@ -50,6 +50,7 @@ module Haskoin.Wallet.HwTestUtils
     tabAfter,
     bashCompletion,
     bashCompletionIn,
+    bashCompletionBy,
 
     -- * The chain of the fake store
     Chain (..),
@@ -765,6 +766,14 @@ bashCompletion home = bashCompletionIn home home
 bashCompletionIn :: FilePath -> FilePath -> [String] -> IO [Text]
 bashCompletionIn home workingDir typed = do
   binary <- hwBinary
+  bashCompletionBy binary home workingDir typed
+
+-- | What the completion script of bash offers, as 'bashCompletionIn' has
+-- it, with the script made by the hw at the path given, and run by that
+-- path at each Tab. It tells how the script keeps a name that holds
+-- spaces or a command, as a link to the binary has.
+bashCompletionBy :: FilePath -> FilePath -> FilePath -> [String] -> IO [Text]
+bashCompletionBy hwPath home workingDir typed = do
   let script =
         unlines
           [ "source <(\"$1\" --bash-completion-script \"$1\")",
@@ -774,7 +783,7 @@ bashCompletionIn home workingDir typed = do
             "_hw",
             "printf '%s\\n' \"${COMPREPLY[@]}\""
           ]
-      process = setEnv [("HOME", home)] . setWorkingDir workingDir $ proc "bash" ("-c" : script : "bash" : binary : typed)
+      process = setEnv [("HOME", home)] . setWorkingDir workingDir $ proc "bash" ("-c" : script : "bash" : hwPath : typed)
   (code, out, err) <- readProcess process
   case code of
     ExitSuccess -> return $ filter (not . Text.null) $ Text.lines (decodeUtf8 (BL.toStrict out))

@@ -45,7 +45,10 @@ lists `preparesendall`, `preparesweep` and `preparetx`.
 
 At each Tab, the script asks `hw` what to complete. So the same script still
 works after you upgrade `hw`, and completes the new commands and options. The
-script finds `hw` by its name, so `hw` must be on your `PATH`.
+script finds `hw` by its name, so `hw` must be on your `PATH`. To use an `hw`
+that is not on your `PATH`, give its full path in place of the last `hw`: the
+script runs that file exactly as written. Spaces in the path are fine. The
+shell expands only a `~/` at its start.
 
 ## What it offers
 
@@ -90,8 +93,10 @@ Tab offers each command the values that it takes from your wallet:
   Tab replaces it with the address of that contact. Capital and small letters
   count as the same: `hw send Land` and Tab write the address of the
   landlord. When the word starts the labels of several contacts, Tab
-  completes nothing, so type more of the label. zsh and fish complete a
-  contact from the start of its address only.
+  completes nothing, so type more of the label. It completes nothing too when
+  the word starts the address of one contact and the label of another: type
+  more of the word. zsh and fish complete a contact from the start of its
+  address only.
 - Your [tags](tags.md), wherever a command takes
   one: after `--tag`, `--address-tag` and `--spend-from-tag`, after
   `renametag` and `deletetag`, and after what `tag` and `untag` name. `tag`

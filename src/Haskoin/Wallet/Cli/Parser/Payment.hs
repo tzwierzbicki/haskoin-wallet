@@ -351,7 +351,8 @@ is in its CashAddr form, and can keep its prefix, as in
 bitcoincash:qp...:0.001. Its legacy form, which is valid on Bitcoin too, is
 refused with the CashAddr form to give. The Tab key completes the address of a
 contact of the address book, when you type the start of the address or, in
-bash, the start of its label.
+bash, the start of its label. A word that starts an address and the label of
+another contact completes nothing.
 |]
 
 -- | A chooser of coin control: an address of the portfolio whose coins to
@@ -604,7 +605,8 @@ preparetx. Repeat for several recipients, and give at least one without an
 amount. A Bitcoin Cash address is in its CashAddr form: its legacy form is
 refused, as for preparetx. The Tab key completes the address of a contact of
 the address book, when you type the start of the address or, in bash, the
-start of its label.
+start of its label. A word that starts an address and the label of another
+contact completes nothing.
 |]
 
 {- fees -}

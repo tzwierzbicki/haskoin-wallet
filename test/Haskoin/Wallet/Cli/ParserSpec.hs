@@ -53,7 +53,7 @@ import Haskoin.Wallet.Cli.Parser
     wrapsLines,
   )
 import Haskoin.Wallet.Cli.Parser.Args (Args (..), CommandGroup (..), CommandSpec (..), Name (..), OptDoc (..), Program (..))
-import Haskoin.Wallet.Cli.Parser.Completion (completionParts, escapedForBash, keptByBash, quoteLeftOpen, quotedForBash, tildeKeptAsTyped)
+import Haskoin.Wallet.Cli.Parser.Completion (bashScript, completionParts, escapedForBash, fishScript, keptByBash, nameForBash, nameForFish, quoteLeftOpen, quotedForBash, tildeKeptAsTyped, zshScript)
 import Haskoin.Wallet.Cli.Parser.Help (mentionedCommands, usageParts)
 import Haskoin.Wallet.Cli.Parser.Run (Request (..), commandNamed, pagerOff, requestOf)
 import Haskoin.Wallet.Cli.Style (renderPlain)
@@ -1412,6 +1412,52 @@ spec = do
     it "escapes a ~ that does not start a path from the home" $
       escapedForBash "~notes" `shouldBe` "\\~notes"
 
+    -- A dollar or a backquote left alone would run a command when bash
+    -- reads the line
+    it "offers a file name with a dollar and a backquote that runs no command in bash" $
+      escapedForBash "$(touch x) `y`.psbt" `shouldBe` "\\$\\(touch\\ x\\)\\ \\`y\\`.psbt"
+
+  describe "The name of hw in the completion scripts" $ do
+    -- The name has a space: each script keeps it one word
+    it "puts the name in the script of bash between single quotes" $
+      lines (bashScript "hw" "/opt/my tools/hw") `shouldContain` ["    done < <('/opt/my tools/hw' \"${request[@]}\")"]
+
+    it "puts the name in the script of fish between single quotes" $
+      lines (fishScript "hw" "/opt/my tools/hw") `shouldContain` ["    '/opt/my tools/hw' $request"]
+
+    it "puts the name in the script of zsh between single quotes" $
+      lines (zshScript "hw" "/opt/my tools/hw") `shouldContain` ["IFS=$'\\n' completions=($( '/opt/my tools/hw' \"${request[@]}\" ))"]
+
+    it "keeps the first line of the script of zsh as the name hw runs by" $
+      take 1 (lines (zshScript "hw" "/opt/my tools/hw")) `shouldBe` ["#compdef hw"]
+
+    -- The quote closes, a quote after a backslash follows, the quote opens
+    it "writes a single quote of the name outside the quotes for bash" $
+      nameForBash "/opt/it's/hw" `shouldBe` "'/opt/it'\\''s/hw'"
+
+    -- fish reads a backslash before a quote as that quote
+    it "writes a single quote of the name after a backslash for fish" $
+      nameForFish "/opt/it's/hw" `shouldBe` "'/opt/it\\'s/hw'"
+
+    it "writes a backslash of the name as it is for bash" $
+      nameForBash "/opt/a\\b/hw" `shouldBe` "'/opt/a\\b/hw'"
+
+    -- fish reads a backslash as an escape between single quotes
+    it "writes a backslash of the name twice for fish" $
+      nameForFish "/opt/a\\b/hw" `shouldBe` "'/opt/a\\\\b/hw'"
+
+    it "leaves the dollar and the backquote of the name between the quotes, as they are" $
+      nameForBash "$(touch x)hw`y`" `shouldBe` "'$(touch x)hw`y`'"
+
+    -- The shell expands the ~/ when the script runs hw, as it did before
+    it "keeps a ~/ at the start of the name outside the quotes, for bash and fish" $ do
+      nameForBash "~/bin/hw" `shouldBe` "~/'bin/hw'"
+      nameForFish "~/bin/hw" `shouldBe` "~/'bin/hw'"
+
+    it "quotes a ~ whole when it does not start a ~/" $ do
+      nameForBash "~bob/hw" `shouldBe` "'~bob/hw'"
+      nameForBash "~" `shouldBe` "'~'"
+
   describe "A word as bash inserts it after an open quote" $ do
     -- bash closes the quote itself, and a space needs nothing there
     it "is the word as it is between double quotes, with its spaces" $
@@ -1553,9 +1599,17 @@ spec = do
     it "ask for the script of fish with the name to run hw by" $
       requestOf program ["--fish-completion-script", "/usr/local/bin/hw"] `shouldBe` FishScript "/usr/local/bin/hw"
 
-    -- zsh's script is the one of optparse-applicative
-    it "leave the script of zsh to the parser" $
-      requestOf program ["--zsh-completion-script", "hw"] `shouldBe` Parse
+    it "ask for the script of zsh with the name to run hw by" $
+      requestOf program ["--zsh-completion-script", "hw"] `shouldBe` ZshScript "hw"
+
+    it "ask for the script of bash with the name typed against the option" $
+      requestOf program ["--bash-completion-script=/opt/hw"] `shouldBe` BashScript "/opt/hw"
+
+    it "ask for the script of fish with the name typed against the option" $
+      requestOf program ["--fish-completion-script=/opt/hw"] `shouldBe` FishScript "/opt/hw"
+
+    it "ask for the script of zsh with the name typed against the option" $
+      requestOf program ["--zsh-completion-script=/opt/hw"] `shouldBe` ZshScript "/opt/hw"
 
     it "ask for the script of bash after options of the program" $
       requestOf program ["--no-pager", "--bash-completion-script", "hw"] `shouldBe` BashScript "hw"
@@ -1569,6 +1623,15 @@ spec = do
 
     it "leave a script option the user typed to the completion of the words" $
       requestOf program (wordsTyped 2 ["hw", "--bash-completion-script", ""]) `shouldBe` Parse
+
+    it "leave the script option of zsh after a command to the parser" $
+      requestOf program ["verifymsg", "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj", "--zsh-completion-script", "x"] `shouldBe` Parse
+
+    it "leave the script option of zsh after -- to the command, as an argument" $
+      requestOf program ["verifymsg", "--", "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj", "--zsh-completion-script", "x"] `shouldBe` Parse
+
+    it "leave a script option typed against its name in the words of a completion to the completion" $
+      requestOf program (wordsTyped 2 ["hw", "--bash-completion-script=x"]) `shouldBe` Parse
   where
     usageOf name = case commandNamed program name of
       Just command -> unwords (map renderPlain (usageParts command.args.usage))

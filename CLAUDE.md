@@ -116,7 +116,7 @@ Read a file before any work on what its line names.
 - `claude-notes/indexer.md`: the indexer of hw, `local`, its six commands, the systemd unit.
 - `claude-notes/restructuring.md`: splitting or moving modules.
 - `claude-notes/command-line.md`: refusing a command line, mistyped commands.
-- `claude-notes/completion.md`: Tab completion, bash and fish scripts.
+- `claude-notes/completion.md`: Tab completion, the bash, fish and zsh scripts.
 - `claude-notes/screen-width.md`: narrow terminals, line breaks, layout tests.
 - `claude-notes/user-text.md`: what labels, descriptions, messages may hold.
 - `claude-notes/tests.md`: writing or debugging a test, regtest pods, CI-only failures.

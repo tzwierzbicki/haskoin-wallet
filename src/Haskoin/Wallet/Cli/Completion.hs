@@ -766,6 +766,14 @@ data RecipientForm
 -- put what their addresses have in common in place of the name, bc1q for
 -- instance, and the name would be lost. The user types more of it.
 --
+-- The addresses and the labels are both looked up at each Tab. A word
+-- that starts the address of a contact and the label of another contact
+-- is offered nothing too: the user meant the label perhaps, as p for
+-- Paul, and bash would write the address of the first contact in the
+-- place of that name, where the user would not see it. The label of a
+-- contact whose address starts with the word as well is no such clash:
+-- the addresses are offered.
+--
 -- A recipient already at its amount, after the colon, is offered
 -- nothing: an amount is the user's to type.
 recipientContacts :: RecipientForm -> String -> IO [String]
@@ -775,13 +783,13 @@ recipientContacts form typed
       options <- typedOptions
       readForCompletion $ \cfg -> do
         byAddress <- bookAddressesStarting cfg options typed
-        named <-
-          if null byAddress
-            then concat <$> forM (bookNetworks cfg options) (\net -> contactsLabelled net (cs typed))
-            else return []
-        let found = case (byAddress, nub named) of
+        named <- concat <$> forM (bookNetworks cfg options) (\net -> contactsLabelled net (cs typed))
+        -- The contacts the word names by their label alone
+        let byLabelAlone = filter (`notElem` byAddress) (nub named)
+            found = case (byAddress, byLabelAlone) of
               ([], [only]) -> [only]
-              _ -> byAddress
+              (_, []) -> byAddress
+              _ -> []
         return [address <> suffix | address <- fewEnough (nub (offeredAddresses typed found))]
   where
     suffix = case form of

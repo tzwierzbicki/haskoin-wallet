@@ -1,19 +1,29 @@
 -- | The shell completion of a program, around the one of
--- optparse-applicative: the scripts of bash and fish, the words of a
+-- optparse-applicative: the scripts of bash, fish and zsh, the words of a
 -- request as the shell typed them, and the completion of a file name.
 --
--- The script of zsh is the one of optparse-applicative. The scripts of
--- bash and fish are hw's own. The ones of optparse-applicative added a \/
--- to a value that is also the name of a directory, the network btc in a
--- directory that holds a directory btc for instance: bash's registered the program with -o filenames, and
+-- The scripts of bash and fish are hw's own. The ones of
+-- optparse-applicative added a \/ to a value that is also the name of a
+-- directory, the network btc in a directory that holds a directory btc
+-- for instance: bash's registered the program with -o filenames, and
 -- fish's tested each value. The one of bash also expanded the words typed
--- as patterns, so that s* became the files of the directory. zsh adds a
--- \/ to such a value too, and takes it out when the command runs.
+-- as patterns, so that s* became the files of the directory. The script
+-- of zsh is the text of optparse-applicative, which adds a \/ to such a
+-- value too and takes it out when the command runs, since zsh needs it.
+-- But hw prints it as well, for the same reason as the other two: the
+-- name to run the program by goes into each script as one quoted word
+-- ('nameForBash', 'nameForFish'). The library pastes it in as shell code,
+-- so a name with a space broke the completion, and a name such as
+-- @$(touch x)hw@ ran a command at each Tab.
 module Haskoin.Wallet.Cli.Parser.Completion
   ( bashScript,
     bashScriptName,
     fishScript,
     fishScriptName,
+    zshScript,
+    zshScriptName,
+    nameForBash,
+    nameForFish,
     scriptOptions,
     completionParts,
     keptByBash,
@@ -30,6 +40,7 @@ where
 import Control.Monad (forM)
 import Data.List (isPrefixOf, sort, stripPrefix)
 import Data.Maybe (listToMaybe)
+import Options.Applicative.BashCompletion (zshCompletionScript)
 import qualified System.Directory as D
 import Text.Read (readMaybe)
 import UnliftIO.Exception (handleAny)
@@ -40,7 +51,9 @@ import UnliftIO.Exception (handleAny)
 -- --bash-completion-script. At each Tab, it runs the program by the name
 -- given, with the index of the word to complete and the words typed, and
 -- offers the lines the program prints. The function is named after the
--- program, as optparse-applicative names it.
+-- program, as optparse-applicative names it. The name goes into the script
+-- as one word between single quotes ('nameForBash'): it may hold spaces,
+-- and the shell runs nothing that it holds.
 bashScript :: String -> String -> String
 bashScript program name =
   unlines
@@ -54,7 +67,7 @@ bashScript program name =
       "    COMPREPLY=()",
       "    while IFS= read -r word; do",
       "        COMPREPLY+=(\"$word\")",
-      "    done < <(" <> name <> " \"${request[@]}\")",
+      "    done < <(" <> nameForBash name <> " \"${request[@]}\")",
       "    # A directory alone gets no space after its /, so that the path",
       "    # typed goes on into it. Nor does a recipient offered up to its",
       "    # colon, ADDRESS:, so that its amount follows",
@@ -79,7 +92,8 @@ bashScriptName = scriptNameAfter "--bash-completion-script"
 -- --fish-completion-script. As the one of bash, it runs the program by
 -- the name given at each Tab, with the index of the word to complete and
 -- the words typed, and offers the lines the program prints. fish asks
--- for a description with each word, as it shows one after a tab.
+-- for a description with each word, as it shows one after a tab. The name
+-- goes into the script as one word between single quotes ('nameForFish').
 fishScript :: String -> String -> String
 fishScript program name =
   unlines
@@ -91,7 +105,7 @@ fishScript program name =
       "    for word in $words",
       "        set -a request --bash-completion-word $word",
       "    end",
-      "    " <> name <> " $request",
+      "    " <> nameForFish name <> " $request",
       "end",
       "",
       "complete --no-files --command " <> program <> " --arguments '(" <> function <> ")'"
@@ -104,17 +118,66 @@ fishScript program name =
 fishScriptName :: [String] -> Maybe String
 fishScriptName = scriptNameAfter "--fish-completion-script"
 
+{- The script of zsh -}
+
+-- | The script that has zsh complete the program, printed for
+-- --zsh-completion-script. It is the text of optparse-applicative, which
+-- runs the program by the name given at each Tab, and writes the name hw
+-- runs by (the first argument, from @getProgName@) on its first line,
+-- @#compdef@. The name to run goes into it as one word between single
+-- quotes ('nameForBash': zsh reads them as bash does).
+zshScript :: String -> String -> String
+zshScript programName name = zshCompletionScript (nameForBash name) programName
+
+-- | The name the arguments ask the script of zsh to run the program by,
+-- when they ask for the script
+zshScriptName :: [String] -> Maybe String
+zshScriptName = scriptNameAfter "--zsh-completion-script"
+
 -- | The options that ask for a script that hw writes, each followed by
--- the name to run hw by
+-- the name to run hw by, or typed against it with an =
 scriptOptions :: [String]
-scriptOptions = ["--bash-completion-script", "--fish-completion-script"]
+scriptOptions = ["--bash-completion-script", "--fish-completion-script", "--zsh-completion-script"]
 
 -- | The name after the option that asks for a script, when the arguments
--- hold it
+-- hold it: @--OPTION NAME@ or @--OPTION=NAME@
 scriptNameAfter :: String -> [String] -> Maybe String
 scriptNameAfter option (word : name : _) | word == option = Just name
-scriptNameAfter option (_ : rest) = scriptNameAfter option rest
+scriptNameAfter option (word : rest)
+  | Just name <- stripPrefix (option <> "=") word = Just name
+  | otherwise = scriptNameAfter option rest
 scriptNameAfter _ [] = Nothing
+
+{- The name of the program in a script -}
+
+-- | The name that a script runs the program by, as one word for bash and
+-- zsh: between single quotes, in which a backslash is itself, and a
+-- single quote is written @\'\\\'\'@ (the quotes close, a quote follows after
+-- a backslash, and they open again). The name may hold a space, a dollar
+-- or a backquote, and the shell takes them as the characters of a file
+-- name. A ~\/ at its start stays outside the quotes, so that the shell
+-- still expands it to the home directory, as it did when the name went
+-- into the script as it was: @~\/\'bin\/hw\'@. Only a ~\/: a ~ alone, and
+-- ~user\/, are quoted whole, as 'escapedForBash' does for a word.
+nameForBash :: String -> String
+nameForBash = singleQuotedKeepingTilde (concatMap (\c -> if c == '\'' then "'\\''" else [c]))
+
+-- | The name that a script runs the program by, as one word for fish:
+-- between single quotes as for bash ('nameForBash'), but fish reads @\\\'@
+-- and @\\\\@ as escapes there too. So each single quote and each backslash
+-- gets a backslash before it. With the form of bash, a name that ends
+-- with a backslash would leave the quote open.
+nameForFish :: String -> String
+nameForFish = singleQuotedKeepingTilde (concatMap (\c -> if c `elem` "\\'" then ['\\', c] else [c]))
+
+-- | A name between single quotes, each character written by the function
+-- given, after the ~\/ that starts it, which stays as it is
+singleQuotedKeepingTilde :: (String -> String) -> String -> String
+singleQuotedKeepingTilde written name = case stripPrefix "~/" name of
+  Just rest -> "~/" <> quoted rest
+  Nothing -> quoted name
+  where
+    quoted text = "'" <> written text <> "'"
 
 {- The words of a request -}
 

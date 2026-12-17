@@ -1015,6 +1015,31 @@ completionSpec =
         _ <- answer home ["newcontact", landlord, "Alice, at home"] []
         bashCompletion home ["send", "ali"] `shouldReturn` []
 
+    -- Bob's address and the label "3M supplies" both start with 3M. The
+    -- user may mean either, and bash would write Bob's address in place of
+    -- the name of the other contact.
+    it "offers nothing for a word that starts the address of one contact and the label of another" $
+      withHome $ \home -> do
+        _ <- answer home ["newcontact", "3MX67qqbNGwFyX2jXhzuCvUCAr9HEf1WBm", "Bob"] []
+        _ <- answer home ["newcontact", landlord, "3M supplies"] []
+        bashCompletion home ["send", "3M"] `shouldReturn` []
+
+    -- With more letters, no address starts with the word any more: the
+    -- label alone names the contact, whose address Tab writes.
+    it "writes the address of the contact named by the label, once the word no longer starts any address" $
+      withHome $ \home -> do
+        _ <- answer home ["newcontact", "3MX67qqbNGwFyX2jXhzuCvUCAr9HEf1WBm", "Bob"] []
+        _ <- answer home ["newcontact", landlord, "3M supplies"] []
+        bashCompletion home ["send", "3M\\ su"] `shouldReturn` ["1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU\\:"]
+
+    -- The label of Alice, bc1q savings, starts with what her address
+    -- starts with: the word names her only, and her address is offered.
+    it "offers the address of a contact when the word starts its address and its own label" $
+      withHome $ \home -> do
+        _ <- answer home ["newcontact", alice, "bc1q savings"] []
+        _ <- answer home ["newcontact", landlord, "Landlord"] []
+        bashCompletion home ["send", "bc1q"] `shouldReturn` ["bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4\\:"]
+
     -- Both addresses start with 1
     it "offers every contact whose address starts with the word typed" $
       withHome $ \home -> do

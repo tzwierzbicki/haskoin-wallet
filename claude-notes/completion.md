@@ -16,6 +16,16 @@ decisions of the maintainer.
   closed: bash replaces that word whole, so it takes the backslash form.
 - `quoteLeftOpen` tells the two cases apart. `shellWord` reads the quotes.
 
+## The scripts and the name in them
+
+- hw prints all three scripts (`requestOf`: `BashScript`, `FishScript`,
+  `ZshScript`; the zsh text is `zshCompletionScript` of optparse-applicative).
+  No command line makes optparse-applicative print a script, so `runProgram`
+  has no case for one.
+- The name given (`--bash-completion-script NAME` or `=NAME`) goes in as one
+  quoted word: `nameForBash` (bash and zsh), `nameForFish` (fish reads `\` and
+  `\'` inside single quotes). A leading `~/` stays outside the quotes.
+
 ## zsh and fish
 
 - Their requests have `--bash-completion-enriched`. Their words are read
@@ -26,6 +36,7 @@ decisions of the maintainer.
 
 - `bashCompletion` (`HwTestUtils.hs`) runs the real script and gives
   `COMPREPLY`: what `hw` offers, not what bash writes on the line.
+  `bashCompletionBy` does it with the hw at another path, a link for instance.
 - To see the line, run bash under `pty.fork` of Python with a scratch
   `HOME`, source the script by the full path of the `hw` of the build, and
   `bind -x '"\C-g": printf %s "$READLINE_LINE" > line.txt'`. Type the words,
