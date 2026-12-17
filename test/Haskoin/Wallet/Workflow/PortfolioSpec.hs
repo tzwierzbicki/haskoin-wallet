@@ -5089,6 +5089,16 @@ verifySpec =
         (take 2 (Text.lines (runErr run)), runExit run)
           `shouldBe` (["The file two.txt holds text outside the signed message, which the signature does", "not cover."], ExitSuccess)
 
+    -- The signature covers no marker line
+    it "says that the signature does not cover the words inside the marker that starts the signed message" $
+      withHome $ \home -> do
+        writeFile (home </> "signed.txt") (Text.unpack (Text.unlines ("-----BEGIN A OWES 5 BTC TO THE BEARER, SIGNED MESSAGE-----" : drop 1 (helloSignedBlock "hello"))))
+        run <- hw home ["verifymsg", "--signed-message-file", "signed.txt"] []
+        (runErr run, runExit run)
+          `shouldBe` ( "The file signed.txt holds text outside the signed message, which the signature\ndoes not cover.\nThe message of the file signed.txt:\nhello\n\n",
+                       ExitSuccess
+                     )
+
     -- The message holds the marker that starts the signature part
     it "reads the file signmsg --output wrote of a message that holds a line that is the signature marker" $
       withHome $ \home -> do

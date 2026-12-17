@@ -121,10 +121,12 @@ file holds:
 `BEGIN` line and the last one, so a message may hold a line that is a marker
 too. When text with a signature marker of its own follows the block, as a
 second block does, the signature is not valid for the message read that way.
-`hw` then checks the message that ends at each earlier signature marker, and
-answers with the first one whose signature is valid. In place of the `--json`
-answer, `hw` also reads any JSON object that has `address`, `message` and
-`signature`.
+`hw` then checks the message that ends at each earlier signature marker, the
+nearest first, and answers with the first one whose signature is valid. A file
+holds one or two signature markers, and `hw` checks eight messages at most: those
+that end at the seven markers nearest to the end, and the one that ends at the
+first marker. In place of the `--json` answer, `hw` also reads any JSON object
+that has `address`, `message` and `signature`.
 
 You did not type the message of such a file, so `hw` shows the message that
 it checked, above its answer. The answer is about that message, and about no
@@ -151,6 +153,20 @@ hello
 
 The key of 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj signed this message
 ```
+
+The signature covers no marker line and no header line either. `hw` says
+nothing of the marker lines that `signmsg` writes, nor of those of `hw` 0.10:
+
+- `-----BEGIN BITCOIN SIGNED MESSAGE-----`
+- `-----BEGIN BITCOIN SIGNATURE-----`, or `-----BEGIN SIGNATURE-----` in 0.10
+- `-----END BITCOIN SIGNATURE-----`, or `-----END BITCOIN SIGNED MESSAGE-----` in 0.10
+
+It still reads a marker line with other words, and a header line such as
+`Version: Bitcoin-qt (1.0)` beside the address and the signature, but it says
+that the file holds text outside the signed message: a reader of the file could
+take a sentence there for a part of the message. Of a JSON file, `hw` says the
+same when it holds a key other than `type`, `address`, `message` and
+`signature`, or a key written twice.
 
 `hw` shows the message with the characters that a terminal would obey written
 out, as [`signmsg`](#hw-signmsg) does. The message and the sentence go to the

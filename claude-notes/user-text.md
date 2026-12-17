@@ -31,6 +31,14 @@ a text it did not write. The rulings are in the memories `labels` and
   `Main.hs` calls it on the screen path, since a command does not know of
   `--json`, whose answer must stay alone.
 
+## Text that a signature does not cover
+
+- A signed message file: `signedMessageBlocksIn` and `holdsOtherKeys`
+  (`Keys/MessageSigning.hs`) tell `verifymsg` to warn. A marker form that no
+  warning should follow goes in `messageForms`, `signatureForms` or `closingForms`.
+- A JSON key written twice: aeson keeps the first value without a word.
+  `writtenKeys` lists the keys of an object as the text writes them.
+
 ## A secret that an error quotes
 
 - Every error goes through `hidingSecrets` (`Util.hs`): `errorDoc` for the

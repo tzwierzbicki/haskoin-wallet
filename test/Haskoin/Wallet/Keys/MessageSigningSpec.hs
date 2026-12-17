@@ -487,6 +487,72 @@ blockSpec =
       fmap (fmap snd) (signedMessageBlocksIn (Text.unlines (helloSignedBlock "hello" <> helloSignedBlock "another message")))
         `shouldBe` Right (False NonEmpty.:| [True])
 
+    -- The signature covers no marker line: words in one read as signed
+    -- to whoever opens the file
+    it "tells that a text holds text outside its block when the marker that starts the message holds other words" $
+      fmap (fmap snd) (signedMessageBlocksIn (Text.unlines ["-----BEGIN A OWES 5 BTC TO THE BEARER, SIGNED MESSAGE-----", "hello", "-----BEGIN BITCOIN SIGNATURE-----", addr, helloSignature, "-----END BITCOIN SIGNATURE-----"]))
+        `shouldBe` Right (NonEmpty.singleton True)
+
+    it "tells that a text holds text outside its block when the signature marker holds other words" $
+      fmap (fmap snd) (signedMessageBlocksIn (Text.unlines ["-----BEGIN BITCOIN SIGNED MESSAGE-----", "hello", "-----BEGIN A OWES 5 BTC TO THE BEARER, SIGNATURE-----", addr, helloSignature, "-----END BITCOIN SIGNATURE-----"]))
+        `shouldBe` Right (NonEmpty.singleton True)
+
+    it "tells that a text holds text outside its block when the marker that closes the signature part holds other words" $
+      fmap (fmap snd) (signedMessageBlocksIn (Text.unlines ["-----BEGIN BITCOIN SIGNED MESSAGE-----", "hello", "-----BEGIN BITCOIN SIGNATURE-----", addr, helloSignature, "-----A OWES 5 BTC TO THE BEARER-----"]))
+        `shouldBe` Right (NonEmpty.singleton True)
+
+    -- hw passes over a header line, and the signature covers none
+    it "tells that a header line of the signature part is text outside the signed message" $
+      fmap (fmap snd) (signedMessageBlocksIn (Text.unlines ["-----BEGIN BITCOIN SIGNED MESSAGE-----", "hello", "-----BEGIN BITCOIN SIGNATURE-----", "Amendment: A owes 5 btc to the bearer", addr, helloSignature, "-----END BITCOIN SIGNATURE-----"]))
+        `shouldBe` Right (NonEmpty.singleton True)
+
+    it "tells that a text holds nothing outside a block with the markers of hw 0.10" $
+      fmap (fmap snd) (signedMessageBlocksIn (Text.unlines ["-----BEGIN BITCOIN SIGNED MESSAGE-----", "hello", "-----BEGIN SIGNATURE-----", addr, helloSignature, "-----END BITCOIN SIGNED MESSAGE-----"]))
+        `shouldBe` Right (NonEmpty.singleton False)
+
+    it "tells that a text holds nothing outside a block saved with the line ends of Windows" $
+      fmap (fmap snd) (signedMessageBlocksIn (Text.intercalate "\r\n" (helloSignedBlock "hello" <> [""])))
+        `shouldBe` Right (NonEmpty.singleton False)
+
+    it "takes a line of dashes alone that closes the signature part for no text" $
+      fmap (fmap snd) (signedMessageBlocksIn (Text.unlines ["-----BEGIN BITCOIN SIGNED MESSAGE-----", "hello", "-----BEGIN BITCOIN SIGNATURE-----", addr, helloSignature, "------------------------------"]))
+        `shouldBe` Right (NonEmpty.singleton False)
+
+    -- The signature covers every line of its message
+    it "takes a marker line of other words inside the message for signed text" $
+      fmap (fmap snd) (signedMessageBlocksIn (Text.unlines (helloSignedBlock "-----A OWES 5 BTC TO THE BEARER-----")))
+        `shouldBe` Right (NonEmpty.singleton False)
+
+    -- A real file has one or two signature markers, and each block is
+    -- checked in turn: past eight, hw keeps those nearest to the end, in
+    -- the order of the checks, and the first one
+    it "gives, of a text with ten signature markers, the blocks of the seven markers nearest to the end, then the block of the first marker" $
+      fmap (fmap (\(address, _, _) -> address)) (signedMessageBlocks (Text.unlines ("-----BEGIN BITCOIN SIGNED MESSAGE-----" : concatMap signaturePart [1 .. 10 :: Int])))
+        `shouldBe` Right ("address10" NonEmpty.:| ["address9", "address8", "address7", "address6", "address5", "address4", "address1"])
+
+    it "gives every block of a text with eight signature markers" $
+      fmap (fmap (\(address, _, _) -> address)) (signedMessageBlocks (Text.unlines ("-----BEGIN BITCOIN SIGNED MESSAGE-----" : concatMap signaturePart [1 .. 8 :: Int])))
+        `shouldBe` Right ("address8" NonEmpty.:| ["address7", "address6", "address5", "address4", "address3", "address2", "address1"])
+
+    -- The first marker is followed by the second one at once
+    it "takes for the first block that of the first signature marker that an address and a signature follow" $
+      fmap (fmap (\(address, _, _) -> address)) (signedMessageBlocks (Text.unlines ("-----BEGIN BITCOIN SIGNED MESSAGE-----" : "-----BEGIN BITCOIN SIGNATURE-----" : concatMap signaturePart [1 .. 9 :: Int])))
+        `shouldBe` Right ("address9" NonEmpty.:| ["address8", "address7", "address6", "address5", "address4", "address3", "address1"])
+
+    it "tells that the --json answer of signmsg holds nothing outside the signed message" $
+      fmap (fmap snd) (readSignedMessage ("{\"type\":\"signmsg\",\"address\":\"" <> addr <> "\",\"message\":\"hello\",\"signature\":\"" <> helloSignature <> "\"}"))
+        `shouldBe` Right (NonEmpty.singleton False)
+
+    -- The signature covers the message alone
+    it "tells that a JSON object with a key that signmsg does not write holds text outside the signed message" $
+      fmap (fmap snd) (readSignedMessage ("{\"address\":\"" <> addr <> "\",\"message\":\"hello\",\"signature\":\"" <> helloSignature <> "\",\"note\":\"A owes 5 btc to the bearer\"}"))
+        `shouldBe` Right (NonEmpty.singleton True)
+
+    -- The file shows both messages, and hw checks one
+    it "tells that a JSON object with a key written twice holds text outside the signed message" $
+      fmap (fmap snd) (readSignedMessage ("{\"address\":\"" <> addr <> "\",\"message\":\"hello\",\"message\":\"A owes 5 btc to the bearer\",\"signature\":\"" <> helloSignature <> "\"}"))
+        `shouldBe` Right (NonEmpty.singleton True)
+
     it "gives no block for a signature marker that no address and signature follow" $
       signedMessageBlocks
         (Text.unlines ["-----BEGIN BITCOIN SIGNED MESSAGE-----", "Line one", "-----BEGIN BITCOIN SIGNATURE-----", "Line three", "-----BEGIN BITCOIN SIGNATURE-----", addr, helloSignature, "-----END BITCOIN SIGNATURE-----"])
@@ -554,6 +620,9 @@ blockSpec =
       signedReading btc (externalAddr 0) helloSignature ("hello!\r" NonEmpty.:| ["hello!"]) `shouldBe` Right Nothing
   where
     addr = externalAddrsText !! 0
+    -- A signature marker, then the address and the signature numbered n
+    signaturePart :: Int -> [Text]
+    signaturePart n = ["-----BEGIN BITCOIN SIGNATURE-----", "address" <> Text.pack (show n), "signature" <> Text.pack (show n)]
 
 propertiesSpec :: Spec
 propertiesSpec =

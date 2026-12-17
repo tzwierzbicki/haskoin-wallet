@@ -10,11 +10,14 @@ module Haskoin.Wallet.Keys.MessageSigning where
 import Control.Monad (unless)
 import Crypto.Secp256k1.Recovery (exportCompactRecSig, importCompactRecSig, recover, signRecMsg)
 import qualified Data.Aeson as Json
+import Data.Aeson.Decoding.ByteString (bsToTokens)
+import Data.Aeson.Decoding.Tokens (TkArray (..), TkRecord (..), Tokens (..))
 import qualified Data.Aeson.Key as Key
 import qualified Data.Aeson.KeyMap as KeyMap
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Base64 as B64
 import Data.Char (isSpace)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Either (isRight)
 import Data.List (find, inits, intercalate, tails)
 import Data.List.NonEmpty (NonEmpty)
@@ -261,7 +264,8 @@ readSignedMessageBlock = fmap NonEmpty.head . signedMessageBlocks
 -- turn. The block that ends at the last marker comes first, since signmsg
 -- writes the message whole and the signature part after it: hw reads
 -- back every block it writes. The others follow, the nearest to the end
--- first.
+-- first, up to 'blocksChecked' blocks, the last of which is the block
+-- that ends at the first marker.
 --
 -- The first marker alone cut a message at its marker line, and took the
 -- next line for the address. The last marker alone found the first of two
@@ -272,51 +276,102 @@ signedMessageBlocks = fmap (fmap fst) . signedMessageBlocksIn
 -- | The blocks of 'signedMessageBlocks', each with whether the text
 -- holds something outside it: a line that is not blank above the marker
 -- that starts the message, or below the marker line that closes the
--- signature part.
+-- signature part; a header line of the signature part; or words of the
+-- three marker lines of the block other than those that wallets write
+-- ('holdsOtherWords').
 --
 -- The signature covers the message of its block and nothing else. A
 -- sentence above the block, or a second block below it, is in the same
 -- file, and a reader of "signed this message" takes it for signed too.
 -- verifymsg says so of the block it checked. A mail that carries a block
 -- has such text as a rule, so this is no reason to refuse the file.
+--
+-- The same holds of a sentence in a marker line, or in a header line,
+-- which hw passes over: the signature covers neither. hw reads such a
+-- line as before, since a wallet may write it, and says that the text
+-- holds something outside the block. The marker lines that wallets write
+-- carry no such sentence, so they alone pass without a word. A file of a
+-- wallet that writes a header, such as @Version: Bitcoin-qt (1.0)@, gets
+-- the sentence too, and it is true there as well.
+--
+-- The work is in proportion to the text. A block is found by a look at
+-- its own signature part, up to the next marker line, and its message and
+-- the text outside it are read only for the blocks kept ('keptBlocks').
 signedMessageBlocksIn :: Text -> Either String (NonEmpty ((Text, Text, Text), Bool))
 signedMessageBlocksIn content =
   case break (isMarker beginsMessage) (Text.splitOn "\n" content) of
     (_, []) -> Left noMessageMarker
-    (above, _ : afterBegin) ->
-      case reverse [(messageLines, part) | (messageLines, line : part) <- zip (inits afterBegin) (tails afterBegin), isMarker beginsSignature line] of
+    (above, begin : afterBegin) ->
+      case reverse [(messageLines, line, part) | (messageLines, line : part) <- zip (inits afterBegin) (tails afterBegin), isMarker beginsSignature line] of
         [] -> Left "no \"-----BEGIN BITCOIN SIGNATURE-----\" line after the message"
-        endings -> case mapMaybe (block (any written above)) endings of
-          [] -> Left "the signature part of the block must hold the address, then the signature"
-          asWritten : others -> Right (asWritten NonEmpty.:| others)
+        endings ->
+          maybe (Left "the signature part of the block must hold the address, then the signature") Right $
+            NonEmpty.nonEmpty (keptBlocks (mapMaybe (block textAround) endings))
+      where
+        textAround = any written above || holdsOtherWords messageForms begin
   where
-    block textAbove (messageLines, part) = case filter isValue signaturePart of
+    block textAround (messageLines, marker, part) = case filter isValue signaturePart of
       address : signatureLines@(_ : _) ->
         Just
           ( (Text.strip address, Text.concat (Text.strip <$> signatureLines), Text.intercalate "\n" messageLines),
-            -- The first line after the signature part is the marker that
-            -- closes it
-            textAbove || any written (drop 1 below)
+            textAround || holdsOtherWords signatureForms marker || any isHeader signaturePart || textBelow below
           )
       _ -> Nothing
       where
         (signaturePart, below) = span (isNothing . markerWords) part
+    -- The first line after the signature part is the marker that closes it
+    textBelow (closing : rest) = holdsOtherWords closingForms closing || any written rest
+    textBelow [] = False
+    -- The words of the marker lines that wallets write: those signmsg
+    -- writes, then those of hw 0.10
+    messageForms = [["BEGIN", "BITCOIN", "SIGNED", "MESSAGE"]]
+    signatureForms = [["BEGIN", "BITCOIN", "SIGNATURE"], ["BEGIN", "SIGNATURE"]]
+    closingForms = [["END", "BITCOIN", "SIGNATURE"], ["END", "BITCOIN", "SIGNED", "MESSAGE"]]
     written = not . Text.null . Text.strip
     beginsMessage ws = take 1 ws == ["BEGIN"] && drop (length ws - 2) ws == ["SIGNED", "MESSAGE"]
     beginsSignature ws = take 1 ws == ["BEGIN"] && drop (length ws - 1) ws == ["SIGNATURE"]
     isMarker kind line = maybe False kind (markerWords line)
     isValue line = not (Text.null (Text.strip line)) && not (isHeader line)
     -- "Version: Bitcoin-qt (1.0)": a first word ending with a colon. No
-    -- address or base64 signature ends a word so.
+    -- address or base64 signature ends a word so. Passed over, and counted
+    -- as text outside the block.
     isHeader line = case Text.words line of
       w : _ -> ":" `Text.isSuffixOf` w
       [] -> False
+
+-- | The most blocks of a text that verifymsg checks
+-- ('signedMessageBlocks'). A file holds the signature marker of its block,
+-- and seldom one more: a marker that the message quotes, that of a second
+-- block, or that of the signature of a mail program. Each block costs a
+-- check of its message, which may be nearly the whole file, so a file of
+-- a few thousand markers made hw hold gigabytes before this bound.
+blocksChecked :: Int
+blocksChecked = 8
+
+-- | The blocks that verifymsg checks, of those of a text in the order of
+-- 'signedMessageBlocks': the first ones, which end at the signature
+-- markers nearest to the end, and the last one, which ends at the first
+-- marker: 'blocksChecked' at most
+keptBlocks :: [a] -> [a]
+keptBlocks blocks = case splitAt (blocksChecked - 1) blocks of
+  (nearest, []) -> nearest
+  (nearest, farther) -> nearest <> [last farther]
 
 -- | The words of a marker line, between its dashes: Nothing for any other line
 markerWords :: Text -> Maybe [Text]
 markerWords line = do
   inner <- Text.stripSuffix "-----" =<< Text.stripPrefix "-----" (Text.strip line)
   return (Text.words inner)
+
+-- | Whether a line is a marker line with words other than those of the
+-- forms given, the forms that wallets write: text that a signature does
+-- not cover. A line of dashes alone holds no words. White space does not
+-- count, so a line that ends with a carriage return, from a file saved on
+-- Windows, keeps its form.
+holdsOtherWords :: [[Text]] -> Text -> Bool
+holdsOtherWords forms line = case markerWords line of
+  Just ws -> ws `notElem` forms && not (all (Text.all (== '-')) ws)
+  Nothing -> False
 
 -- | Why a text with no line that starts the message is not a block
 noMessageMarker :: String
@@ -397,15 +452,15 @@ withoutByteOrderMark content = fromMaybe content (Text.stripPrefix "\xFEFF" cont
 -- has the marker line of a message, whatever it starts with: a block
 -- quoted in a mail may follow a line such as @[Forwarded]@.
 --
--- Each comes with whether the file holds text outside it
--- ('signedMessageBlocksIn'). The answer of signmsg is the whole file, so
--- nothing is outside it.
+-- Each comes with whether the file holds text outside it: for a block,
+-- as 'signedMessageBlocksIn' tells; for JSON, a key that signmsg does not
+-- write, or a key written twice ('holdsOtherKeys').
 --
 -- Left is what is wrong with the file, written to follow its name:
 -- @The file signed.txt@, then @holds ...@ or @could not be read: ...@.
 readSignedMessage :: Text -> Either String (NonEmpty ((Text, Text, NonEmpty Text), Bool))
-readSignedMessage content = case Json.decodeStrict' (encodeUtf8 text) of
-  Just json -> NonEmpty.singleton . (\answer -> (withReadings NonEmpty.singleton answer, False)) <$> readSignMsgAnswer json
+readSignedMessage content = case Json.decodeStrict' bytes of
+  Just json -> NonEmpty.singleton . (\answer -> (withReadings NonEmpty.singleton answer, holdsOtherKeys bytes)) <$> readSignMsgAnswer json
   Nothing -> case signedMessageBlocksIn text of
     Right blocks -> Right ((\(block, outside) -> (withReadings lineEndReadings block, outside)) <$> blocks)
     Left reason
@@ -415,6 +470,7 @@ readSignedMessage content = case Json.decodeStrict' (encodeUtf8 text) of
       | otherwise -> notRead (noMessageMarker <> ", and no --json answer of signmsg at the start of the file")
   where
     text = withoutByteOrderMark content
+    bytes = encodeUtf8 text
     withReadings readingsOf (address, signature, message) = (address, signature, readingsOf message)
     notRead reason = Left ("could not be read: " <> reason)
 
@@ -422,7 +478,8 @@ readSignedMessage content = case Json.decodeStrict' (encodeUtf8 text) of
 -- signmsg, or what the JSON holds instead, written to follow the name of
 -- its file. The three texts are all that a check needs, so an object
 -- that has them and no type reads as well: one a user or another
--- program wrote.
+-- program wrote. Its other keys are not read: the signature covers none
+-- of them, and verifymsg says so ('holdsOtherKeys').
 --
 -- An answer of another type is not read further, so that a file crafted
 -- as one has nothing more to be read for.
@@ -437,6 +494,46 @@ readSignMsgAnswer (Json.Object answer)
     texts = [(name, text) | name <- names, Just (Json.String text) <- [KeyMap.lookup (Key.fromText name) answer]]
     missing = filter (`notElem` (fst <$> texts)) names
 readSignMsgAnswer _ = Left notSignMsgAnswer
+
+-- | Whether the JSON of a signed message holds text that its signature
+-- does not cover, which a reader of the file may take for signed: a key
+-- that the --json answer of signmsg does not have (@typed \"signmsg\"@ of
+-- "Haskoin.Wallet.Cli.Response"), or a key written twice. The answer
+-- holds one value of a key, the first one, and the file shows both.
+holdsOtherKeys :: BS.ByteString -> Bool
+holdsOtherKeys bytes = any (`notElem` ["type", "address", "message", "signature"]) keys || length (nubOrd keys) /= length keys
+  where
+    keys = writtenKeys bytes
+
+-- | The keys of a JSON object, as many times as each is written, in the
+-- order of the text: none for any other JSON. The answer that the text
+-- decodes to has each key once.
+writtenKeys :: BS.ByteString -> [Json.Key]
+writtenKeys bytes = case bsToTokens bytes of
+  TkRecordOpen fields -> keysOf fields
+  _ -> []
+  where
+    keysOf :: TkRecord k e -> [Json.Key]
+    keysOf (TkPair key value) = key : maybe [] keysOf (afterValue value)
+    keysOf _ = []
+
+-- | What follows a JSON value in its tokens: Nothing when the value is
+-- not valid
+afterValue :: Tokens k e -> Maybe k
+afterValue (TkLit _ next) = Just next
+afterValue (TkText _ next) = Just next
+afterValue (TkNumber _ next) = Just next
+afterValue (TkArrayOpen items) = afterItems items
+  where
+    afterItems (TkItem item) = afterItems =<< afterValue item
+    afterItems (TkArrayEnd next) = Just next
+    afterItems (TkArrayErr _) = Nothing
+afterValue (TkRecordOpen fields) = afterFields fields
+  where
+    afterFields (TkPair _ value) = afterFields =<< afterValue value
+    afterFields (TkRecordEnd next) = Just next
+    afterFields (TkRecordErr _) = Nothing
+afterValue (TkErr _) = Nothing
 
 -- | What a file holds whose JSON has nothing of the answer of signmsg
 notSignMsgAnswer :: String
