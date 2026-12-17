@@ -454,6 +454,10 @@ changes:
   wait for a date, and a time that no block can have. It reads no answer of
   more than 64 MiB, and `sync` stores the transactions a hundred at a time,
   so a long history no longer fills the memory.
+- **The server of `bch` does not learn your Bitcoin addresses.** `recover`
+  searches the `bip44` accounts of Bitcoin on Bitcoin Cash only when `bch`
+  has the server of `btc`, or the indexer of `hw`. `--bitcoin-accounts`
+  searches them with any server.
 - **Every command checks the health of the server first.** No command reads
   a fee rate, a block or a transaction from a server that fails the check,
   such as the server of another network.

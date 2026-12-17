@@ -57,7 +57,7 @@ import Haskoin.Wallet.Database.PendingTx
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.RawTx
 import Haskoin.Wallet.Database.TxInfo
-import Haskoin.Wallet.Keys (AccountKind (..), ForeignKind, PoolPath, PublicSeed (..), accountDeriv, foreignAddress, foreignDeriv, keyAddress, kindName, networkForeignKinds, seedPortfolioKeys)
+import Haskoin.Wallet.Keys (AccountKind (..), ForeignKind (..), PoolPath, PublicSeed (..), accountDeriv, foreignAddress, foreignDeriv, keyAddress, kindName, networkForeignKinds, seedPortfolioKeys)
 import Haskoin.Wallet.Store
 import Haskoin.Wallet.Sync.Status
 import Haskoin.Wallet.Tx.SignData
@@ -447,11 +447,31 @@ foreignFundsOfKind cfg store kind net seed accountGap watch =
     usedOn index key chain =
       usedChainAddresses store (foreignAddress kind net) key chain (configGap cfg) newChain (seedAccountPlace net chain (foreignDeriv kind net index)) watch
 
--- | The funds of a seed on a network at the accounts of every foreign kind
--- the network has, in the order of the kinds and of their indices
-foreignFunds :: (MonadIO m) => Config -> Store -> Network -> PublicSeed -> Natural -> Watcher m -> ExceptT String m [ForeignFunds]
-foreignFunds cfg store net seed accountGap watch =
-  concat <$> forM (networkForeignKinds net) (\kind -> foreignFundsOfKind cfg store kind net seed accountGap watch)
+-- | The funds of a seed on a network at the accounts of the foreign kinds
+-- given, in the order of the kinds and of their indices. recover gives
+-- the kinds of 'recoverForeignKinds'.
+foreignFunds :: (MonadIO m) => Config -> Store -> [ForeignKind] -> Network -> PublicSeed -> Natural -> Watcher m -> ExceptT String m [ForeignFunds]
+foreignFunds cfg store kinds net seed accountGap watch =
+  concat <$> forM kinds (\kind -> foreignFundsOfKind cfg store kind net seed accountGap watch)
+
+-- | The foreign kinds of a network that recover searches, then those it
+-- leaves out: every kind the network has ('networkForeignKinds'), but
+-- the bip44 accounts of Bitcoin when the server of the network may not
+-- learn the addresses of btc ('mayLearnAddressesOf'), unless the user
+-- asks for them (the 'Bool', --bitcoin-accounts).
+--
+-- Their addresses are the Bitcoin addresses of the seed, the same key
+-- hashes written for Bitcoin Cash. Each network has the server the user
+-- chose for it. The server of bch, when it is not the server of btc,
+-- would learn by the search what the user did not choose to tell it.
+-- The other kinds are addresses of the network itself, which its server
+-- may learn. The test networks of Bitcoin Cash have no such kind.
+recoverForeignKinds :: Config -> Bool -> Network -> ([ForeignKind], [ForeignKind])
+recoverForeignKinds cfg bitcoinAccounts net = partition searched (networkForeignKinds net)
+  where
+    searched kind = case kind of
+      Bip44OfBitcoin -> bitcoinAccounts || mayLearnAddressesOf cfg net btc
+      _ -> True
 
 {- Synchronisation -}
 

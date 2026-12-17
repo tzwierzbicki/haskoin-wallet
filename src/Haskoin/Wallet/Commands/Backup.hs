@@ -114,7 +114,7 @@ changesPortfolios :: Response -> Bool
 changesPortfolios = \case
   ResponseNewPortfolio {} -> True
   -- A new wallet always gets a portfolio counted among those created
-  ResponseRecover _ _ _ created _ _ _ _ _ _ -> not (null created)
+  ResponseRecover _ _ _ created _ _ _ _ _ _ _ -> not (null created)
   ResponseImport report _ -> not (null (importCreated report))
   ResponseDeleted {} -> True
   ResponseRestored {} -> True

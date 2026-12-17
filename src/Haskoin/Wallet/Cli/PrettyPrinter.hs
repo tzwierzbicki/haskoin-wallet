@@ -285,11 +285,12 @@ responsePrinter choice view naming code shown listed layout answer =
           <> [heldContactsDoc naming held | not (null held)]
           <> [noServerDoc notServed | not (null notServed)]
           <> [failedNetworksDoc "not synced" notSynced | not (null notSynced)]
-    ResponseRecover searched gap walletM created results elsewhere notServed notSearched activeM hintM ->
+    ResponseRecover searched gap walletM created results elsewhere bitcoinLeftOut notServed notSearched activeM hintM ->
       renderIO . vcat . intersperse mempty $
         [vcat (recoveredDoc searched gap (walletShownIndex <$> walletM) created : [activeDoc active | Just active <- [activeM], not (null created)] <> [prose (cs hint) | Just hint <- [hintM]])]
           <> [syncResultsPrinter choice (maybeToList walletM) results | not (null results)]
           <> [foreignFundsDoc choice elsewhere | not (null elsewhere)]
+          <> [bitcoinLeftOutDoc | bitcoinLeftOut]
           <> [noServerDoc notServed | not (null notServed)]
           <> [failedNetworksDoc "left out" notSearched | not (null notSearched)]
     ResponseFees net rates -> do

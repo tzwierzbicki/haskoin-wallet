@@ -39,6 +39,7 @@ spec = do
   versionSpec
   defaultsSpec
   shownNetworksSpec
+  sameServerSpec
   journalAccountsSpec
   directorySpec
   firstFileSpec
@@ -487,6 +488,43 @@ shownNetworksSpec =
       networksText [btc] `shouldBe` "btc"
       networksText [btc, bch] `shouldBe` "btc and bch"
       networksText [btc, bch, btcTestnet3] `shouldBe` "btc, bch and btctest"
+
+-- | Whether two addresses of the file name one server: two stores there
+-- fail together when it cannot be reached, and it learns the addresses
+-- asked of both
+sameServerSpec :: Spec
+sameServerSpec =
+  describe "Two addresses of servers" $ do
+    it "are one server with the same scheme, name and port, whatever the path" $
+      sameServer "https://api.haskoin.com/btc/" "https://api.haskoin.com/bch/" `shouldBe` True
+
+    it "are one server when one has a slash at the end and the other no path" $
+      sameServer "http://localhost:3000" "http://localhost:3000/" `shouldBe` True
+
+    it "are one server when one writes the port of its scheme and the other leaves it out" $ do
+      sameServer "https://api.haskoin.com/btc/" "https://api.haskoin.com:443/bch/" `shouldBe` True
+      sameServer "http://store.example/btc/" "http://store.example:80/bch/" `shouldBe` True
+
+    -- DNS reads a name without its case
+    it "are one server when their names differ in case alone" $
+      sameServer "https://API.Haskoin.com/btc/" "https://api.haskoin.com/bch/" `shouldBe` True
+
+    it "are two servers at two ports of one computer" $
+      sameServer "http://localhost:3001/" "http://localhost:3002/" `shouldBe` False
+
+    it "are two servers with two names, though one operator runs both" $
+      sameServer "https://btc.example.com/" "https://bch.example.com/" `shouldBe` False
+
+    -- hw cannot tell that both names lead to one computer
+    it "are two servers with two names of one computer" $
+      sameServer "http://localhost:3000/" "http://127.0.0.1:3000/" `shouldBe` False
+
+    it "are two servers with two schemes, though the port is the same" $
+      sameServer "http://store.example:443/" "https://store.example/" `shouldBe` False
+
+    -- A port that is no number: the client of the store cannot read it
+    it "are two servers when the client cannot read one, the same address too" $
+      sameServer "http://store.example:port/" "http://store.example:port/" `shouldBe` False
 
 -- | The table that gives tags an account of the journal for ledger. A
 -- payment with such a tag is posted to its account, where it would go to

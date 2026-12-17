@@ -225,7 +225,9 @@ data ForeignKind
   | -- | BIP44 with the coin type of Bitcoin, m\/44'\/0'\/index', on Bitcoin
     -- Cash, whose own coin type is 145: the keys that held Bitcoin at the
     -- fork of 2017 hold Bitcoin Cash as well, and the wallets of that
-    -- time spent it from there
+    -- time spent it from there. Their addresses are the Bitcoin addresses
+    -- of the seed, so recover asks the server of bch about them only where
+    -- it may learn those ('Haskoin.Wallet.Sync.recoverForeignKinds').
     Bip44OfBitcoin
   deriving (Eq, Ord, Show, Enum, Bounded)
 

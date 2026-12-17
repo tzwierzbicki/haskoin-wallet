@@ -62,7 +62,7 @@ nextStepsPrinter cmd res =
   case (cmd, res) of
     (CommandNewPortfolio _, ResponseNewPortfolio _ _ view active _ _)
       | not active.activeAfterActivated -> stepsPrinter [switchStep (viewRef view)]
-    (CommandRecover _, ResponseRecover _ _ walletM created _ _ _ _ activeM _) ->
+    (CommandRecover _, ResponseRecover _ _ walletM created _ _ _ _ _ activeM _) ->
       stepsPrinter $
         -- The active portfolio is none of those found paid: an older
         -- one, or the portfolio0 that a new wallet always gets

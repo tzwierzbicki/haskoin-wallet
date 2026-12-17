@@ -63,9 +63,11 @@ module Haskoin.Wallet.HwTestUtils
     withChainDownOn,
     withChainServing,
     withChainMissing,
+    withChainOnTwoServers,
     useStoreOf,
     storeAddress,
     withChainFailingOn,
+    failingAfterHealth,
     withChainMinedAgo,
     withLyingChain,
     withChainReporting,
@@ -1036,6 +1038,35 @@ withChainMissing missing chain test = do
     withHome $ \home -> do
       useStore home ("http://127.0.0.1:" <> show port <> "/")
       test home ref
+
+-- | 'withChain', with btc at one server and bch at another, as for a user
+-- who runs a store of Bitcoin and takes the server of someone else for
+-- Bitcoin Cash. The other networks have no server. The function alters
+-- the server of bch, as 'downOn' does. The test gets the addresses the
+-- server of bch was asked about so far, in the order asked: a key hash
+-- is one address on both chains, so a Bitcoin address of the seed is
+-- among them when that server learned it.
+withChainOnTwoServers :: (Application -> Application) -> Chain -> (FilePath -> IO [Address] -> IO a) -> IO a
+withChainOnTwoServers alterBch chain test = do
+  ref <- newIORef chain
+  asked <- newIORef []
+  bestTime <- subtract 180 . floor <$> getPOSIXTime
+  let store = chainStore ref bestTime
+      noting addrs = liftIO (modifyIORef asked (<> addrs))
+      notingStore =
+        store
+          { storeBalances = \addrs -> noting addrs >> storeBalances store addrs,
+            storeUnspents = \addrs -> noting addrs >> storeUnspents store addrs,
+            storeAddressTxs = \addr count -> noting [addr] >> storeAddressTxs store addr count
+          }
+  testWithApplication (return (servingOnly [btc] (storeApp store))) $ \btcPort ->
+    testWithApplication (return (alterBch (servingOnly [bch] (storeApp notingStore)))) $ \bchPort ->
+      withHome $ \home -> do
+        useStoreOf ["btc"] home (local btcPort)
+        setConfigKey home "host-bch" (Toml.Text (storeAddress (local bchPort) "bch"))
+        test home (readIORef asked)
+  where
+    local port = "http://127.0.0.1:" <> show port <> "/"
 
 -- | The server, with a store for the given networks only: a question
 -- about another network gets a 404

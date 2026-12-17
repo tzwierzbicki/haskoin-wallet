@@ -477,12 +477,14 @@ data Response
     -- with its portfolios, if it has one now; the indexes of the portfolios created; the sync
     -- of each portfolio of the wallet on each network searched; the funds
     -- of the seed at the
-    -- accounts hw does not hold, each with its network; the networks
-    -- without a server; the networks left out, each with the failure
+    -- accounts hw does not hold, each with its network; whether the bip44
+    -- accounts of Bitcoin were left out on bch, whose server may not
+    -- learn their addresses ('Haskoin.Wallet.Sync.recoverForeignKinds');
+    -- the networks without a server; the networks left out, each with the failure
     -- of its store; the active portfolio after it, if the database has
     -- one; and what to check when nothing at all was found of a secret
     -- that takes a passphrase.
-    ResponseRecover ![Network] !Natural !(Maybe WalletShown) ![Natural] ![SyncRes] ![(Network, ForeignFunds)] ![Network] ![(Network, Text)] !(Maybe ActiveAfter) !(Maybe Text)
+    ResponseRecover ![Network] !Natural !(Maybe WalletShown) ![Natural] ![SyncRes] ![(Network, ForeignFunds)] !Bool ![Network] ![(Network, Text)] !(Maybe ActiveAfter) !(Maybe Text)
   | -- | The fee rates recent blocks paid, on the network asked
     ResponseFees !Network !FeeRates
   | -- | Tags of the database, each with its colour and with how many
@@ -737,7 +739,7 @@ instance ToJSON Response where
           "contactsheld" .= [contactGroupJson (net, [(contact, Just holder) | (contact, holder) <- contacts]) | (net, contacts) <- held],
           "wallets" .= wallets
         ]
-    ResponseRecover searched gap walletM created results elsewhere notServed notSearched active hintM ->
+    ResponseRecover searched gap walletM created results elsewhere bitcoinLeftOut notServed notSearched active hintM ->
       typed
         "recover"
         ( [ "networks" .= ((.name) <$> searched),
@@ -746,6 +748,7 @@ instance ToJSON Response where
             "portfolios" .= created,
             "syncres" .= (syncResJson <$> results),
             "unspendable" .= (uncurry foreignFundsJson <$> elsewhere),
+            "bitcoinaccountsnotsearched" .= bitcoinLeftOut,
             "notserved" .= ((.name) <$> notServed),
             "notsearched" .= (failedNetworkJson <$> notSearched),
             "activeportfolio" .= active
@@ -844,6 +847,7 @@ instance FromJSON Response where
           <*> o .: "portfolios"
           <*> (mapM parseSyncRes =<< o .: "syncres")
           <*> (mapM parseForeignFunds =<< o .: "unspendable")
+          <*> o .: "bitcoinaccountsnotsearched"
           <*> (mapM networkNamed =<< o .: "notserved")
           <*> (mapM parseFailedNetwork =<< o .: "notsearched")
           <*> o .:? "activeportfolio"
@@ -1059,5 +1063,5 @@ responseFailed (ResponseError _) = True
 responseFailed (ResponseVerifyMsg _ _ _ valid) = not valid
 responseFailed (ResponseChecked _ matched _ _) = not matched
 responseFailed (ResponseSync _ _ notSynced _ _) = not (null notSynced)
-responseFailed (ResponseRecover _ _ _ _ _ _ _ notSearched _ _) = not (null notSearched)
+responseFailed (ResponseRecover _ _ _ _ _ _ _ _ notSearched _ _) = not (null notSearched)
 responseFailed _ = False

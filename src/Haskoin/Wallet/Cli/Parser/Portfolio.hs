@@ -358,14 +358,9 @@ network is down, `recover` says so, searches the other networks, then exits
 with an error. It cannot find a portfolio that was paid only on a network it
 did not search.
 
-`recover` searches a network hw hides too, when it has a server, and its
-status line names it. A hidden network without a server is not searched, and
-`recover` says nothing of it: funds there stay unseen until you give the
-network a server. Its answer leaves the hidden networks out of what it
-searched, synced and found. It only
-names the hidden networks that a portfolio of the wallet is used on, with the
-command that shows them. It does not say when the server of a hidden network
-is down, and that is then no error.
+`recover` does not search a hidden network, and says nothing of it: a
+portfolio paid there alone stays unseen until hw setconfig --host
+NETWORK=URL shows the network with a server.
 
 `recover` also looks at the paths where other wallets keep their accounts,
 and reports funds there that hw cannot spend. On Bitcoin, those are the bip49
@@ -375,6 +370,11 @@ the bip44 accounts of Bitcoin, m/44'/0', where a wallet that held Bitcoin at
 the fork of 2017 has its Bitcoin Cash. `recover` adds no such account. To use
 these funds, send them to an address of this wallet with a wallet that holds
 such accounts.
+
+The addresses of the bip44 accounts of Bitcoin are the Bitcoin addresses of
+the seed. So `recover` asks the server of bch about them only when it is the
+server of btc too, or the indexer of hw. Otherwise it says that it did not
+search them, and --bitcoin-accounts searches them.
 
 The search stops after --portfolio-gap portfolios in a row where nothing was
 found. BIP44 says to stop at the first such account. hw looks further,
@@ -394,8 +394,21 @@ mistyped passphrase finds no payment.
 |],
       args =
         CommandRecover
-          <$> (Recover <$> portfolioGapOption)
+          <$> (Recover <$> portfolioGapOption <*> bitcoinAccountsOption)
     }
+
+-- | --bitcoin-accounts of recover: ask the server of bch about the bip44
+-- accounts of Bitcoin, though it is not the server of btc
+-- ('Haskoin.Wallet.Sync.recoverForeignKinds')
+bitcoinAccountsOption :: Args Bool
+bitcoinAccountsOption =
+  switch $
+    long "bitcoin-accounts"
+      <> help
+        [r|
+Search the bip44 accounts of Bitcoin on bch even when the server of bch is not
+the server of btc. That server then learns the Bitcoin addresses of the seed.
+|]
 
 -- | --portfolio-gap of recover: how many portfolios in a row with nothing
 -- found end the search

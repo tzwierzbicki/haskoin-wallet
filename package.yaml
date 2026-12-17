@@ -73,6 +73,10 @@ dependencies:
   # The indexer that hw runs on the user's computer, in place of a server:
   # see Haskoin.Wallet.Commands.Indexer
   - haskoin-indexer >= 0.1.0
+  # Its reader of a web address, the one the client of the store uses,
+  # tells whether two addresses are one server: see
+  # Haskoin.Wallet.Config.sameServer
+  - http-client >= 0.7
   - http-types >= 0.12.3
   - lens >= 4.18.1
   - lens-aeson >= 1.1

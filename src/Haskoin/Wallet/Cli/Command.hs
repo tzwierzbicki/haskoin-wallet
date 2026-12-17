@@ -535,9 +535,13 @@ data NewPortfolio = NewPortfolio
   deriving (Eq, Show)
 
 -- | The options of recover
-newtype Recover = Recover
+data Recover = Recover
   { -- | The portfolios in a row without a payment that end the search
-    portfolioGap :: Natural
+    portfolioGap :: !Natural,
+    -- | Whether the server of bch is asked about the bip44 accounts of
+    -- Bitcoin even when it may not learn them, with --bitcoin-accounts
+    -- ('Haskoin.Wallet.Sync.recoverForeignKinds')
+    bitcoinAccounts :: !Bool
   }
   deriving (Eq, Show)
 

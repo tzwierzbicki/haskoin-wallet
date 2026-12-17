@@ -21,7 +21,7 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.Default (def)
 import Data.Foldable (toList)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
-import Data.List (intercalate)
+import Data.List (find, intercalate)
 import Data.List.Split (chunksOf)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
@@ -1103,7 +1103,8 @@ data Served = Served
 -- | Ask the store of each network whether it is up, in the order given.
 -- The first argument gives the address of the store of a network, as the
 -- configuration has it ('Haskoin.Wallet.Config.networkHost'), so that
--- two networks at one server are known as such ('serverOf').
+-- two networks at one server are known as such
+-- ('Haskoin.Wallet.Config.sameServer').
 --
 -- Once hw could not reach a server ('Unreachable'), it asks that server
 -- no further. The stores of the other networks there would fail the same
@@ -1125,29 +1126,19 @@ servedNetworks hostOn storeOn nets = do
         servedDown = [(net, healthMessage failure) | (net, Just failure) <- checked, isDown failure]
       }
   where
-    -- The checks of the networks, given the servers hw could not reach
+    -- The checks of the networks, given the addresses hw could not reach
     -- so far, each with the reason
     checkEach _ [] = return []
     checkEach unreached (net : rest)
       | Just host <- hostOn net,
-        Just reason <- lookup (serverOf host) unreached =
+        Just (_, reason) <- find (sameServer host . fst) unreached =
           ((net, Just (Unreachable host reason)) :) <$> checkEach unreached rest
       | otherwise = do
           failure <- healthFailure (storeOn net)
-          let unreachedNow = [(serverOf host, reason) | Just (Unreachable host reason) <- [failure]] <> unreached
+          let unreachedNow = [(host, reason) | Just (Unreachable host reason) <- [failure]] <> unreached
           ((net, failure) :) <$> checkEach unreachedNow rest
     isDown (NoServer _) = False
     isDown _ = True
-
--- | The server of an address, as far as a connection goes: its scheme,
--- its name and its port, without the path, as in https:\/\/api.haskoin.com
--- of https:\/\/api.haskoin.com\/btc\/. Two stores at one server fail the
--- same way when the server cannot be reached ('callFailure').
-serverOf :: Text -> Text
-serverOf address = scheme <> separator <> Text.takeWhile (/= '/') afterScheme
-  where
-    (scheme, rest) = Text.breakOn "://" address
-    (separator, afterScheme) = Text.splitAt 3 rest
 
 -- | Refuse to go on when no network can be worked on: every store that
 -- is there fails, with the failure of the first, or none of the networks

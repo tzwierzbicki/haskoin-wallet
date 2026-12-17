@@ -5,7 +5,7 @@
 -- | The answers of a sync: what each portfolio holds after it, what is new,
 -- each portfolio under the line of its wallet, the networks that failed
 -- or that have no server, and the funds found at addresses of a kind hw
--- cannot spend.
+-- cannot spend, or the kind recover did not search.
 module Haskoin.Wallet.Cli.PrettyPrinter.Sync
   ( syncResultsPrinter,
     syncResultDoc,
@@ -13,6 +13,7 @@ module Haskoin.Wallet.Cli.PrettyPrinter.Sync
     noServerDoc,
     failedNetworksDoc,
     foreignFundsDoc,
+    bitcoinLeftOutDoc,
     syncAfterDocs,
   )
 where
@@ -261,6 +262,17 @@ foreignFundsDoc choice elsewhere =
         ]
     left _ 0 = wordsOf "nothing left"
     left net balance = [amountPrinter (unitOn net choice) balance, "left"]
+
+-- | What recover says when it did not search the bip44 accounts of
+-- Bitcoin on bch: why, then the command that searches them, on a line of
+-- its own to copy ('Haskoin.Wallet.Sync.recoverForeignKinds'). It is no
+-- failure: the user chose a server for bch that is not that of btc.
+bitcoinLeftOutDoc :: Doc Style
+bitcoinLeftOutDoc =
+  vcat
+    [ proseIn Muted "The bip44 accounts of Bitcoin were not searched on bch: its server is not the server of btc, and would learn the Bitcoin addresses of the seed. To search them:",
+      indent 2 (hwLine "recover" [optionWord "--bitcoin-accounts"])
+    ]
 
 -- | What follows the answer of a sending, each part after a blank line:
 -- the portfolios the transaction touches as the sync left them

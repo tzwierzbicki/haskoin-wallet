@@ -4472,6 +4472,64 @@ recoverSpec =
         runOut run `shouldBe` noneFound <> "\n\nThe seed was paid at paths hw cannot spend from:\n  btc  /49'/0'/0'  bip49, wrapped SegWit: 1 address used, 0.00050000 btc left\n  A wallet that holds such accounts can move the funds to an address of this wallet.\n"
         (portfolioRefsOf <$> hwJson home ["portfolios"] []) `shouldReturn` Right []
 
+    -- The chain pays the first receiving address of the bip44 account of
+    -- portfolio0 on btc, m/44'/0'/0'/0/0, whose key holds Bitcoin Cash too.
+    -- The server of bch is not that of btc: by the search of the bip44
+    -- accounts of Bitcoin, it would learn the Bitcoin addresses of the
+    -- seed, those of the account m/44'/0'/0' first.
+    it "ask the server of bch about no Bitcoin address of the seed when it is not the server of btc" $
+      withChainOnTwoServers id paidChain $ \home askedOfBch -> do
+        found <- hwJson home ["recover"] seedOnce
+        recoveredOf found `shouldBe` Right (Just 0, [0])
+        asked <- askedOfBch
+        filter (`elem` asked) (externalAddrs <> internalAddrs) `shouldBe` []
+
+    it "say that they did not search the bip44 accounts of Bitcoin on bch then, and the command that does" $
+      withChainOnTwoServers id paidChain $ \home _ -> do
+        run <- hw home ["recover"] seedOnce
+        run `shouldSatisfy` printed "\n\nThe bip44 accounts of Bitcoin were not searched on bch: its server is not the server of btc, and would learn the Bitcoin addresses of the seed. To search them:\n  hw recover --bitcoin-accounts\n"
+        runExit run `shouldBe` ExitSuccess
+
+    it "say it in JSON too, under bitcoinaccountsnotsearched" $
+      withChainOnTwoServers id paidChain $ \home _ -> do
+        answered <- hwJsonValue home ["recover"] seedOnce
+        (case answered of Json.Object o -> KeyMap.lookup "bitcoinaccountsnotsearched" o; _ -> Nothing) `shouldBe` Just (Json.Bool True)
+
+    -- The account m/44'/0'/0' holds 50000 on Bitcoin Cash as on Bitcoin
+    it "search the bip44 accounts of Bitcoin on bch with --bitcoin-accounts, though its server is not the server of btc" $
+      withChainOnTwoServers id paidChain $ \home askedOfBch -> do
+        found <- hwJson home ["recover", "--bitcoin-accounts"] seedOnce
+        unspendableOf found `shouldBe` Right [("bch", "bip44", "/44'/0'/0'", 1, 50000)]
+        bitcoinAccountsNotSearchedOf found `shouldBe` Right False
+        asked <- askedOfBch
+        externalAddr 0 `elem` asked `shouldBe` True
+
+    it "say nothing of the bip44 accounts of Bitcoin with --bitcoin-accounts" $
+      withChainOnTwoServers id paidChain $ \home _ -> do
+        run <- hw home ["recover", "--bitcoin-accounts"] seedOnce
+        runOut run `shouldNotSatisfy` Text.isInfixOf "were not searched"
+
+    -- Every network is at one server, each at its own path
+    it "search the bip44 accounts of Bitcoin on bch, and say nothing of them, when btc and bch have one server" $
+      withChain paidChain $ \home _ -> do
+        found <- hwJson home ["recover"] seedOnce
+        unspendableOf found `shouldBe` Right [("bch", "bip44", "/44'/0'/0'", 1, 50000)]
+        bitcoinAccountsNotSearchedOf found `shouldBe` Right False
+        run <- hw home ["recover"] seedOnce
+        runOut run `shouldNotSatisfy` Text.isInfixOf "were not searched"
+
+    it "say nothing of the bip44 accounts of Bitcoin when bch has no server, and was not searched" $
+      withChainServing [btc] [] paidChain $ \home _ -> do
+        found <- hwJson home ["recover"] seedOnce
+        bitcoinAccountsNotSearchedOf found `shouldBe` Right False
+
+    -- The server of bch answers its health check, then fails every question
+    it "say nothing of the bip44 accounts of Bitcoin when the server of bch failed during the search" $
+      withChainOnTwoServers (failingAfterHealth [bch]) paidChain $ \home _ -> do
+        found <- hwJson home ["recover"] seedOnce
+        (map fst <$> leftOutOf found) `shouldBe` Right ["bch"]
+        bitcoinAccountsNotSearchedOf found `shouldBe` Right False
+
     -- The chain pays 50000 to the first receiving address of each of the
     -- portfolios 0 to 20 of the seed: 21 portfolios, one more than recover
     -- finds before it asks. A store that lies reports them without end.

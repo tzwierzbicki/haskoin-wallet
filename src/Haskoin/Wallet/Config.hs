@@ -123,6 +123,12 @@
 -- commented line of each of its four networks ('newConfigFile'). Nothing
 -- else does: what the file does not say is not asked.
 --
+-- hw asks the server of a network about the addresses of that network
+-- alone, but where the server learns nothing new by it: the indexer of
+-- hw, or a server the user chose for the other network too
+-- ('mayLearnAddressesOf'). Bitcoin and Bitcoin Cash share keys, so the
+-- server of bch could otherwise learn the Bitcoin addresses of a wallet.
+--
 -- The word offline in place of an address shows the network without a
 -- server ('offlineHostWord'). The computer that signs offline has no
 -- server, and still works on its networks: it shows its portfolios,
@@ -201,7 +207,8 @@ import Control.Monad (foldM, unless, when)
 import Control.Monad.Except (ExceptT, liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bifunctor (first)
-import Data.Char (isControl, isSpace)
+import qualified Data.ByteString.Char8 as BS8
+import Data.Char (isAsciiUpper, isControl, isSpace, toLower)
 import Data.Default
 import Data.List (intercalate, sortOn)
 import Data.Map.Strict (Map)
@@ -219,6 +226,7 @@ import Haskoin.Wallet.FileIO
 import Haskoin.Wallet.Indexer.Address (indexerAddress, indexerNetworks, runsIndexer)
 import Haskoin.Wallet.Keys (AccountKind (..), kindName, kindNamed, kindNames, networkNamed, portfolioNetworks)
 import Haskoin.Wallet.Tags (Tag, readTag, tagMaxLength, tagText)
+import qualified Network.HTTP.Client as HTTP
 import Numeric.Natural (Natural)
 import qualified System.Directory as D
 import System.FilePath ((</>))
@@ -1012,6 +1020,42 @@ serverAddress :: Network -> Server -> Maybe Text
 serverAddress net server = case server of
   LocalIndexer -> indexerAddress net
   ServerAt address -> Just address
+
+-- | Whether hw may ask the server of the first network about addresses of
+-- the second: that server is the indexer of hw, which tells no one off
+-- this computer, or the user chose it for the second network too
+-- ('sameServer'), so it learns nothing that it does not learn there.
+-- Any other server is no party the user chose for the second network.
+-- recover asks the server of bch about the bip44 accounts of Bitcoin
+-- only when this holds, or when the user asks for it
+-- ('Haskoin.Wallet.Sync.recoverForeignKinds').
+mayLearnAddressesOf :: Config -> Network -> Network -> Bool
+mayLearnAddressesOf cfg asked other = case (networkServer cfg asked, networkServer cfg other) of
+  (Just LocalIndexer, _) -> True
+  (Just (ServerAt address), Just (ServerAt otherAddress)) -> sameServer address otherAddress
+  _ -> False
+
+-- | Whether two addresses are those of one server, as far as a connection
+-- goes: the same scheme, the same name and the same port, as the client
+-- of the store reads them (http-client's parseRequest, which warpy
+-- calls). The path does not count: https:\/\/api.haskoin.com\/btc\/ and
+-- https:\/\/api.haskoin.com\/bch\/ are one server. A port left out is the
+-- port of the scheme, 80 or 443. The name counts without the case of its
+-- ASCII letters, as DNS reads it.
+--
+-- Where it cannot tell, it says two servers: two names are two servers,
+-- though they may lead to one computer, as localhost and 127.0.0.1 do,
+-- and an address that the client cannot read is the same server as no
+-- other. Two stores at one server fail the same way when it cannot be
+-- reached ('Haskoin.Wallet.Store.servedNetworks'), and one server learns
+-- the addresses of both ('mayLearnAddressesOf').
+sameServer :: Text -> Text -> Bool
+sameServer one other = maybe False (\place -> Just place == placeOf other) (placeOf one)
+  where
+    placeOf address = do
+      request <- HTTP.parseRequest (Text.unpack address)
+      return (HTTP.secure request, BS8.map asciiLower (HTTP.host request), HTTP.port request)
+    asciiLower c = if isAsciiUpper c then toLower c else c
 
 -- | The configuration, with the key of a network set
 withNetworkHost :: Network -> NetworkHost -> Config -> Config

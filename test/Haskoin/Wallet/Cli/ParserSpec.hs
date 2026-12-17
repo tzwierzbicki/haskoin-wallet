@@ -270,10 +270,10 @@ spec = do
     -- The specification: recover stops after 10 portfolios in a row where
     -- it found nothing
     it "give recover a gap of 10 portfolios without --portfolio-gap" $
-      parsedLine ["recover"] `shouldBe` Right (CommandRecover (Recover 10))
+      parsedLine ["recover"] `shouldBe` Right (CommandRecover (Recover 10 False))
 
     it "give recover the gap of --portfolio-gap" $
-      parsedLine ["recover", "--portfolio-gap", "20"] `shouldBe` Right (CommandRecover (Recover 20))
+      parsedLine ["recover", "--portfolio-gap", "20"] `shouldBe` Right (CommandRecover (Recover 20 False))
 
     -- Neither option given: every portfolio of every wallet
     it "make exportwallet name no wallet and no portfolio without options" $

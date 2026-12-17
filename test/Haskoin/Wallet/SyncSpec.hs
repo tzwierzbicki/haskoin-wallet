@@ -44,7 +44,7 @@ import Haskoin.Wallet.Database.RawTx (hasRawTx, insertRawTx, lookupRawTx)
 import Haskoin.Wallet.Database.TxInfo (ChainStatus (..), ListedTx (..), MyInputs (..), MyOutputs (..), TxInfo (..), TxSummary (..), TxType (..), listedTxsAfter, markTxInfoDead, repsertSummary, summaryKinds, txInfoHash, txInfoKey, txsAfter)
 import Haskoin.Wallet.Database.TxLabel (setTxLabel, txLabel)
 import Haskoin.Wallet.HwTestUtils (Chain (..), chainStore, inMempool, takingTx)
-import Haskoin.Wallet.Keys (AccountKind (..), ForeignKind (..), legacyPath, portfolioNetworks)
+import Haskoin.Wallet.Keys (AccountKind (..), ForeignKind (..), legacyPath, networkForeignKinds, portfolioNetworks)
 import Haskoin.Wallet.Store
 import Haskoin.Wallet.Sync
 import Haskoin.Wallet.Sync.Status
@@ -2792,7 +2792,7 @@ spec = do
         -- A gap of 2 instead of the default 20: the five written-out
         -- addresses of each chain are enough for two windows
         smallGap = cfg {configGap = 2}
-        found store net gap = runExceptT $ foreignFunds smallGap (toStore store) net testSeed gap noQuestion
+        found store net gap = runExceptT $ foreignFunds smallGap (toStore store) (networkForeignKinds net) net testSeed gap noQuestion
 
     it "finds the bip49 and bip86 accounts paid on Bitcoin, with their used addresses and the balance of both chains, unconfirmed included" $
       -- 50000 confirmed + 20000 unconfirmed = 70000
@@ -2801,7 +2801,7 @@ spec = do
     it "finds nothing for a seed never paid there, after one window of the receiving chain of each kind" $ do
       asked <- newIORef []
       let store = notingBalanceRequests asked (toStore emptyStore)
-      runExceptT (foreignFunds smallGap store btc testSeed 1 noQuestion) `shouldReturn` Right []
+      runExceptT (foreignFunds smallGap store (networkForeignKinds btc) btc testSeed 1 noQuestion) `shouldReturn` Right []
       readIORef asked `shouldReturn` [[wrappedExternalAddr 0, wrappedExternalAddr 1], [taprootExternalAddr 0, taprootExternalAddr 1]]
 
     -- The bip49 account 0 was paid at its first receiving address, and
@@ -2809,7 +2809,7 @@ spec = do
     it "scans the change chain of an account found, and only then" $ do
       asked <- newIORef []
       let store = notingBalanceRequests asked (toStore (emptyStore {fakeBalances = [Store.Balance (wrappedExternalAddr 0) 50000 0 1 1 50000]}))
-      runExceptT (foreignFunds smallGap store btc testSeed 1 noQuestion) `shouldReturn` Right [ForeignFunds Bip49 0 1 50000]
+      runExceptT (foreignFunds smallGap store (networkForeignKinds btc) btc testSeed 1 noQuestion) `shouldReturn` Right [ForeignFunds Bip49 0 1 50000]
       windows <- readIORef asked
       map (take 1) windows `shouldBe` [[wrappedExternalAddr 0], [wrappedExternalAddr 2], [wrappedInternalAddr 0], [wrappedAccount1Addr], [taprootExternalAddr 0]]
 
@@ -2823,30 +2823,71 @@ spec = do
     it "finds the Bitcoin Cash at the bip44 accounts of Bitcoin, and looks for no SegWit account there" $ do
       asked <- newIORef []
       let store = notingBalanceRequests asked (toStore (emptyStore {fakeBalances = [Store.Balance (externalAddr 0) 50000 0 1 1 50000]}))
-      runExceptT (foreignFunds smallGap store bch testSeed 1 noQuestion) `shouldReturn` Right [ForeignFunds Bip44OfBitcoin 0 1 50000]
+      runExceptT (foreignFunds smallGap store (networkForeignKinds bch) bch testSeed 1 noQuestion) `shouldReturn` Right [ForeignFunds Bip44OfBitcoin 0 1 50000]
       windows <- readIORef asked
       map (take 1) windows `shouldBe` [[externalAddr 0], [externalAddr 2], [internalAddr 0], [account1Addr]]
 
     it "asks nothing on the test networks of Bitcoin Cash, whose coin type is that of the test networks of Bitcoin" $ do
       asked <- newIORef []
       let store = notingBalanceRequests asked (toStore (emptyStore {fakeBalances = [Store.Balance (externalAddr 0) 50000 0 1 1 50000]}))
-      runExceptT (foreignFunds smallGap store bchTest3 testSeed 1 noQuestion) `shouldReturn` Right []
+      runExceptT (foreignFunds smallGap store (networkForeignKinds bchTest3) bchTest3 testSeed 1 noQuestion) `shouldReturn` Right []
       readIORef asked `shouldReturn` []
 
     it "fails when the store fails" $
-      runExceptT (foreignFunds smallGap ((toStore emptyStore) {storeBalances = \_ -> throwError "The store is down"}) btc testSeed 1 noQuestion)
+      runExceptT (foreignFunds smallGap ((toStore emptyStore) {storeBalances = \_ -> throwError "The store is down"}) (networkForeignKinds btc) btc testSeed 1 noQuestion)
         `shouldReturn` Left "The store is down"
 
     it "asks on the chains of an account of a kind hw does not hold, named by its path and its network" $
-      runExceptT (foreignFunds cfg everyAddressUsed btc testSeed 1 stopLooking)
+      runExceptT (foreignFunds cfg everyAddressUsed (networkForeignKinds btc) btc testSeed 1 stopLooking)
         `shouldReturn` Left "The store reports used addresses as far as 1000 on the receiving chain of the account /49'/0'/0' of the seed on btc, and more beyond. The scan stopped there, and nothing of what was found was kept. If the report is right for this wallet, answer yes the next time."
 
     -- The store reports the bip49 accounts 0 to 19 of the seed paid at
     -- their first receiving address
     it "asks whether to go on after 20 accounts of a kind the store reports paid, as for the portfolios of the seed, and stops when the answer is no" $ do
       let firstAddrs = firstAddrsOfWrappedAccounts 20
-      runExceptT (foreignFunds cfg (toStore (paidStore [(addr, 1000) | addr <- firstAddrs])) btc testSeed 1 stopLooking)
+      runExceptT (foreignFunds cfg (toStore (paidStore [(addr, 1000) | addr <- firstAddrs])) (networkForeignKinds btc) btc testSeed 1 stopLooking)
         `shouldReturn` Left "The store reports payments to 20 accounts of the seed on btc, as far as the account /49'/0'/19'. The search stopped there, and nothing of what was found was kept. If the report is right for this wallet, answer yes the next time."
+
+  -- The addresses of the bip44 accounts of Bitcoin are the Bitcoin
+  -- addresses of the seed: the server of bch learns them by the search
+  describe "The kinds of accounts hw does not hold that recover searches" $ do
+    let servers btcHost bchHost = withNetworkHost btc btcHost (withNetworkHost bch bchHost newConfig)
+        at = ServedBy . ServerAt
+        public = at "https://api.haskoin.com/bch/"
+        searched = ([Bip44OfBitcoin], [])
+        leftOut = ([], [Bip44OfBitcoin])
+
+    it "include the bip44 accounts of Bitcoin on bch when the server of bch is the indexer of hw" $
+      recoverForeignKinds (servers (at "https://api.haskoin.com/btc/") (ServedBy LocalIndexer)) False bch `shouldBe` searched
+
+    it "include them when btc and bch have one server, at two paths" $
+      recoverForeignKinds (servers (at "https://api.haskoin.com/btc/") public) False bch `shouldBe` searched
+
+    it "leave them out when the server of bch has another name than the server of btc" $
+      recoverForeignKinds (servers (at "https://btc.example.com/") (at "https://bch.example.com/")) False bch `shouldBe` leftOut
+
+    it "leave them out when the server of bch has another port than the server of btc" $
+      recoverForeignKinds (servers (at "http://127.0.0.1:3001/btc/") (at "http://127.0.0.1:3002/bch/")) False bch `shouldBe` leftOut
+
+    it "leave them out when btc has no server" $
+      recoverForeignKinds (servers OfflineNetwork public) False bch `shouldBe` leftOut
+
+    it "leave them out when btc is hidden" $
+      recoverForeignKinds (servers HiddenNetwork public) False bch `shouldBe` leftOut
+
+    -- The indexer of hw is on this computer, the server of bch is not
+    it "leave them out when btc has the indexer of hw and bch a server" $
+      recoverForeignKinds (servers (ServedBy LocalIndexer) public) False bch `shouldBe` leftOut
+
+    it "include them with --bitcoin-accounts though the server of bch is not the server of btc" $
+      recoverForeignKinds (servers (at "https://btc.example.com/") (at "https://bch.example.com/")) True bch `shouldBe` searched
+
+    it "include bip49 and bip86 on btc whatever the server of bch is" $
+      recoverForeignKinds (servers (at "https://btc.example.com/") (at "https://bch.example.com/")) False btc `shouldBe` ([Bip49, Bip86], [])
+
+    -- Its coin type is that of the test networks of Bitcoin
+    it "are none on bchtest4, with servers apart" $
+      recoverForeignKinds (withNetworkHost bchTest4 (at "https://bch.example.com/") (servers (at "https://btc.example.com/") OfflineNetwork)) False bchTest4 `shouldBe` ([], [])
 
   describe "Watching the gap of addresses" $ do
     -- A gap of 3 instead of the default 20: on each chain, the sync looks

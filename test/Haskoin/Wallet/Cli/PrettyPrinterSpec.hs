@@ -2075,7 +2075,7 @@ recoverSpec =
   describe "What recover found, as its answer shows it" $ do
     -- The database had no portfolio, and portfolio0 became active
     it "shows its syncs under the line of the wallet of the seed" $
-      drop 3 <$> printedLines (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio])) [0] [quietSync] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing)
+      drop 3 <$> printedLines (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio])) [0] [quietSync] [] False [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing)
         `shouldReturn` [ "wallet0  fingerprint bc560f95",
                          "  * portfolio0",
                          "      btc  total 0.05100000 btc, spendable 0.04900000 btc, unspendable 0.00200000 btc, 3 coins",
@@ -2097,24 +2097,45 @@ recoverSpec =
     -- The database had portfolio0 of wallet0, which stays active, and
     -- recover created wallet1
     it "says which portfolio is still active when the portfolios it recovered are not" $
-      take 2 <$> printedLines (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio {portfolioShownActive = False}]) {walletShownIndex = 1}) [0] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing)
+      take 2 <$> printedLines (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio {portfolioShownActive = False}]) {walletShownIndex = 1}) [0] [] [] False [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing)
         `shouldReturn` ["Recovered portfolio0 of wallet1", "The active portfolio is still portfolio0 of wallet0."]
 
     it "says nothing of the active portfolio when it recovered none" $
-      printedLines (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio])) [] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing)
+      printedLines (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio])) [] [] [] False [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing)
         `shouldReturn` ["No new portfolio of the mnemonic was paid on btc. The search ended after 10 portfolios in a row without a payment."]
 
     it "says what to check, on a line of its own, when it found nothing of a secret that takes a passphrase" $
-      printedLines (ResponseRecover [btc] 10 Nothing [] [] [] [] [] Nothing (Just "If this mnemonic was paid, check the passphrase: another passphrase, or none, gives another wallet."))
+      printedLines (ResponseRecover [btc] 10 Nothing [] [] [] False [] [] Nothing (Just "If this mnemonic was paid, check the passphrase: another passphrase, or none, gives another wallet."))
         `shouldReturn` [ "No portfolio of the mnemonic was paid on btc. The search ended after 10 portfolios in a row without a payment.",
                          "If this mnemonic was paid, check the passphrase: another passphrase, or none, gives another wallet."
+                       ]
+
+    -- The server of bch is not that of btc. The search found nothing, and
+    -- the secret takes a passphrase.
+    it "says, after what to check, that it did not search the bip44 accounts of Bitcoin on bch, why, and the command that does" $
+      printedLines (ResponseRecover [btc, bch] 10 Nothing [] [] [] True [] [] Nothing (Just "If this mnemonic was paid, check the passphrase: another passphrase, or none, gives another wallet."))
+        `shouldReturn` [ "No portfolio of the mnemonic was paid on btc or bch. The search ended after 10 portfolios in a row without a payment.",
+                         "If this mnemonic was paid, check the passphrase: another passphrase, or none, gives another wallet.",
+                         "",
+                         "The bip44 accounts of Bitcoin were not searched on bch: its server is not the server of btc, and would learn the Bitcoin addresses of the seed. To search them:",
+                         "  hw recover --bitcoin-accounts"
+                       ]
+
+    it "says it after the funds found at the paths hw cannot spend from" $
+      drop 2 <$> printedLines (ResponseRecover [btc, bch] 10 Nothing [] [] [(btc, ForeignFunds Bip49 0 1 30000)] True [] [] Nothing Nothing)
+        `shouldReturn` [ "The seed was paid at paths hw cannot spend from:",
+                         "  btc  /49'/0'/0'  bip49, wrapped SegWit: 1 address used, 0.00030000 btc left",
+                         "  A wallet that holds such accounts can move the funds to an address of this wallet.",
+                         "",
+                         "The bip44 accounts of Bitcoin were not searched on bch: its server is not the server of btc, and would learn the Bitcoin addresses of the seed. To search them:",
+                         "  hw recover --bitcoin-accounts"
                        ]
 
     -- The network left out may have failed during the search or during
     -- the syncs after it. The database had no portfolio, and portfolio0
     -- became active.
     it "answers with what it found and the active portfolio, then the syncs, the networks not served, and those left out with why" $
-      printedLines (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio])) [0] [quietSync] [] [btcTest4] [(bch, downStore)] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing)
+      printedLines (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio])) [0] [quietSync] [] False [btcTest4] [(bch, downStore)] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing)
         `shouldReturn` [ "Recovered portfolio0 of wallet0",
                          "portfolio0 of wallet0 is the active portfolio: the commands work in it.",
                          "",
@@ -4290,18 +4311,18 @@ nextStepsSpec = do
     -- recover created portfolios 0 and 2 of wallet1, and portfolio0 of
     -- wallet0 stays active
     it "are the switch to the first portfolio recover created, when another one stays active" $
-      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio {portfolioShownActive = False}, shownPortfolio {portfolioShownIndex = 2, portfolioShownActive = False}]) {walletShownIndex = 1}) [0, 2] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing))
+      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10 False)) (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio {portfolioShownActive = False}, shownPortfolio {portfolioShownIndex = 2, portfolioShownActive = False}]) {walletShownIndex = 1}) [0, 2] [] [] False [] [] (Just (ActiveAfter (PortfolioRef 0 0) False)) Nothing))
         `shouldBe` Just ["To work in portfolio0 of wallet1, make it the active one:", "  hw switch 0 --wallet 1"]
 
     -- A new wallet always gets portfolio0, which becomes the active one
     -- in a database without a portfolio. recover found portfolio3 alone
     -- paid, and the user who lists the active portfolio would see nothing.
     it "are the switch to the portfolio recover found paid, when the empty portfolio0 of its new wallet became the active one" $
-      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio, shownPortfolio {portfolioShownIndex = 3, portfolioShownActive = False}])) [3] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing))
+      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10 False)) (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio, shownPortfolio {portfolioShownIndex = 3, portfolioShownActive = False}])) [3] [] [] False [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing))
         `shouldBe` Just ["To work in portfolio3 of wallet0, make it the active one:", "  hw switch 3 --wallet 0"]
 
     it "are none when recover made a portfolio it created the active one" $
-      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10)) (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio])) [0] [] [] [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing))
+      (renderedLines <$> nextStepsPrinter (CommandRecover (Recover 10 False)) (ResponseRecover [btc] 10 (Just (shownWallet [shownPortfolio])) [0] [] [] False [] [] (Just (ActiveAfter (PortfolioRef 0 0) True)) Nothing))
         `shouldBe` Nothing
 
     it "are the switch to the first portfolio importwallet created, when another one stays active" $

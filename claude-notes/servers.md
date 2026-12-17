@@ -49,10 +49,15 @@ tests of all this. The memory `host-per-network` has the decisions.
   JSON) is no limit, the default of a regtest store since haskoin-store
   cc09fef9. The regtest stores get `--block-timeout` only in the test of it.
 - A server that cannot be reached is not asked again for its other networks.
-  "The same server" is the scheme, the name and the port (`serverOf`).
+  "The same server" is `sameServer` (`Config.hs`): scheme, name and port as
+  http-client's `parseRequest` reads them, the reader warpy uses. The server
+  of one network is asked about addresses of another only where
+  `mayLearnAddressesOf` holds: `recoverForeignKinds` (`Sync.hs`) for bch.
 
 ## Tests
 
+- Two servers, btc at one and bch at another: `withChainOnTwoServers`
+  (`HwTestUtils.hs`), which gives the addresses the server of bch was asked.
 - A test home (`useStore`) names `URL/NET/` for each network. The fake store
   has each network under its name, and names it in its health answer. For the
   other networks, `withChainServing` writes `offline`, `withChainMissing`

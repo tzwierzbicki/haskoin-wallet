@@ -881,6 +881,7 @@ mnemonic offline instead.
 ```console
 hw recover
 hw recover --portfolio-gap 20
+hw recover --bitcoin-accounts
 ```
 
 `recover` checks the portfolios in order from `portfolio0`. For each one, it
@@ -950,6 +951,26 @@ reports funds there that `hw` cannot spend:
 
 `recover` adds no such account. To use these funds, send them to an address
 of `hw` with a wallet that holds such accounts.
+
+The addresses of the `bip44` accounts of Bitcoin are your Bitcoin addresses:
+Bitcoin Cash writes the same keys in its own way. To search them on Bitcoin
+Cash, `recover` asks the server of `bch` about them, and that server learns
+them. So `recover` searches them only when the server of `bch` is the server
+of `btc` too, or the [indexer](indexer.md#how-hw-uses-it) of `hw`. The same
+server has the same `http://` or `https://`, the same name and the same port:
+`https://api.haskoin.com/btc/` and `https://api.haskoin.com/bch/` are one
+server. Otherwise `recover` does not search them, and says so:
+
+```text
+The bip44 accounts of Bitcoin were not searched on bch: its server is not the
+server of btc, and would learn the Bitcoin addresses of the seed. To search
+them:
+  hw recover --bitcoin-accounts
+```
+
+`--bitcoin-accounts` searches them all the same. Give it when you trust the
+server of `bch` with your Bitcoin addresses, for example when the mnemonic
+held Bitcoin Cash in a wallet that used the accounts of Bitcoin.
 
 > **Good to know**
 >

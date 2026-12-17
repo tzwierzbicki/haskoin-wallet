@@ -773,20 +773,6 @@ healthSpec = do
       served <- servedNetworks (const Nothing) (const (withoutServer up)) [btcRegTest]
       requireSomeNetwork served
         `shouldBe` Left "The network btcreg has no server to ask about its chain. To set one, give the address of a haskoin-store of btcreg:\n  hw setconfig --host btcreg=URL"
-
-  describe "The server of the address of a store" $ do
-    -- Two stores at one server fail the same way when it cannot be reached
-    it "is its scheme, its name and its port, without the path" $
-      serverOf "https://api.haskoin.com/btc/" `shouldBe` "https://api.haskoin.com"
-
-    it "is the whole of an address without a path" $
-      serverOf "http://localhost:3000" `shouldBe` "http://localhost:3000"
-
-    it "is the same for the stores of two networks at the public server" $
-      (serverOf <$> ["https://api.haskoin.com/btc/", "https://api.haskoin.com/bch/"]) `shouldBe` ["https://api.haskoin.com", "https://api.haskoin.com"]
-
-    it "differs for two stores at two ports of one computer" $
-      (serverOf <$> ["http://localhost:3001/", "http://localhost:3002/"]) `shouldBe` ["http://localhost:3001", "http://localhost:3002"]
   where
     up = toStore emptyStore
     -- Every network is at the one server, under its name, as at the

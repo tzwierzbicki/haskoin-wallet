@@ -296,8 +296,11 @@ unmatchedRefusal secret = ofNoWallet secret <> ": nothing was created. Without -
 -- searched the networks that were searched in full.
 --
 -- The funds of the seed at the accounts hw does not hold are told, not
--- taken. When nothing at all was found, the answer says to check the
--- passphrase (@passphraseHint@).
+-- taken. The bip44 accounts of Bitcoin are searched on bch only where its
+-- server may learn the Bitcoin addresses of the seed, or with
+-- --bitcoin-accounts ('recoverForeignKinds'). When they were left out on a
+-- network searched, the answer says so. When nothing at all was found,
+-- the answer says to check the passphrase (@passphraseHint@).
 cmdRecover :: Config -> Recover -> IO Response
 cmdRecover cfg opts =
   withStatusLine $ \line ->
@@ -319,10 +322,13 @@ cmdRecover cfg opts =
       let upAfter failed = [net | net <- searched, net `notElem` (fst <$> failed)]
           failedInRecovery = recoveredDown recovered
       -- The funds at other paths, on each network whose store is still up
+      let kindsOn = recoverForeignKinds cfg opts.bitcoinAccounts
       fundsSearched <- forM (upAfter failedInRecovery) $ \net ->
-        storeFailureApart (storeOn net) $ \store -> map (net,) <$> foreignFunds cfg store net seed opts.portfolioGap watch
+        storeFailureApart (storeOn net) $ \store -> map (net,) <$> foreignFunds cfg store (fst (kindsOn net)) net seed opts.portfolioGap watch
       let elsewhere = concat [funds | Right funds <- fundsSearched]
           failed = failedInRecovery <> [(net, failure) | (net, Left failure) <- zip (upAfter failedInRecovery) fundsSearched]
+          -- Told only of a network searched in full: one left out says why
+          bitcoinLeftOut = or [Bip44OfBitcoin `elem` snd (kindsOn net) | net <- upAfter failed]
       active <- activeAfterFrom activeBefore
       -- The wallet of the seed with its portfolios, for its syncs
       wallets <- lift walletsShown
@@ -335,6 +341,7 @@ cmdRecover cfg opts =
           (recoveredPortfolios recovered)
           (recoveredSyncs recovered)
           elsewhere
+          bitcoinLeftOut
           (servedNot served)
           [(net, cs failure) | (net, failure) <- servedDown served <> failed]
           active

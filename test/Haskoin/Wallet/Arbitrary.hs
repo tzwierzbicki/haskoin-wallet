@@ -571,6 +571,7 @@ arbitraryResponse net =
         <*> resize 3 (listOf arbitraryNatural)
         <*> (resize 10 $ listOf $ arbitrarySyncRes net)
         <*> (resize 10 $ listOf $ (,) <$> arbitraryNetwork <*> arbitraryForeignFunds)
+        <*> arbitrary
         <*> (resize 3 $ listOf arbitraryNetwork)
         <*> (resize 3 $ listOf arbitraryFailedNetwork)
         <*> arbitraryMaybe arbitraryActiveAfter
