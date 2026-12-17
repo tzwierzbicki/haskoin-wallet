@@ -4828,6 +4828,34 @@ verifySpec =
         run <- hw home ["verifymsg", textOf (externalAddr 0), Text.unpack helloSignature, "hello "] []
         run `shouldSatisfy` printed "Warning: The message has leading or trailing whitespace"
 
+    -- A script puts the words of a stranger after --, so that hw reads
+    -- none as an option: a help would end with success
+    it "takes a --help after -- for the signature, which it refuses" $
+      withHome $ \home -> do
+        run <- hw home ["verifymsg", "--", textOf (externalAddr 0), "--help", "hello"] []
+        runExit run `shouldBe` ExitFailure 1
+        runOut run `shouldBe` "Error: The signature is not in base64\n"
+
+    -- The script of bash would end with success
+    it "takes a --bash-completion-script after -- for the signature, which it refuses" $
+      withHome $ \home -> do
+        run <- hw home ["verifymsg", "--", textOf (externalAddr 0), "--bash-completion-script", "hello"] []
+        runExit run `shouldBe` ExitFailure 1
+        runOut run `shouldBe` "Error: The signature is not in base64\n"
+
+    it "refuses a --bash-completion-script after the command, as an option it does not have" $
+      withHome $ \home -> do
+        run <- hw home ["verifymsg", textOf (externalAddr 0), "--bash-completion-script", "hello"] []
+        runExit run `shouldBe` ExitFailure 1
+        runErr run `shouldSatisfy` Text.isPrefixOf "Error: --bash-completion-script is not an option of hw verifymsg\n"
+
+    -- hw runs in the home, which holds no file of that name
+    it "takes a --help after --message-file for the name of the file, which it cannot read" $
+      withHome $ \home -> do
+        run <- hw home ["verifymsg", "--message-file", "--help", "--", textOf (externalAddr 0), Text.unpack helloSignature] []
+        runExit run `shouldBe` ExitFailure 1
+        runOut run `shouldBe` "Error: The file --help could not be read: no such file or directory\n"
+
     -- The default network of the home is btc, which does not read a
     -- bchtest address
     it "reads an address of another network than the default one, without --network" $

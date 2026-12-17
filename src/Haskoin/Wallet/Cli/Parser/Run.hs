@@ -6,7 +6,8 @@
 -- says why in its own words ("Haskoin.Wallet.Cli.Parser.Refusal"). The
 -- help is shown before anything is parsed. -h or --help
 -- anywhere before a -- shows the help of the command named first, or of
--- the program when none is. A command line without arguments shows the
+-- the program when none is, unless it is the value of an option
+-- ('requestOf'). A command line without arguments shows the
 -- help of the program too: whoever types the name alone asks what the
 -- program does, and makes no mistake, so that help is an answer, on the
 -- output and with success, as the one --help asks for. --version before
@@ -63,7 +64,7 @@ import System.IO (Handle, stderr, stdout)
 runProgram :: Program cmd opts -> IO (cmd, opts)
 runProgram program = do
   args <- getArgs
-  case requestOf (programValueOptions program) args of
+  case requestOf program args of
     HelpOf (Just word) | isNothing (commandNamed program word) -> parse args
     HelpOf word -> leaveWithHelp args stdout ExitSuccess (helpOf word)
     Version -> leave stdout ExitSuccess (const (pretty program.version))
@@ -226,23 +227,33 @@ data Request
 -- | What the arguments ask for. -h or --help before a -- asks for help,
 -- and so does a command line without arguments, for the help of the
 -- program. --version before a -- asks for the version, when no command is
--- named.
--- It is an option of the program, and no command takes it. The first
--- argument takes the value of the options that take one, to tell the
--- command named from such a value.
-requestOf :: [String] -> [String] -> Request
-requestOf valueOptions args
+-- named: it is an option of the program, and no command takes it.
+--
+-- A word that is the value of an option asks for nothing, whatever it
+-- starts with, since the parser reads it as that value: verifymsg
+-- --message-file --help names a file. So a script that gives a value of
+-- someone else after its option, or after --, gets the command it ran.
+-- A help ends with success, and the exit code of verifymsg says whether
+-- a signature is valid.
+--
+-- A script of a shell is asked for before the command and before --,
+-- as the version is. After them the word is an argument: verifymsg --
+-- ADDRESS --bash-completion-script x checks a signature.
+requestOf :: Program cmd opts -> [String] -> Request
+requestOf program args
   | null args = HelpOf Nothing
-  | Just name <- bashScriptName args = BashScript name
-  | Just name <- fishScriptName args = FishScript name
+  | Just name <- bashScriptName programWords = BashScript name
+  | Just name <- fishScriptName programWords = FishScript name
   -- The shell completes the words typed so far, --help among them maybe
   | any isCompletion args = Parse
   | typed ["-h", "--help"] = HelpOf command
   | typed ["--version"] && isNothing command = Version
   | otherwise = Parse
   where
-    typed names = any (`elem` names) (takeWhile (/= "--") args)
-    command = commandWord valueOptions args
+    typed names = any (`elem` names) (optionWords program args)
+    command = commandWord (programValueOptions program) args
+    -- The name the script option takes is no command
+    programWords = takeWhile (/= "--") (fst (splitAtCommand (scriptOptions <> programValueOptions program) args))
 
 -- | Whether the arguments turn the pager off: the option of the long name
 -- given is among them, before a --. A help is shown before the options
@@ -311,14 +322,47 @@ valueNames program command = [name | row <- rows, Just _ <- [row.valueName], nam
 -- option nor the value of one of the options that take one. After --, no
 -- word is an option, so the first one is the command, as for the parser.
 commandWord :: [String] -> [String] -> Maybe String
-commandWord valueOptions = go
+commandWord valueOptions = listToMaybe . snd . splitAtCommand valueOptions
+
+-- | The arguments apart at the command named ('commandWord'): the words
+-- before it, and the command with the words after it
+splitAtCommand :: [String] -> [String] -> ([String], [String])
+splitAtCommand valueOptions = go
   where
-    go ("--" : rest) = listToMaybe rest
-    go (opt : _ : rest) | opt `elem` valueOptions = go rest
+    go ("--" : rest) = (["--"], rest)
     go (word : rest)
-      | "-" `isPrefixOf` word = go rest
-      | otherwise = Just word
-    go [] = Nothing
+      | valueNext valueOptions word = before (word : take 1 rest) (go (drop 1 rest))
+      | "-" `isPrefixOf` word = before [word] (go rest)
+    go rest = ([], rest)
+    before words' (others, fromCommand) = (words' <> others, fromCommand)
+
+-- | Whether the word is an option that takes the next word for its value,
+-- as the parser reads it: --unit, -u, or -ju, a switch and -u typed as
+-- one word. In -uj, j is the value of -u, typed against it.
+valueNext :: [String] -> String -> Bool
+valueNext valueOptions word = case word of
+  '-' : '-' : _ -> word `elem` valueOptions
+  '-' : letters -> case dropWhile (\c -> ['-', c] `notElem` valueOptions) letters of
+    [_] -> True
+    _ -> False
+  _ -> False
+
+-- | The words before a -- that the parser may read as options: all but
+-- the command and the value of an option that takes one. Before the
+-- command, the options that take a value are those of the program, and
+-- after it those of the command too.
+optionWords :: Program cmd opts -> [String] -> [String]
+optionWords program args = case splitAtCommand globals args of
+  (before, word : after)
+    | "--" `notElem` before -> optionsIn globals before <> optionsIn (ofCommand word) after
+  (before, _) -> optionsIn globals before
+  where
+    globals = programValueOptions program
+    ofCommand word = map nameText (valueNames program (commandNamed program word))
+    optionsIn valueOptions = go . takeWhile (/= "--")
+      where
+        go (word : rest) = word : go (if valueNext valueOptions word then drop 1 rest else rest)
+        go [] = []
 
 -- | The command of the program with the name
 commandNamed :: Program cmd opts -> String -> Maybe (CommandSpec cmd)
@@ -347,9 +391,7 @@ programOptionsOnly program = go
 -- no argument, is a request for the help.
 optionsAlone :: Program cmd opts -> [String] -> Bool
 optionsAlone program args =
-  requestOf valueOptions args == Parse && isNothing (commandWord valueOptions args)
-  where
-    valueOptions = programValueOptions program
+  requestOf program args == Parse && isNothing (commandWord (programValueOptions program) args)
 
 -- | How optparse-applicative parses. After the command, it reads the
 -- options of the command and the options that go with any command

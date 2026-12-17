@@ -105,6 +105,7 @@ hw verifymsg --signed-message-file signed.txt
 hw verifymsg ADDRESS SIGNATURE "I control this address"
 hw verifymsg ADDRESS SIGNATURE --message-file statement.txt
 hw verifymsg ADDRESS SIGNATURE -- "-1 btc to Bob"   # a message that starts with a dash
+hw verifymsg -- ADDRESS SIGNATURE MESSAGE   # in a script, values of someone else
 ```
 
 `verifymsg` reads two kinds of file, and each option is named after what its
@@ -206,7 +207,9 @@ base64, it answers with an error instead.
 
 `hw` exits with 0 only when the signature is valid. It exits with 1 for a
 signature that is not valid, and also when it could not make the check.
-[Scripts](scripts.md#scripts) says how a script tells the two apart.
+[Scripts](scripts.md#scripts) says how a script tells the two apart. A script
+gives the address, the signature and the message after `--`: before it, a
+`--help` among them asks for the help, which exits with 0.
 
 `verifymsg` needs no `--network`. It finds the network from the address
 itself, whatever the default network. Some addresses are valid on several

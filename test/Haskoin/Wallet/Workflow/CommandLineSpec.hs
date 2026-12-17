@@ -1587,6 +1587,13 @@ commandLineSpec = do
               "complete --no-files --command hw --arguments '(_hw)'"
             ]
 
+    -- The name to run hw by is the user's to type: no line of the script
+    -- is a word to offer
+    it "offers nothing for the name after --bash-completion-script" $
+      withHome $ \home -> do
+        run <- hw home (tabAfter ["--bash-completion-script", ""]) []
+        runOut run `shouldBe` ""
+
     -- .hw is the directory of hw in the home. The options of importtx are
     -- offered with the files for an empty word, as for any first argument.
     it "offers a hidden file for a FILENAME only to a word that starts with a dot" $

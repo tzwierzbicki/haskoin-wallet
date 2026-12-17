@@ -58,6 +58,17 @@ indexer stopped on a failure that comes again at each start, until you act.
 A help that you ask for is an answer: `hw --help`, `hw COMMAND --help` and
 `hw` alone print it on stdout and exit with 0.
 
+**A value that the script did not write goes after `--`.** Before `--`, `hw`
+reads `--help` or `-h` as a request for the help, wherever it is: a value of
+someone else, such as a signature, would then print the help in place of the
+command, and exit with 0. After `--`, every word is a value, and so is the
+word after an option that takes one:
+
+```console
+hw verifymsg -- "$ADDRESS" "$SIGNATURE" "$MESSAGE"
+hw verifymsg --message-file "$FILE" -- "$ADDRESS" "$SIGNATURE"
+```
+
 **A sending that fails may have left the computer.** `send`, `sendall`,
 `sweep` and `broadcast` exit with 1 when the server took the transaction and
 does not list it within ten seconds. The payment may still be confirmed. So a

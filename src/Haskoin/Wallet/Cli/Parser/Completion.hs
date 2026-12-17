@@ -14,6 +14,7 @@ module Haskoin.Wallet.Cli.Parser.Completion
     bashScriptName,
     fishScript,
     fishScriptName,
+    scriptOptions,
     completionParts,
     keptByBash,
     completionArgs,
@@ -102,6 +103,11 @@ fishScript program name =
 -- when they ask for the script
 fishScriptName :: [String] -> Maybe String
 fishScriptName = scriptNameAfter "--fish-completion-script"
+
+-- | The options that ask for a script that hw writes, each followed by
+-- the name to run hw by
+scriptOptions :: [String]
+scriptOptions = ["--bash-completion-script", "--fish-completion-script"]
 
 -- | The name after the option that asks for a script, when the arguments
 -- hold it

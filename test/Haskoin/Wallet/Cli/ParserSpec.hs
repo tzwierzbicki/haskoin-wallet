@@ -1350,32 +1350,43 @@ spec = do
 
   describe "What the arguments ask for" $ do
     it "is the help of the command named, with --help anywhere before --" $
-      requestOf unitOptions ["--unit", "sat", "sync", "--json", "--help"] `shouldBe` HelpOf (Just "sync")
+      requestOf program ["--unit", "sat", "sync", "--json", "--help"] `shouldBe` HelpOf (Just "sync")
 
     it "is the help of the program, with --help and no command" $
-      requestOf unitOptions ["-h"] `shouldBe` HelpOf Nothing
+      requestOf program ["-h"] `shouldBe` HelpOf Nothing
 
     it "takes the word after --unit for a unit, not for a command" $
-      requestOf unitOptions ["--unit", "sync", "--help"] `shouldBe` HelpOf Nothing
+      requestOf program ["--unit", "sync", "--help"] `shouldBe` HelpOf Nothing
 
     it "leaves a --help after -- to the command, as an argument" $
-      requestOf unitOptions ["signmsg", "a", "--", "--help"] `shouldBe` Parse
+      requestOf program ["signmsg", "a", "--", "--help"] `shouldBe` Parse
+
+    -- The parser reads the word after --message-file as the name of a file
+    it "takes a --help after an option of the command that takes a value for that value" $
+      requestOf program ["verifymsg", "--message-file", "--help"] `shouldBe` Parse
+
+    it "takes a --version after --unit for the unit" $
+      requestOf program ["--unit", "--version"] `shouldBe` Parse
+
+    -- -j is --json, and -u is --unit, whose value is sat
+    it "finds the command after an option of the program typed with a switch as one word, and its value" $
+      requestOf program ["-ju", "sat", "txs", "--help"] `shouldBe` HelpOf (Just "txs")
 
     it "leaves the words of a shell completion to the completion, --help among them" $
-      requestOf unitOptions ["--bash-completion-index", "2", "--bash-completion-word", "hw", "--bash-completion-word", "--help"] `shouldBe` Parse
+      requestOf program ["--bash-completion-index", "2", "--bash-completion-word", "hw", "--bash-completion-word", "--help"] `shouldBe` Parse
 
     it "is the help of the program when nothing is typed" $
-      requestOf unitOptions [] `shouldBe` HelpOf Nothing
+      requestOf program [] `shouldBe` HelpOf Nothing
 
     it "is the version of the program, with --version and no command" $
-      requestOf unitOptions ["--version"] `shouldBe` Version
+      requestOf program ["--version"] `shouldBe` Version
 
     -- No command takes --version: the parser refuses it
     it "leaves a --version after a command to the parser" $
-      requestOf unitOptions ["sync", "--version"] `shouldBe` Parse
+      requestOf program ["sync", "--version"] `shouldBe` Parse
 
     it "is the help, with both --help and --version" $
-      requestOf unitOptions ["--version", "--help"] `shouldBe` HelpOf Nothing
+      requestOf program ["--version", "--help"] `shouldBe` HelpOf Nothing
 
   -- A help is shown before the options are parsed
   describe "The pager of a help" $ do
@@ -1537,20 +1548,32 @@ spec = do
       tildeKeptAsTyped (wordsTyped 2 ["hw", "importtx", "~/do"]) `shouldBe` False
 
     it "ask for the script of bash with the name to run hw by" $
-      requestOf unitOptions ["--bash-completion-script", "/usr/local/bin/hw"] `shouldBe` BashScript "/usr/local/bin/hw"
+      requestOf program ["--bash-completion-script", "/usr/local/bin/hw"] `shouldBe` BashScript "/usr/local/bin/hw"
 
     it "ask for the script of fish with the name to run hw by" $
-      requestOf unitOptions ["--fish-completion-script", "/usr/local/bin/hw"] `shouldBe` FishScript "/usr/local/bin/hw"
+      requestOf program ["--fish-completion-script", "/usr/local/bin/hw"] `shouldBe` FishScript "/usr/local/bin/hw"
 
     -- zsh's script is the one of optparse-applicative
     it "leave the script of zsh to the parser" $
-      requestOf unitOptions ["--zsh-completion-script", "hw"] `shouldBe` Parse
+      requestOf program ["--zsh-completion-script", "hw"] `shouldBe` Parse
+
+    it "ask for the script of bash after options of the program" $
+      requestOf program ["--no-pager", "--bash-completion-script", "hw"] `shouldBe` BashScript "hw"
+
+    -- The parser refuses it there, as an option verifymsg does not have
+    it "leave a script option after a command to the parser" $
+      requestOf program ["verifymsg", "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj", "--bash-completion-script", "x"] `shouldBe` Parse
+
+    it "leave a script option after -- to the command, as an argument" $
+      requestOf program ["verifymsg", "--", "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj", "--fish-completion-script", "x"] `shouldBe` Parse
+
+    it "leave a script option the user typed to the completion of the words" $
+      requestOf program (wordsTyped 2 ["hw", "--bash-completion-script", ""]) `shouldBe` Parse
   where
     usageOf name = case commandNamed program name of
       Just command -> unwords (map renderPlain (usageParts command.args.usage))
       Nothing -> error $ "hw has no command " <> name
     -- The options of hw that take a value
-    unitOptions = ["-u", "--unit"]
     -- The arguments the script of bash passes for the words, with the
     -- index of the one to complete
     wordsTyped :: Int -> [String] -> [String]

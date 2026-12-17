@@ -165,6 +165,11 @@ cannot read. A script that must tell the two apart reads the --json answer:
 an invalid signature gives "valid": false, and a check that hw could not make
 gives "type": "error".
 
+A script that gives hw a value it did not write, as the signature of
+someone else, puts the value after -- or after its option. Before --, hw
+reads --help among the arguments as a request for its help, which ends
+with 0. So a script runs hw verifymsg -- ADDRESS SIGNATURE MESSAGE.
+
 With --signed-message-file, hw reads the address, the signature and the
 message from one file, which holds the output of signmsg. The file holds the
 block of text that signmsg prints, which other wallets write too, or the
