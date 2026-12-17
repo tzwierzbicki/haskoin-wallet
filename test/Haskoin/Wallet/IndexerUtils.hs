@@ -33,7 +33,7 @@ module Haskoin.Wallet.IndexerUtils
 where
 
 import Control.Concurrent (threadDelay)
-import Control.Exception (SomeException, bracket, try)
+import Control.Exception (SomeException, bracket, finally, try)
 import Control.Monad (unless, when)
 import qualified Data.Aeson as Json
 import qualified Data.Aeson.Key as Key
@@ -55,9 +55,9 @@ import Network.HTTP.Types (statusCode)
 import System.Directory (XdgDirectory (..), createDirectory, createDirectoryIfMissing, createFileLink, getXdgDirectory)
 import System.Exit (ExitCode)
 import System.FilePath ((</>))
-import System.IO (IOMode (..), openFile, withFile)
+import System.IO (IOMode (..), hClose, openFile, withFile)
 import qualified System.Process as Process
-import System.Process.Typed (Process, createPipe, getExitCode, getStdout, nullStream, proc, setEnv, setStderr, setStdin, setStdout, startProcess, stopProcess, unsafeProcessHandle, useHandleClose, waitExitCode, withProcessTerm)
+import System.Process.Typed (Process, createPipe, getExitCode, getStdin, getStdout, nullStream, proc, setEnv, setStderr, setStdin, setStdout, startProcess, stopProcess, unsafeProcessHandle, useHandleClose, waitExitCode, withProcessTerm)
 import qualified Toml
 
 -- | Run hw in a home with the folder bin of the home alone on its PATH,
@@ -69,12 +69,20 @@ hwWithNode home args = hwWithEnv [("PATH", home </> "bin")] home args []
 -- as the indexer locks the folders that a run uses: flock(2), which the
 -- program flock takes. Its shell ends when its input closes, so nothing
 -- holds the lock after the action.
+--
+-- The input is closed, and the end of flock waited for, before
+-- 'withProcessTerm' cleans up. Its cleanup closes the input too, and so
+-- ends flock while it stops its own wait for flock: on a busy computer,
+-- that wait may have taken flock out of the processes of the system
+-- already, and the second wait of the cleanup fails with
+-- \"waitForProcess: does not exist (No child processes)\". @withHwRunning@
+-- of "Haskoin.Wallet.HwTestUtils" waits for hw the same way.
 holdingLock :: FilePath -> IO a -> IO a
 holdingLock file action =
   withProcessTerm (setStdin createPipe . setStdout createPipe $ proc "flock" ["--close", file, "sh", "-c", "echo held; read line"]) $ \holder -> do
     -- flock runs the shell once it holds the lock
     _ <- C8.hGetLine (getStdout holder)
-    action
+    action `finally` (hClose (getStdin holder) >> waitExitCode holder)
 
 -- | Place the unit of systemd of the indexer of a network, by its name,
 -- in a home, where startindexer writes it: a home of the tests has no
