@@ -11,7 +11,7 @@ module Haskoin.Wallet.Main where
 
 import Control.Concurrent (myThreadId, throwTo)
 import Control.Exception (Exception (..), IOException, asyncExceptionFromException, asyncExceptionToException, catch, finally, try)
-import Control.Monad (when)
+import Control.Monad (unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import qualified Data.ByteString.Char8 as C8
 import Data.Foldable (forM_)
@@ -161,12 +161,15 @@ runCommand = do
     -- configuration file since it was written. Every command passes
     -- here, a listing too.
     Right checked -> either (refuseWith json) return checked >> journalBeforeCommand cfg
-    -- A database SQLite cannot read stops every command but the two
-    -- that bring a backup back. They run without it.
-    Left (DatabaseDamaged _) | runsOnDamagedDatabase cmd -> return ()
-    -- Any other failure of SQLite stops the command, with a sentence
-    -- that says what to do
-    Left failure -> refuseWith json =<< databaseFailureExplained cfg failure
+    -- A database SQLite cannot read stops every command but those that
+    -- bring a backup back, and show of a database file, which says what a
+    -- backup holds. They run without it. Any other failure of SQLite
+    -- stops the command, with a sentence that says what to do.
+    Left failure -> do
+      runs <- case failure of
+        DatabaseDamaged _ -> runsOnDamagedDatabase cmd
+        _ -> return False
+      unless runs $ refuseWith json =<< databaseFailureExplained cfg failure
   -- A listing goes to the screen, unless --json or --csv asks for it
   -- whole: then it is an answer as any other. On the screen, a listing
   -- that asks for no order takes that of the configuration.

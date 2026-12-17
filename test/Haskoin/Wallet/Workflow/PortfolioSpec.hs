@@ -3440,6 +3440,15 @@ damagedDatabaseSpec = do
           runExit run `shouldBe` ExitFailure 1
           runOut run `shouldBe` ""
 
+    -- show reads a file of a wallet or of a transaction through the
+    -- database. Only a database file is shown without it.
+    it "is refused by show of a file that is no database, as by every other command" $
+      withHome $ \home -> do
+        backup <- damagedAfterPortfolio home
+        BS.writeFile (home </> "notes.txt") "These are other notes of the user\n"
+        (unwrappedParagraphs . runErr <$> hw home ["show", "notes.txt"] [])
+          `shouldReturn` damagedRefusal home "file is not a database" backup
+
     -- A copy of the database that stopped after its first two pages
     it "is refused in the words of SQLite for a database cut short" $
       withHome $ \home -> do
@@ -3504,7 +3513,7 @@ damagedDatabaseSpec = do
                              <> recoverExplained
                          )
 
-  describe "The backups of a damaged database" $
+  describe "The backups of a damaged database" $ do
     -- The names of the copies carry their times, so their lines are
     -- left out
     it "are still shown by showbackups" $
@@ -3520,6 +3529,22 @@ damagedDatabaseSpec = do
                        "User backups  " <> Text.pack (home </> ".hw" </> "user-backups"),
                        "  Database: no copy yet"
                      ]
+
+    -- The user looks at a backup before restoredatabase puts it in place
+    -- of the damaged database. The first line names the backup, whose
+    -- name carries its time.
+    it "are each still shown by show, with what the backup holds" $
+      withHome $ \home -> do
+        backup <- damagedAfterPortfolio home
+        run <- hw home ["show", backup] []
+        (runExit run, take 1 (drop 1 (Text.lines (runOut run))))
+          `shouldBe` (ExitSuccess, ["  A database of hw at format version 5, with 1 wallet and 1 portfolio"])
+
+    it "are shown by show, which leaves the damaged database byte for byte as it was" $
+      withHome $ \home -> do
+        backup <- damagedAfterPortfolio home
+        _ <- hw home ["show", backup] []
+        BS.readFile (databaseOf home) `shouldReturn` "These are the notes of the user, not a database\n"
 
   describe "A damaged database that restoredatabase replaces" $ do
     it "gives way to the backup: the database holds the portfolios of the backup" $

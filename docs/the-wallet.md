@@ -425,6 +425,17 @@ command takes. A restore that fails half way leaves the database as it was.
 >   and refuses the `.jsonl` one. Give that one to
 >   [`importwallet`](wallets-and-portfolios.md#hw-importwallet).
 > - **The copy is left as it is.** `hw` reads it, and writes nothing to it.
+> - **Restore only a copy you trust.** A copy that was out of your hands, on
+>   a USB key or in a shared or cloud folder, may carry the account keys of
+>   someone else under the fingerprint of your wallet. Neither `show` nor
+>   `restoredatabase` can tell: without the mnemonic, `hw` cannot prove that
+>   an account key belongs to the fingerprint. `receive` would then give out
+>   their addresses. Before you give out an address of a restored account,
+>   check one address of each account on the signer, as
+>   [Check an address before you give it out](quick-start.md#check-an-address-before-you-give-it-out)
+>   explains. On the signer, run `hw show TYPE/0/0 --network NETWORK`, with a
+>   path such as `bip84/0/0`. It must show the same two ends as the first
+>   address that `receive` gives here on that network and type.
 > - **With `autobackup-database` set to `false`, `hw` keeps no backup of the
 >   database it replaces.** The question says so. Run [`backup`](#hw-backup)
 >   first.
@@ -450,8 +461,8 @@ command takes. A restore that fails half way leaves the database as it was.
 
 A copy of `~/.hw/portfolios.sqlite` that stopped halfway, a full disk or a
 file put there by mistake can leave a file that SQLite cannot read. `hw`
-then tells you so, and how to get your wallet back. Every command stops with
-the same answer, and changes nothing:
+then tells you so, and how to get your wallet back. Every command but three
+stops with the same answer, and changes nothing:
 
 ```console
 $ hw portfolios
@@ -466,9 +477,11 @@ restoredatabase first moves the damaged database into the directory
 
 The words between the parentheses are those of SQLite. The backup that `hw`
 names is the newest copy of the database in `~/.hw/auto-backups` and
-`~/.hw/user-backups`, by the time in its name. Two commands still run on a
+`~/.hw/user-backups`, by the time in its name. Three commands still run on a
 damaged database: [`showbackups`](#hw-showbackups), to see the other backups,
-and [`restoredatabase`](#hw-restoredatabase), to put one in place:
+[`show`](addresses.md#hw-show) of a database file, to see what a backup holds
+before you restore it, and [`restoredatabase`](#hw-restoredatabase), to put
+one in place:
 
 ```console
 $ hw restoredatabase ~/.hw/auto-backups/portfolios-version-5-2026-11-14T10-05-33.123Z-wallets-1-portfolios-2.sqlite

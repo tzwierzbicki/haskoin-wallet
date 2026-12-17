@@ -35,7 +35,7 @@ import Haskoin.Wallet.Database.Backup (BackupsShown (..), CopiesShown (..))
 import Haskoin.Wallet.Database.Coin (refreshCoins)
 import Haskoin.Wallet.Database.Contact (addContactDated)
 import Haskoin.Wallet.Database.File (DatabaseShown (..))
-import Haskoin.Wallet.Database.Migration.TestUtils (version6Database)
+import Haskoin.Wallet.Database.Migration.TestUtils (version6Database, walletsAsView)
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Keys (AccountKind (..))
 import Haskoin.Wallet.TestUtils
@@ -909,6 +909,24 @@ restoreSpec =
         inDatabaseFile copy (rawExecute "alter table d_b_wallet add column nickname varchar" [])
         hwAnswer wallet ["restoredatabase", copy, "--yes"]
           `shouldReturn` ResponseError (cs ("The SQLite database " <> copy <> " cannot be restored: its table d_b_wallet is not the one of this hw, so it was made by another build of hw"))
+
+    it "refuses a copy whose table of wallets is a view, which SQLite would run" $
+      inScratchDirectory $ \dir -> do
+        wallet <- versionedWalletIn dir twoWallets
+        copy <- copyOf wallet dir
+        inDatabaseFile copy walletsAsView
+        hwAnswer wallet ["restoredatabase", copy, "--yes"]
+          `shouldReturn` ResponseError (cs ("The SQLite database " <> copy <> " cannot be restored: its d_b_wallet is a view, which no database of hw holds, so it is not a database of hw"))
+
+    -- wallet1 was deleted after the copy, and stays deleted
+    it "leaves the database as it was when it refuses a copy whose table of wallets is a view" $
+      inScratchDirectory $ \dir -> do
+        wallet <- versionedWalletIn dir twoWallets
+        copy <- copyOf wallet dir
+        _ <- hwAnswer wallet ["deletewallet", "1", "--yes"]
+        inDatabaseFile copy walletsAsView
+        _ <- hwAnswer wallet ["restoredatabase", copy, "--yes"]
+        inDatabaseFile (dir </> "portfolios.sqlite") (runExceptT walletsHeld) `shouldReturn` Right [(0, "bc560f95")]
 
     -- wallet1 was deleted after the copy, and stays deleted
     it "leaves the database as it was when it refuses the copy" $

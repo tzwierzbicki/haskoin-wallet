@@ -22,7 +22,7 @@ import Haskoin (fingerprintToText)
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Backup (copyDatabase)
 import Haskoin.Wallet.Database.File (DatabaseShown (..), databaseHeaderLength, databaseShown, startsDatabase)
-import Haskoin.Wallet.Database.Migration.TestUtils (otherProgramDatabase, version4Database, version6Database)
+import Haskoin.Wallet.Database.Migration.TestUtils (otherProgramDatabase, version4Database, version6Database, walletsAsView)
 import Haskoin.Wallet.Database.Portfolio (Portfolio (..), PortfolioShown (..), WalletShown (..), setActivePortfolio, setPortfolioDescription, setWalletDescription)
 import Haskoin.Wallet.FileIO (readFileStart)
 import Haskoin.Wallet.TestUtils
@@ -173,6 +173,31 @@ spec = do
           rawExecute "drop table notes" []
         databaseShown file
           `shouldReturn` Left ("The SQLite database " <> file <> " cannot be shown: it has no tables, so it is not a database of hw")
+
+    it "is one whose table of wallets is a view, refused before any table is read" $
+      inScratchDirectory $ \dir -> do
+        let file = dir </> "view.sqlite"
+        versionedDatabase file (lift walletsAsView)
+        databaseShown file
+          `shouldReturn` Left ("The SQLite database " <> file <> " cannot be shown: its d_b_wallet is a view, which no database of hw holds, so it is not a database of hw")
+
+    it "is one whose table of portfolios is a virtual table of FTS5" $
+      inScratchDirectory $ \dir -> do
+        let file = dir </> "virtual.sqlite"
+        versionedDatabase file . lift $ do
+          rawExecute "drop table d_b_portfolio" []
+          rawExecute "create virtual table d_b_portfolio using fts5(description)" []
+        databaseShown file
+          `shouldReturn` Left ("The SQLite database " <> file <> " cannot be shown: its d_b_portfolio is a virtual table, which no database of hw holds, so it is not a database of hw")
+
+    it "is one whose table of wallets has a generated column" $
+      inScratchDirectory $ \dir -> do
+        let file = dir </> "generated.sqlite"
+        versionedDatabase file . lift $ do
+          rawExecute "drop table d_b_wallet" []
+          rawExecute "create table d_b_wallet (id integer primary key, description text generated always as (printf('%.*c', 1000, 'x')))" []
+        databaseShown file
+          `shouldReturn` Left ("The SQLite database " <> file <> " cannot be shown: its column d_b_wallet.description is a generated column, which no database of hw holds, so it is not a database of hw")
 
     -- A copy that was cut short after its first bytes, as by a full disk
     it "is one SQLite cannot read, refused in the words of SQLite" $

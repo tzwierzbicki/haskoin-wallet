@@ -13,7 +13,7 @@ module Haskoin.Wallet.Commands.Show
 where
 
 import Control.Monad (unless, when)
-import Control.Monad.Except (ExceptT (..), catchError, liftEither, throwError)
+import Control.Monad.Except (ExceptT (..), catchError, liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Class (lift)
 import qualified Data.ByteString as BS
@@ -25,7 +25,7 @@ import Haskoin.Wallet.Cli.Command
 import Haskoin.Wallet.Cli.Response
 import Haskoin.Wallet.Commands.Answer (addressAnswer, coinAnswer, txAnswer)
 import Haskoin.Wallet.Commands.Contact (NamedAddress (..), namedAddress, notHeldToShow)
-import Haskoin.Wallet.Commands.Run (runDBResponse)
+import Haskoin.Wallet.Commands.Run (runDBResponse, runResponse)
 import Haskoin.Wallet.Commands.ShortId (shownViews, walletCoinOf, walletTxHashOf)
 import Haskoin.Wallet.Commands.TxFile (TxFileRead (..), fileNetwork, txFileForm, txFileOfBytes)
 import Haskoin.Wallet.Config
@@ -34,7 +34,7 @@ import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Account
 import Haskoin.Wallet.Database.Address
 import Haskoin.Wallet.Database.Coin
-import Haskoin.Wallet.Database.File (databaseHeaderLength, databaseShown, startsDatabase)
+import Haskoin.Wallet.Database.File (databaseShown, isDatabaseFile)
 import Haskoin.Wallet.Database.PastGap (fillPastGap)
 import Haskoin.Wallet.Database.PendingTx
 import Haskoin.Wallet.Database.Portfolio
@@ -66,12 +66,24 @@ import System.Directory (doesFileExist, doesPathExist)
 -- which name one wallet and one portfolio of the file, and go with no
 -- other word. A database file takes no option: show lists every wallet
 -- and every portfolio of it (@shownDatabaseFile@).
+--
+-- A file is told first, before the database of hw is opened
+-- (@shownFileKind@). A database file is read apart from that database:
+-- the command holds no lock of it while it reads a copy, which may be
+-- large, and it runs when the database of hw is damaged, to say what a
+-- backup holds before it is restored ('Haskoin.Wallet.Commands.runsOnDamagedDatabase').
 cmdShow :: Config -> Target -> ImportScope -> Maybe Shown -> IO Response
+cmdShow cfg target fileScope (Just (ShownFile file)) = do
+  kind <- runExceptT (shownFileKind target file)
+  case kind of
+    Left refusal -> runResponse (throwError refusal)
+    Right DatabaseFile -> runResponse (shownDatabaseFile target fileScope file)
+    Right OtherFile -> runDBResponse cfg (shownOtherFile cfg target fileScope file)
 cmdShow cfg target fileScope shownM =
   runDBResponse cfg $ do
-    when (fileScope /= wholeFile && not (namesFile shownM)) $ throwError walletFileScopeOnly
+    when (fileScope /= wholeFile) $ throwError walletFileScopeOnly
+    -- Every file is answered above
     case shownM of
-      Just (ShownFile file) -> shownFile cfg target fileScope file
       Nothing -> newestReceiving cfg target
       Just (ShownPath Nothing addrType index) -> addressAtPath cfg target addrType index
       Just (ShownPath (Just kind) addrType index) -> do
@@ -91,9 +103,6 @@ cmdShow cfg target fileScope shownM =
         held <- orFileNamed (coinRefText named) (walletCoin cfg target.network =<< walletCoinOf cfg named)
         coinAnswer held =<< shownCoin held
   where
-    namesFile = \case
-      Just (ShownFile _) -> True
-      _ -> False
     refuseType what =
       when (isJust target.kind) $
         throwError ("show takes no --type with " <> what)
@@ -153,25 +162,27 @@ addressAtPath cfg target addrType index = do
     row : _ -> addressAnswer accId row
     [] -> ResponseDerivedAddr (accountRef portfolio acc) path <$> liftMaybe "An account derives no address of this kind" (cutAddress (accountNetwork acc) addr)
 
+-- | The kind of a file show names, as its first bytes tell
+data FileKind = DatabaseFile | OtherFile
+
 -- | A file: a database file, a transaction file or a file of a wallet,
--- as its bytes tell. The wallet keeps nothing of any of them.
+-- as its bytes tell. The wallet keeps nothing of any of them. This tells
+-- a database from the two others, and refuses what no file can be.
 --
 -- A database is told first, by the bytes every SQLite database starts
--- with ('startsDatabase'), read alone: a database may be large, and show
--- opens it rather than read it whole. Any other file is read whole, and
--- is a transaction file when its bytes are in one of its forms
--- ('txFileForm'), or else a file of a wallet. The three kinds cannot be
--- taken for each other: the name of a file tells nothing, so a copy of
--- the database and the file of its labels are told apart even when the
--- user swapped their names.
+-- with ('isDatabaseFile'), read alone: a database may be large, and show
+-- opens it rather than read it whole. Any other file is read whole
+-- (@shownOtherFile@). The three kinds cannot be taken for each other: the
+-- name of a file tells nothing, so a copy of the database and the file of
+-- its labels are told apart even when the user swapped their names.
 --
 -- show takes for a file any word of no other shape ('readShown'). A word
 -- with no slash that names no file may have been meant as something else,
 -- a short id with a digit missing for instance. The answer then names the
 -- five kinds show takes. A word with a slash is a file path, and gets the
 -- answer of any command that reads a missing file.
-shownFile :: Config -> Target -> ImportScope -> FilePath -> ExceptT String (DB IO) Response
-shownFile cfg target fileScope file = do
+shownFileKind :: Target -> FilePath -> ExceptT String IO FileKind
+shownFileKind target file = do
   exists <- liftIO $ doesPathExist file
   unless (exists || '/' `elem` file) $
     throwError $
@@ -180,22 +191,25 @@ shownFile cfg target fileScope file = do
         <> " an address of the wallet, a txid or a nosigHash, a coin TXID:INDEX, or a file of a transaction, of a wallet or of a database,"
         <> " each hash in full or by its short id, its first 8 digits"
   when (isJust target.kind) $ throwError "show takes no --type with a file"
-  start <- liftEitherIO $ readFileStart databaseHeaderLength file
-  if startsDatabase start
-    then shownDatabaseFile target fileScope file
-    else do
-      bytes <- liftEitherIO $ readFileBytes file
-      case txFileForm bytes of
-        Just _ -> do
-          when (fileScope /= wholeFile) $ throwError walletFileScopeOnly
-          shownTxFile cfg target file bytes
-        Nothing -> shownWalletFile cfg target fileScope file bytes
+  database <- liftEitherIO $ isDatabaseFile file
+  return (if database then DatabaseFile else OtherFile)
+
+-- | A file that is no database: a transaction file when its bytes are in
+-- one of its forms ('txFileForm'), or else a file of a wallet
+shownOtherFile :: Config -> Target -> ImportScope -> FilePath -> ExceptT String (DB IO) Response
+shownOtherFile cfg target fileScope file = do
+  bytes <- liftEitherIO $ readFileBytes file
+  case txFileForm bytes of
+    Just _ -> do
+      when (fileScope /= wholeFile) $ throwError walletFileScopeOnly
+      shownTxFile cfg target file bytes
+    Nothing -> shownWalletFile cfg target fileScope file bytes
 
 -- | A database file: its wallets and their portfolios, read from the file
 -- without changing it ("Haskoin.Wallet.Database.File"). It is what the
 -- user looks at before putting a copy of the database in place of the
--- database. The file is read through a connection of its own, apart from
--- the one of the command, which stays on the database of hw.
+-- database. The file is read through a connection of its own, and the
+-- database of hw is not opened at all.
 --
 -- No option narrows the view. A database holds few wallets and
 -- portfolios, and the user wants to see all that comes back. So --network,
@@ -203,7 +217,7 @@ shownFile cfg target fileScope file = do
 -- refuses any option that does not go with its word. Each refusal says
 -- that the file is an SQLite database: --wallet and --portfolio go with a
 -- file of a wallet, and the user may have taken this file for one.
-shownDatabaseFile :: Target -> ImportScope -> FilePath -> ExceptT String (DB IO) Response
+shownDatabaseFile :: Target -> ImportScope -> FilePath -> ExceptT String IO Response
 shownDatabaseFile target fileScope file = do
   when (isJust target.network) $
     throwError (noOption "--network" <> ": its wallets and their portfolios are on every network")

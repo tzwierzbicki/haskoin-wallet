@@ -195,6 +195,7 @@ import Haskoin.Wallet.Commands.Transaction (cmdDeleteTx, cmdExportTx, cmdImportT
 import Haskoin.Wallet.Commands.WalletFile (cmdExportWallet, cmdImportWallet)
 import Haskoin.Wallet.Config
 import Haskoin.Wallet.Database
+import Haskoin.Wallet.Database.File (isDatabaseFile)
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.Tag
 import Haskoin.Wallet.Indexer.Accounts (followNewAccounts)
@@ -322,15 +323,20 @@ commandAnswer cfg choice = \case
     notAListing = ResponseError "The command has no listing to answer with"
 
 -- | Whether a command runs when the database is damaged, a file SQLite
--- cannot read ("Haskoin.Wallet.Database.Failure"). restoredatabase puts a
+-- cannot read ("Haskoin.Wallet.Database.Failure"). These are the
+-- commands the user needs to get the wallet back. restoredatabase puts a
 -- backup in its place, and showbackups reads the directories of the
--- backups alone: the two the user needs to get the wallet back. Every
--- other command is refused, with the way to restore.
-runsOnDamagedDatabase :: Command -> Bool
+-- backups alone. show of a database file says what a backup holds before
+-- it is restored, and reads that file alone: its word must name a file
+-- whose first bytes are those of an SQLite database ('isDatabaseFile').
+-- show of any other file, or of anything else, reads the database, and
+-- is refused as every other command is, with the way to restore.
+runsOnDamagedDatabase :: Command -> IO Bool
 runsOnDamagedDatabase cmd = case cmd of
-  CommandRestoreDatabase {} -> True
-  CommandShowBackups -> True
-  _ -> False
+  CommandRestoreDatabase {} -> return True
+  CommandShowBackups -> return True
+  CommandShow _ _ (Just (ShownFile file)) -> either (const False) id <$> isDatabaseFile file
+  _ -> return False
 
 -- | The listing of a command that lists, which the screen reads chunk by
 -- chunk, or Nothing for a command that answers at once. portfolios and
@@ -379,6 +385,9 @@ refusedNetwork cfg cmd = case networkNamedBy cmd of
 -- named. A name too many is never read wrong.
 answerWalletNaming :: Config -> Response -> IO WalletNaming
 answerWalletNaming _ (ResponseError _) = return WithoutWallets
+-- A database file names every wallet it holds by itself, from the file,
+-- and the database of hw may be damaged then ('runsOnDamagedDatabase')
+answerWalletNaming _ (ResponseDatabaseFile {}) = return WithoutWallets
 answerWalletNaming cfg _ = listingWalletNaming cfg
 
 -- | How the screen names the wallets in a listing, read before its first

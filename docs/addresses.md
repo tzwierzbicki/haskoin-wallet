@@ -473,7 +473,10 @@ BIP 329 file.
 `show` opens the file to read only. It writes nothing to it and migrates
 nothing. The file is byte for byte the same afterwards, and the database of
 `hw` keeps nothing of it. `--json` gives the same wallets and portfolios, in
-an answer of the type `databasefile`.
+an answer of the type `databasefile`. `show` reads the file without the
+database of `hw`, so it also runs when that database is
+[damaged](the-wallet.md#a-damaged-database), to see what a backup holds before
+you restore it.
 
 > **Good to know**
 >
@@ -493,6 +496,13 @@ an answer of the type `databasefile`.
 >   old.sqlite cannot be shown: it is a database of hw at format version 2,
 >   made by an earlier hw, and show reads version 5 only". An SQLite database
 >   of another program is refused too.
+> - **A database that holds a view, a virtual table or a generated column is
+>   refused.** No database of `hw` holds one. SQLite runs the SQL that the
+>   author of the file wrote for it as soon as a command reads it, and that
+>   SQL can run for ever or fill the memory of the computer. `show` and
+>   `restoredatabase` refuse such a file before they read any of its tables,
+>   as "The SQLite database copy.sqlite cannot be shown: its d_b_wallet is a
+>   view, which no database of hw holds, so it is not a database of hw".
 > - **The pending transactions of a copy are not shown.** They come back with
 >   the copy. They are the one thing a copy holds that neither a `sync` nor
 >   the file of labels brings back.

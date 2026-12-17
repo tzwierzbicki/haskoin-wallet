@@ -9,7 +9,9 @@
 -- The database of an earlier version, 4, is built with SQL, with a table
 -- and the version table. hw reads nothing of it but its version. The one
 -- of version 6, of a newer hw, has the tables of this one, and the one of
--- another program has a table and no version. "Haskoin.Wallet.Database.MigrationSpec"
+-- another program has a table and no version. 'walletsAsView' turns a
+-- database of hw into one whose table of wallets is a view, which show
+-- and restoredatabase refuse. "Haskoin.Wallet.Database.MigrationSpec"
 -- refuses them in the database layer, and the workflow tests put them in
 -- the home of the hw binary ("Haskoin.Wallet.Workflow.PortfolioSpec"), so
 -- that both see the same databases.
@@ -149,6 +151,16 @@ otherProgramDatabase = do
   rawExecute "create table bookmarks (id integer primary key, url varchar not null)" []
   rawExecute "insert into bookmarks (url) values ('https://example.com/')" []
   commitFixture
+
+-- | Put a view in place of the table of the wallets of a database of hw,
+-- as a file of someone else may hold one. The table moves to another
+-- name, and the view reads a table that is not there: a reading of the
+-- view fails with an error of SQLite, where a view that runs for ever
+-- would hang the test.
+walletsAsView :: DB IO ()
+walletsAsView = do
+  rawExecute "alter table d_b_wallet rename to d_b_wallet_moved" []
+  rawExecute "create view d_b_wallet as select * from missing" []
 
 -- | A database of a newer hw, at version 6, with the tables of this one
 version6Database :: DB IO ()

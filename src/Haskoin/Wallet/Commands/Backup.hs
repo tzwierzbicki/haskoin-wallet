@@ -55,7 +55,7 @@ import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Backup (CopyStamp (..), autoBackupRetention, backupsShown, copyDatabase, rollBackup, rollDatabaseCopy, rollLabelCopy, userBackup)
 import Haskoin.Wallet.Database.Contact (hasContacts)
 import Haskoin.Wallet.Database.Failure (databaseDamage, setDamagedAside)
-import Haskoin.Wallet.Database.File (DatabaseShown (..), databaseHeaderLength, databaseToRestore, heldNow, startsDatabase)
+import Haskoin.Wallet.Database.File (DatabaseShown (..), databaseToRestore, heldNow, isDatabaseFile)
 import Haskoin.Wallet.Database.Migration (createDatabase, latestDatabaseVersion)
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.FileIO
@@ -456,8 +456,8 @@ cmdShowBackups cfg =
 cmdRestoreDatabase :: Config -> FilePath -> Bool -> IO Response
 cmdRestoreDatabase cfg file yes = do
   checked <- runExceptT $ do
-    start <- liftEitherIO $ readFileStart databaseHeaderLength file
-    unless (startsDatabase start) $
+    database <- liftEitherIO $ isDatabaseFile file
+    unless database $
       throwError (file <> " is not an SQLite database. restoredatabase takes a copy of the database, such as the one backup wrote. The file of the labels of a backup goes to importwallet")
     copy <- liftEitherIO $ databaseToRestore file
     itself <- liftIO $ (==) <$> canonicalizePath file <*> canonicalizePath (databaseFile cfg)

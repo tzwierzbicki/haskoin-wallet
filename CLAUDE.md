@@ -173,3 +173,5 @@ Read a file before any work on what its line names.
   `(the type t'Name')`. In another module: `t'Module.Name'`. Private: `@Name@`.
 - In a Haddock comment, a slash is `\/` and a capitalized word in double quotes
   is `\"Total\"`: `/a/` is italics, and `"Total"` a link to a module.
+- A word in single quotes is a link even inside `@…@` (`'x'` is out of scope in
+  `haskell-dev docs`): give SQL with quoted strings in words, not as code.

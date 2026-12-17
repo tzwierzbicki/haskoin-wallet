@@ -78,6 +78,10 @@ module Haskoin.Wallet.Database
     tablesOf,
     quotedName,
 
+    -- * What runs SQL of a file when it is read
+    SqlOnRead (..),
+    sqlOnReadOf,
+
     -- * Undoing
     undoneAfter,
     undoneIfRefused,
@@ -304,6 +308,11 @@ poolNetworkName pool = cs pool.poolNetwork.name
 -- does not create the file, refuses every write, and runs no migration. It
 -- does not take the lock of the commands. A read runs alongside them, since
 -- every hw database is in WAL mode: persistent sets it as hw opens one.
+--
+-- Writing nothing does not make a file of someone else safe to read. A
+-- view, a virtual table or a generated column of the file runs SQL of its
+-- author as soon as a statement reads it, so a reader of such a file
+-- checks its schema first ('sqlOnReadOf'), as show does.
 runDBReadOnly :: (MonadUnliftIO m) => FilePath -> DB m a -> m a
 runDBReadOnly dbFile action = do
   uri <- liftIO $ fileUri dbFile
@@ -412,12 +421,19 @@ replaceRowsFromAttached = do
         ("INSERT INTO main." <> quotedName table <> " (" <> listed <> ") SELECT " <> listed <> " FROM " <> attachedSchema <> "." <> quotedName table)
         []
 
--- | The tables of a schema of the connection, each with its columns in
--- their order, the tables in the order of their names. The tables SQLite
--- keeps for itself are left out.
+-- | The plain tables of a schema of the connection, each with its
+-- columns in their order, the tables in the order of their names. The
+-- tables SQLite keeps for itself are left out, and so are the views and
+-- the virtual tables: hw makes none ('sqlOnReadOf').
+--
+-- They are read from @pragma_table_list@, which gives the kind of each
+-- table, and not from @sqlite_master@, where a virtual table is a table
+-- too. A virtual table of a copy with the columns of a table of hw would
+-- then pass for that table, and its module would run as the restore
+-- reads it.
 tablesOf :: Text -> DB IO [(Text, [Text])]
 tablesOf schema = do
-  tables <- rawSql ("SELECT name FROM " <> schema <> ".sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name") []
+  tables <- rawSql "SELECT name FROM pragma_table_list WHERE schema = ? AND type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name" [PersistText schema]
   forM tables $ \(Single table) -> do
     columns <- rawSql "SELECT name FROM pragma_table_info(?, ?) ORDER BY cid" [PersistText table, PersistText schema]
     return (table, [column | Single column <- columns])
@@ -426,6 +442,52 @@ tablesOf schema = do
 -- between double quotes
 quotedName :: Text -> Text
 quotedName name = "\"" <> Text.replace "\"" "\"\"" name <> "\""
+
+{- What runs SQL of a file when it is read -}
+
+-- | What of a schema makes SQLite run SQL that the author of the file
+-- wrote, as soon as a statement reads it. hw makes none of these, so a
+-- database that holds one was not made by hw.
+--
+-- * A view runs its query. A recursive one never ends.
+--
+-- * A virtual table runs the code of its module, such as FTS5, on the
+--   content of the file.
+--
+-- * A generated column computes its value from its expression as the row
+--   is read: one that writes a character a billion times fills gigabytes
+--   of memory.
+data SqlOnRead
+  = -- | A view, by its name
+    ViewOnRead !Text
+  | -- | A virtual table, by its name
+    VirtualTableOnRead !Text
+  | -- | A generated column, by the name of its table and its own name
+    GeneratedColumnOnRead !Text !Text
+  deriving (Eq, Show)
+
+-- | The views, the virtual tables and the generated columns of a schema
+-- of the connection, in the order of their names: the views and the
+-- virtual tables first, then the generated columns. hw reads a database
+-- file of someone else only when there is none ("Haskoin.Wallet.Database.File").
+--
+-- Only the pragmas of SQLite are read, which run nothing of the file.
+-- @pragma_table_list@ gives a view even when the table it reads is
+-- missing. It also gives the tables of FTS5, of the kind @shadow@, which
+-- are plain tables of the virtual table it gives too. @pragma_table_xinfo@
+-- marks a generated column as hidden, 2 or 3, where @pragma_table_info@
+-- leaves it out.
+sqlOnReadOf :: Text -> DB IO [SqlOnRead]
+sqlOnReadOf schema = do
+  objects <- rawSql "SELECT name, type FROM pragma_table_list WHERE schema = ? AND type IN ('view', 'virtual') ORDER BY name" [PersistText schema]
+  generated <-
+    rawSql
+      "SELECT s.name, x.name FROM pragma_table_list AS s JOIN pragma_table_xinfo(s.name, s.schema) AS x \
+      \WHERE s.schema = ? AND s.type = 'table' AND x.hidden <> 0 ORDER BY s.name, x.cid"
+      [PersistText schema]
+  return $
+    [if kind == ("view" :: Text) then ViewOnRead name else VirtualTableOnRead name | (Single name, Single kind) <- objects]
+      <> [GeneratedColumnOnRead table column | (Single table, Single column) <- generated]
 
 {- Undoing -}
 

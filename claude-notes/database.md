@@ -23,3 +23,10 @@ The schema of the SQLite database and the queries on it.
   read it the other way round, the whole second table for each row. Pin the
   plan in `DatabaseSpec` (`queryPlanOf`), and nest a second `exists` in place
   of the join to settle the order, as `txKept` in `Database/Tag.hs` does.
+
+## A database file of someone else
+
+- A view, a virtual table or a generated column runs the SQL of the file as
+  a table is read. Check `sqlOnReadOf` (`Database.hs`) before any read, as
+  `databaseRead` (`Database/File.hs`) does. List tables from `pragma_table_list`
+  (`tablesOf`): `sqlite_master` gives a virtual table the type `table`.

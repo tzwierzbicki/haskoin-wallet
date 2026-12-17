@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | A database file as show shows it: the wallets and the portfolios of a
@@ -42,6 +43,28 @@
 -- is, and a file of labels named .sqlite by mistake is still read as a
 -- file of labels.
 --
+-- = What is checked first
+--
+-- A database file may come from someone else: a backup that was out of
+-- the hands of the user, on a USB key or in a shared folder. A table of
+-- such a file may be a view, a virtual table or a table with a generated
+-- column under the name of a table of hw. SQLite then runs the SQL of
+-- the author of the file as hw reads the table: a recursive view never
+-- ends, and a view or a generated column fills gigabytes of memory from
+-- a file of a few kilobytes. hw makes none of these, so a file that holds
+-- one is refused as no database of hw, before any of its tables is read
+-- ('Haskoin.Wallet.Database.sqlOnReadOf'). That check reads the pragmas
+-- of SQLite alone, which run nothing of the file.
+--
+-- @PRAGMA trusted_schema = OFF@ was turned down: it keeps a view from
+-- calling the functions SQLite marks as unsafe, but a view still runs its
+-- query, a recursive one too, and a generated column still computes its
+-- value.
+--
+-- show reads a database file apart from the database of hw
+-- ("Haskoin.Wallet.Commands.Show"). It holds no lock of that database
+-- while it reads, and it runs when that database is damaged.
+--
 -- = How it is read
 --
 -- Through a connection that writes nothing and runs no migration
@@ -70,6 +93,7 @@ module Haskoin.Wallet.Database.File
   ( -- * Telling a database file
     databaseHeaderLength,
     startsDatabase,
+    isDatabaseFile,
 
     -- * What a database file holds
     DatabaseShown (..),
@@ -91,10 +115,12 @@ import Data.Aeson.Types (Object, Pair, Parser)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as BS
+import Data.String.Conversions (cs)
 import Database.Sqlite (Error (..), SqliteException (..))
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Migration (StoredVersion (..), latestDatabaseVersion, storedVersion)
 import Haskoin.Wallet.Database.Portfolio (WalletShown, walletsShown)
+import Haskoin.Wallet.FileIO (readFileStart)
 import UnliftIO.Exception (tryAny)
 
 {- Telling a database file -}
@@ -112,6 +138,14 @@ databaseHeaderLength = BS.length databaseHeader
 -- | Whether the bytes a file starts with are those of an SQLite database
 startsDatabase :: ByteString -> Bool
 startsDatabase = (databaseHeader `BS.isPrefixOf`)
+
+-- | Whether a file is an SQLite database, by its first bytes alone
+-- ('startsDatabase'), or why they could not be read. show tells a
+-- database file with it, and restoredatabase refuses any other file. hw
+-- lets show of a database file run on a damaged database of hw with it
+-- too ("Haskoin.Wallet.Commands").
+isDatabaseFile :: FilePath -> IO (Either String Bool)
+isDatabaseFile file = fmap startsDatabase <$> readFileStart databaseHeaderLength file
 
 {- What a database file holds -}
 
@@ -155,13 +189,30 @@ readerCommand ReadToShow = "show"
 readerCommand ReadToRestore = "restoredatabase"
 
 -- | Read the wallets and the portfolios of a database file for a
--- command, without changing the file
+-- command, without changing the file. A file whose schema would run SQL
+-- of its own as it is read is refused before any of its tables is read
+-- ('runsNoSql').
 databaseRead :: DatabaseReader -> FilePath -> IO (Either String DatabaseShown)
 databaseRead reader file = do
-  result <- tryAny (runDBReadOnly file (runExceptT (heldBy reader)))
+  result <- tryAny (runDBReadOnly file (runExceptT (runsNoSql >> heldBy reader)))
   return $ first refused (either (Left . failureReason) id result)
   where
     refused reason = "The SQLite database " <> file <> " cannot be " <> readerVerb reader <> ": " <> reason
+
+-- | Refuse a database whose schema holds a view, a virtual table or a
+-- generated column, the first one found, since no database of hw holds
+-- one and SQLite would run its SQL as hw reads it
+runsNoSql :: ExceptT String (DB IO) ()
+runsNoSql = do
+  found <- lift (sqlOnReadOf "main")
+  case found of
+    object : _ -> throwError (refusal object <> ", which no database of hw holds, so it is not a database of hw")
+    [] -> return ()
+  where
+    refusal = \case
+      ViewOnRead name -> "its " <> cs name <> " is a view"
+      VirtualTableOnRead name -> "its " <> cs name <> " is a virtual table"
+      GeneratedColumnOnRead table column -> "its column " <> cs table <> "." <> cs column <> " is a generated column"
 
 -- | The wallets and the portfolios of the database of the connection,
 -- when it is at the format version of this hw, or why it is not read.

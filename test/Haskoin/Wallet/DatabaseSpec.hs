@@ -6,14 +6,16 @@
 module Haskoin.Wallet.DatabaseSpec (spec) where
 
 import Conduit (runConduit, sinkList, (.|))
+import Control.Monad.Except (runExceptT)
 import Control.Monad.IO.Class (liftIO)
+import Control.Monad.Trans (lift)
 import qualified Data.ByteString as BS
 import Data.Default (def)
 import qualified Data.Serialize as S
 import Data.Text (Text)
 import qualified Data.Text as Text
 import Database.Esqueleto.Legacy (renderQuerySelect, val)
-import Database.Persist.Sql (PersistValue (..), rawQuery, toSqlKey)
+import Database.Persist.Sql (PersistValue (..), rawExecute, rawQuery, toSqlKey)
 import Haskoin
 import qualified Haskoin.Store.Data as Store
 import Haskoin.Util.Arbitrary (IdentityTests (..), JsonBox (..), testIdentity)
@@ -25,12 +27,14 @@ import Haskoin.Wallet.Database.Coin (accountCoinsQuery)
 import Haskoin.Wallet.Database.Tag (TagFilter (..), TxTagFilter (..), coinAtKept)
 import Haskoin.Wallet.Database.TxInfo (Standing (..), amountsThroughQuery, blockSummariesQuery, liveAmountsQuery, liveSummariesQuery, settledSummariesQuery, standingBytes, unconfirmedSummariesQuery)
 import Haskoin.Wallet.TestUtils
+import System.FilePath ((</>))
 import Test.Hspec
 
 spec :: Spec
 spec = do
   keysSpec
   indexesSpec
+  attachedCopySpec
   -- A key reads back as it was written, in its hexadecimal form
   testIdentity def {jsonTests = [JsonBox arbitraryKeyBytes]}
 
@@ -52,6 +56,24 @@ keysSpec =
       outpointBytes outpoint `shouldSatisfy` (>= outpointBytes (OutPoint (fakeTxHash 1) minBound))
       outpointBytes outpoint `shouldSatisfy` (<= outpointBytes (OutPoint (fakeTxHash 1) maxBound))
       outpointBytes (OutPoint (fakeTxHash 2) 0) `shouldSatisfy` (> outpointBytes (OutPoint (fakeTxHash 1) maxBound))
+
+-- | The rows of a copy that restoredatabase puts in place of those of
+-- the database, through the copy attached to its connection
+attachedCopySpec :: Spec
+attachedCopySpec =
+  describe "A copy attached to put its rows in place of those of the database" $ do
+    -- A virtual table of FTS5 with the five columns of the table of the
+    -- wallets, in their order. SQLite lists it as a table in sqlite_master,
+    -- beside the tables of FTS5, whose names differ.
+    it "is refused when a table of hw is a virtual table there, even with the same columns" $
+      inScratchDirectory $ \dir -> do
+        cfg <- versionedWalletIn dir (return ())
+        let copy = dir </> "copy.sqlite"
+        preparedDatabase copy . lift $ do
+          rawExecute "drop table d_b_wallet" []
+          rawExecute "create virtual table d_b_wallet using fts5(id, \"index\", fingerprint, description, created)" []
+        runDBWithAttached cfg copy (runExceptT replaceRowsFromAttached)
+          `shouldReturn` Left "its table d_b_wallet is not the one of this hw, so it was made by another build of hw"
 
 indexesSpec :: Spec
 indexesSpec =
