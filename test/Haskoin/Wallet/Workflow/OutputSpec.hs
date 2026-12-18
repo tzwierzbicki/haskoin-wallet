@@ -28,7 +28,7 @@ import qualified Data.ByteString as BS
 import qualified Data.ByteString.Lazy as BL
 import Data.Char (isHexDigit)
 import Data.IORef (modifyIORef)
-import Data.List (isInfixOf)
+import Data.List (elemIndex, findIndex, isInfixOf)
 import Data.Text (Text)
 import qualified Data.Text as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
@@ -1020,9 +1020,9 @@ pendingListSpec =
         switchTo home 0 1
         run <- hw home ["pendingtxs", "--verbose"] []
         filter (\l -> any (`Text.isPrefixOf` l) ["  From", "  To", "  Change"]) (Text.lines (runOut run))
-          `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0",
-                       "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00020000 btc  bip44/0/0 of portfolio1",
-                       "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00027740 btc  bip44/1/0 of portfolio0"
+          `shouldBe` [ "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00020000 btc  bip44/0/0 of portfolio1",
+                       "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00027740 btc  bip44/1/0 of portfolio0",
+                       "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0"
                      ]
 
     -- The same payment while portfolio0, which pays it, is active
@@ -1032,9 +1032,9 @@ pendingListSpec =
         _ <- answer home ["preparetx", fixedTo account1Addr "0.0002", "--fee-rate", "10"] []
         run <- hw home ["pendingtxs", "--verbose"] []
         filter (\l -> any (`Text.isPrefixOf` l) ["  From", "  To", "  Change"]) (Text.lines (runOut run))
-          `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
-                       "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00020000 btc  bip44/0/0 of portfolio1",
-                       "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00027740 btc  bip44/1/0"
+          `shouldBe` [ "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00020000 btc  bip44/0/0 of portfolio1",
+                       "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00027740 btc  bip44/1/0",
+                       "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0"
                      ]
 
     it "take two lines each without --verbose" $
@@ -1746,9 +1746,9 @@ sectionsSpec =
         run <- hw home ["show", nosig] []
         filter (\l -> any (`Text.isPrefixOf` l) ["  Portfolio", "  From", "  To", "  Change"]) (Text.lines (runOut run))
           `shouldBe` [ "  Portfolio: portfolio0 of wallet0, not the active portfolio0 of wallet1",
-                       "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0 of wallet0",
                        "  To       : 1ExqWGU8LFmemQzHVq6DszGDa3j2K1CsR2  0.00020000 btc  bip44/0/0 of portfolio0 of wallet1",
-                       "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00027740 btc  bip44/1/0 of portfolio0 of wallet0"
+                       "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00027740 btc  bip44/1/0 of portfolio0 of wallet0",
+                       "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0 of wallet0"
                      ]
 
 {- The answer of sync -}
@@ -1958,6 +1958,26 @@ beforeQuestionPagerSpec = do
         _ <- hwAtKeyboardOfRows 10 environment home ["signtx", nosig] [("Mnemonic", encodeUtf8 (Text.unlines seedOnce))]
         (_, shown) <- kept home
         shown `shouldSatisfy` elem "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00020000 btc"
+
+    -- The wallet spends its 10 coins of 5000 to pay 5 addresses 9000 each,
+    -- at 1 satoshi a byte. 10 inputs × 148 bytes + 6 outputs × 34 bytes +
+    -- 10 bytes = 1694 bytes, so the fee is 1694. The change is 50000 -
+    -- 45000 - 1694 = 3306. The view takes 25 lines: 9 of fields, 10 of
+    -- coins, 5 of recipients and the change.
+    it "has the recipients and the change on the first screen, before the coins it spends" $
+      withChain coinsAtManyAddresses $ \home _ -> do
+        synced home
+        environment <- pagerOfTests home
+        let payees = [fixedTo (otherAddr i) "0.00009" | i <- [0 .. 4]]
+        _ <- hwAtKeyboardOfRows 24 environment home (["send"] <> payees <> ["--fee-rate", "1"]) [("Mnemonic", encodeUtf8 (Text.unlines seedOnce))]
+        (_, shown) <- kept home
+        let toLine = "  To       : 191J7K3FaXXyM7C9ceSMRsJNF6aWCvvf1Q  0.00009000 btc"
+            changeLine = "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00003306 btc  bip44/1/0"
+            firstScreen = take 23 shown
+        length shown `shouldSatisfy` (>= 25)
+        firstScreen `shouldSatisfy` elem toLine
+        firstScreen `shouldSatisfy` elem changeLine
+        findIndex (Text.isPrefixOf "  From     : ") shown `shouldSatisfy` (> elemIndex changeLine shown)
 
     -- A mnemonic pasted while the pager is open is keys for less: in
     -- its secure mode, no key runs a shell or writes a file

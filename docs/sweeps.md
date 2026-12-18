@@ -61,8 +61,8 @@ Private keys (WIF, minikey or hex, separated by spaces):
   Spends   : 0.00030000 btc of coins that are not this portfolio's
   Fee      : 0.00001920 btc, 10 sat/vB
   Lock time: block 800002
-  From     : 1LoVGDgRs9hTfTNJNuXKSpywcbdvwRXpmK  0.00030000 btc
   To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00028080 btc  bip44/0/0
+  From     : 1LoVGDgRs9hTfTNJNuXKSpywcbdvwRXpmK  0.00030000 btc
 
 Sign this sweep and send it to the network? This cannot be undone. [y/N] y
 Sent, txid b6ddfd44eacd18390edf77f67492098e3484bdbeee69a6b85700606ee1add35b
@@ -71,7 +71,7 @@ portfolio0  btc
   total 0.00028080 btc, spendable 0.00000000 btc, unspendable 0.00028080 btc, 1 coin
 ```
 
-Check the sweep at that point: every `From` line, every `To` line and the
+Check the sweep at that point: every `To` line, every `From` line and the
 fee. Any answer but yes stops the command: nothing is signed, and nothing is
 sent. `--yes` signs and sends without the question, for a script, and `sweep`
 shows the sweep all the same. The answer is the txid, since the sweep did not

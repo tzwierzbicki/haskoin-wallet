@@ -771,9 +771,13 @@ pendingRowDoc choice naming paths headed place time info@(TxInfo summary status 
 -- | A transaction with every detail: its first line, then its fields. The
 -- lines given come first: its account in a listing of every account, or its
 -- network in an answer. Its label, if any, follows them. The balance after
--- it, if the listing gives one, follows its fee. Every address it spends
--- from or pays is on a line of its own, in full, with its value, and those
--- of the wallet with their paths, in columns. An address that several
+-- it, if the listing gives one, follows its fee. Every address it pays or
+-- spends from is on a line of its own, in full, with its value, and those
+-- of the wallet with their paths, in columns. They come in three
+-- sections: To, Change, then From. A payment that spends many coins has a
+-- long From, and a view taller than the screen opens in the pager at its
+-- first line: the recipients and the change must be on the first screen,
+-- not below the coins. An address that several
 -- outputs pay has a line for each output ('paidOutputs'). Below an address of the
 -- wallet, its label, and for one it spends from, the labels its coins show,
 -- if any (@addressRow@). A change address is marked as one, except under
@@ -796,9 +800,9 @@ verboseTxDoc paths net unit named balanceM time lockDate info@(TxInfo summary st
               <> [feeField unit summary]
               <> [field 9 "Balance" <> neutralAmount unit balance | Just balance <- [balanceM]]
               <> lockTimeField summary lockDate
-              <> section "From" Nothing True from
               <> section "To" (Just Incoming) True to
               <> section "Change" (Just Incoming) False change
+              <> section "From" Nothing True from
         )
   where
     from = spentFrom info

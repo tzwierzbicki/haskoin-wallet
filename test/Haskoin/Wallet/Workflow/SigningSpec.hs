@@ -1441,9 +1441,9 @@ confirmationSpec =
         take 1 shown `shouldBe` ["from a file        Outgoing     -0.00022260 btc  signed, not sent, 10 sat/vB"]
         filter (\l -> any (`Text.isPrefixOf` l) ["  Portfolio", "  From", "  To", "  Change"]) shown
           `shouldBe` [ "  Portfolio: portfolio0",
-                       "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
                        "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00020000 btc",
-                       "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00027740 btc  bip44/1/0"
+                       "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00027740 btc  bip44/1/0",
+                       "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0"
                      ]
 
     it "sends it when the user answers yes, the --json answer kept clean" $

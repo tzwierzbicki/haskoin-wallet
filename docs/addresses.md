@@ -267,9 +267,9 @@ $ hw show 31676431
   Spends   : 0.00030000 btc of coins that are not this portfolio's
   Fee      : 0.00002260 btc, 10 sat/vB
   Lock time: block 800002
-  From     : 1LoVGDgRs9hTfTNJNuXKSpywcbdvwRXpmK  0.00030000 btc
   To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00010000 btc  bip44/0/0
              1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00017740 btc
+  From     : 1LoVGDgRs9hTfTNJNuXKSpywcbdvwRXpmK  0.00030000 btc
 ```
 
 - **The first line** gives what the portfolio gains or loses, as for every

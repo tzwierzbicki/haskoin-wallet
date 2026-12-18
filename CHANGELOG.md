@@ -241,6 +241,10 @@ Using `hw`:
   parts, and an amount, an address or a label stays whole. A table keeps its
   rows whole and scrolls sideways. In a pipe or a file, the lines are the
   same whatever the terminal.
+- **A transaction shown before a question.** A transaction taller than the
+  terminal goes through the pager before `hw` asks for a mnemonic or a yes.
+  Every view of a transaction lists its recipients and its change before the
+  coins it spends, so the first screen of the pager shows them.
 - **Addresses of the wallet are named by their path**, such as `bip84/0/3`.
   Transactions show them and their labels in blue.
 - **Spreadsheet exports.** `--csv FILE` writes a listing to a CSV file.

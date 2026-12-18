@@ -157,6 +157,8 @@ module Haskoin.Wallet.Workflow.TestUtils
     payment,
     paymentSent,
     paidChain,
+    manyCoins,
+    coinsAtManyAddresses,
     paymentSpent,
     spentChain,
     paymentToPortfolio1,
@@ -198,7 +200,7 @@ import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
 import qualified Data.Text as Text
 import Data.Time (UTCTime)
-import Data.Word (Word64)
+import Data.Word (Word64, Word8)
 import Haskoin
 import Haskoin.Wallet.Cli.Response (Group (..), Response (..), groupAccountRef)
 import Haskoin.Wallet.Database (DBAddress (..))
@@ -1113,6 +1115,18 @@ paymentSent = ([OutPoint (txHash payment) 0], [(20000, Right (otherAddr 0)), (27
 -- | A chain whose block 800000 holds the payment, two blocks below its best
 paidChain :: Chain
 paidChain = Chain 800002 [(payment, Just 800000)]
+
+-- | A chain whose block 800000 holds @n@ payments of 1000 satoshis to the
+-- first receiving address, one coin each, two blocks below its best
+manyCoins :: Word8 -> Chain
+manyCoins n = Chain 800002 [(fundingTx i [(externalAddr 0, 1000)], Just 800000) | i <- [1 .. n]]
+
+-- | A chain whose block 800000 holds one payment of 5000 satoshis to
+-- each of the 10 receiving addresses of the test wallet, 50000 in all. A payment that
+-- spends many of these coins has a long @From@ list, which names each
+-- address once.
+coinsAtManyAddresses :: Chain
+coinsAtManyAddresses = Chain 800002 [(fundingTx 1 [(externalAddr i, 5000) | i <- [0 .. 9]], Just 800000)]
 
 -- | The payment the wallet makes from the coin of 'payment': 40000
 -- satoshis to an address of another wallet,

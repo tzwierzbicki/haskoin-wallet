@@ -307,7 +307,7 @@ gives the txid of the transaction that replaced a dead one, in full.
 A transaction can spend from any number of addresses and pay any number, but a
 file has a fixed number of columns. So the file names three addresses of each
 transaction: the one it spends the most from, the one it pays the most, and
-its change. `--verbose` lists them under From, To and Change. Each has its
+its change. `--verbose` lists them under To, Change and From. Each has its
 value, and its path, label and tags when it is an address of the portfolio.
 When it is an address of the [address book](address-book.md), the label and
 the tags of its contact are in columns of their own: `From contact label`,

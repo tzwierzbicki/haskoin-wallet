@@ -77,13 +77,15 @@ the terminal. Its first lines, with the amount and the fee, would be gone from
 the screen when the question comes. So, when you answer at the keyboard, a
 transaction that is taller than the terminal goes through the pager too. It
 opens at its first line, and the question comes once you quit the pager with
-`q`. A transaction that fits on the terminal is printed as it is, and no pager
-starts. `--no-pager` prints every transaction as it is, and so does a command
-whose answers come from a pipe or a file. `hw` runs `less` in its secure mode
-here (`LESSSECURE`). A key pressed too early, as when you paste a mnemonic
-while the pager is still open, then cannot run a command, open an editor or
-write a file. The same rule applies to everything else that a command shows
-before a question, such as the coins that `bumpfee` offers to add.
+`q`. The recipients and the change come right after the fee, so the first
+screen shows them. The coins that the transaction spends come last. A
+transaction that fits on the terminal is printed as it is, and no pager starts.
+`--no-pager` prints every transaction as it is, and so does a command whose
+answers come from a pipe or a file. `hw` runs `less` in its secure mode here
+(`LESSSECURE`). A key pressed too early, as when you paste a mnemonic while the
+pager is still open, then cannot run a command, open an editor or write a file.
+The same rule applies to everything else that a command shows before a
+question, such as the coins that `bumpfee` offers to add.
 
 **The width of the screen.** On a terminal, `hw` lays out what it prints for
 the width of the terminal, which it reads when the command starts. A view

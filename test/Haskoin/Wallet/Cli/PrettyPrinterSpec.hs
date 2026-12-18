@@ -3250,9 +3250,9 @@ verboseSpec =
                      "  Short id : 00000000",
                      "  Time     : 14 Nov 2023 23:13:20 CET",
                      "  Fee      : 0.00001000 btc, 4.4 sat/vB",
-                     "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
                      "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00040000 btc",
-                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0"
+                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0",
+                     "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0"
                    ]
 
     -- 10000 go to another wallet and 30000 to /0/1, a receiving address
@@ -3260,10 +3260,10 @@ verboseSpec =
     it "lists a receiving address of the portfolio that a payment pays under To, with its path, after the address of the other wallet" $ do
       let info = TxInfo selfPaidSummary (Pending (PendingStatus (fakeTxHash 7) Nothing False False Nothing [])) "" Map.empty Map.empty noTxTags Map.empty [] []
       drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing info))
-        `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
-                     "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00010000 btc",
+        `shouldBe` [ "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00010000 btc",
                      "             1AVj9WSYayTwUd8rS1mTTo4A6CPsS83VTg  0.00030000 btc  bip44/0/1",
-                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0"
+                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0",
+                     "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0"
                    ]
 
     -- The same payment: what leaves the portfolio is what it is for, and
@@ -3277,10 +3277,10 @@ verboseSpec =
     it "lists an address that several outputs pay on a line for each output, with what that output pays" $ do
       let info = TxInfo twoOutputsSummary (Pending (PendingStatus (fakeTxHash 7) Nothing False False Nothing [])) "" Map.empty Map.empty noTxTags Map.empty [] []
       drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing info))
-        `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
-                     "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00025000 btc",
+        `shouldBe` [ "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00025000 btc",
                      "             1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00015000 btc",
-                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0"
+                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0",
+                     "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0"
                    ]
 
     -- In satoshis, "50000 sats" takes 10 characters and "9000 sats" 9:
@@ -3288,9 +3288,9 @@ verboseSpec =
     it "lines up the paths of the addresses of the portfolio after amounts of different widths" $ do
       let info = TxInfo spendSummary (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
       drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitSatoshi [] Nothing (Just seenTimeInCet) Nothing info))
-        `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  50000 sats  bip44/0/0",
-                     "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  40000 sats",
-                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn   9000 sats  bip44/1/0"
+        `shouldBe` [ "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  40000 sats",
+                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn   9000 sats  bip44/1/0",
+                     "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  50000 sats  bip44/0/0"
                    ]
 
     it "gives the txid in full, then its short id, its first 8 digits" $ do
@@ -3320,7 +3320,7 @@ verboseSpec =
     -- "  From     : " takes 13 characters
     it "shows the label of an address of the portfolio, quoted, on the line below, under the address" $ do
       let info = TxInfo spendFromRent (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 2 (drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
+      take 2 (drop 7 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
                      "             \"Rent\""
                    ]
@@ -3331,7 +3331,7 @@ verboseSpec =
     it "shows the tags of an address of the portfolio between brackets, after its label" $ do
       let tags = noTxTags {txAddressTags = Map.fromList [(externalAddr 0, [plainTag coldTag, ShownTag kycTag (Just TagRed)])]}
           info = TxInfo spendFromRent (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty tags Map.empty [] []
-      take 2 (drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
+      take 2 (drop 7 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
                      "             \"Rent\"  [cold] [kyc]"
                    ]
@@ -3489,14 +3489,14 @@ verboseSpec =
     -- The coin spent is of transaction 1, the payment labelled Salary
     it "follows the label of an address spent from with the labels of its coins, after the word from" $ do
       let info = TxInfo spendFromRent (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" (Map.fromList [(fakeTxHash 1, "Salary")]) Map.empty noTxTags Map.empty [] []
-      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info) !! 6)
+      (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info) !! 8)
         `shouldBe` "             \"Rent\"  from \"Salary\""
 
     -- The spending from the first change address, 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn
     it "marks a change address spent from as one, on the line below the address" $ do
       let fromChange = spendSummary {summaryMyInputs = Map.fromList [(internalAddr 0, MyInputs 50000 (legacyPath (Deriv :/ idx 1 :/ idx 0)) "" [OutPoint (fakeTxHash 1) 0])]}
           info = TxInfo fromChange (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 2 (drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
+      take 2 (drop 7 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  From     : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00050000 btc  bip44/1/0",
                      "             change address"
                    ]
@@ -3508,10 +3508,10 @@ verboseSpec =
     it "lists the change of a transaction between addresses of the portfolio under Change, and the address it pays under To" $ do
       let info = txOnChain moveToCold 2 (Store.BlockRef 800001 1) 2 False "move to cold"
       drop 6 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info))
-        `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj          0.00050000 btc  bip44/0/0",
-                     "  To       : bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc  0.00009000 btc  bip84/0/0",
+        `shouldBe` [ "  To       : bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc  0.00009000 btc  bip84/0/0",
                      "             \"Cold storage\"",
-                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn          0.00040000 btc  bip44/1/0"
+                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn          0.00040000 btc  bip44/1/0",
+                     "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj          0.00050000 btc  bip44/0/0"
                    ]
 
     it "names the address such a transaction pays on the second line of the compact view, and counts no other address for its change" $ do
@@ -3529,7 +3529,7 @@ verboseSpec =
 
     it "gives the labels of the coins of an address spent from without a label of its own on the line below" $ do
       let info = TxInfo spendSummary (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" (Map.fromList [(fakeTxHash 1, "Salary")]) Map.empty noTxTags Map.empty [] []
-      take 2 (drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
+      take 2 (drop 7 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
                      "             from \"Salary\""
                    ]
@@ -3538,8 +3538,8 @@ verboseSpec =
     it "shows the addresses the payer of a payment received spends from, without their amounts" $ do
       let info = TxInfo paymentSummary (OnChain (ChainStatus (fakeTxHash 1) (Store.BlockRef 800000 1) (Just seenTime) 3 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
       drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info))
-        `shouldBe` [ "  From     : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
-                     "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0"
+        `shouldBe` [ "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
+                     "  From     : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU"
                    ]
 
     -- The user may be the one who signs it, as in a sweep: 51000 are spent
@@ -3552,7 +3552,7 @@ verboseSpec =
     -- 20000 to /0/0 of the portfolio, 30000 to another wallet
     it "lists every address a payment received pays while it is not sent yet, those of the portfolio first" $ do
       let shown = renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing (txHeldPending splitSummary))
-      dropWhile (not . isPrefixOf "  To") shown
+      takeWhile (not . isPrefixOf "  From") (dropWhile (not . isPrefixOf "  To") shown)
         `shouldBe` [ "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00020000 btc  bip44/0/0",
                      "             1PxH6Yutj49mRAabGvcTxnLkFZCuXDXvRJ  0.00030000 btc"
                    ]
@@ -3573,8 +3573,8 @@ verboseSpec =
       let info = txOnChain splitSummary 1 (Store.BlockRef 800000 1) 3 False ""
       drop 4 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info))
         `shouldBe` [ "  Fee      : 0.00001000 btc, 4.4 sat/vB",
-                     "  From     : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
-                     "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00020000 btc  bip44/0/0"
+                     "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00020000 btc  bip44/0/0",
+                     "  From     : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU"
                    ]
 
     -- 50000 paid + 1000 of fee = 51000 spent, which the portfolio neither
@@ -3587,8 +3587,8 @@ verboseSpec =
     it "lists what an external transaction spends and pays, each address with its amount" $ do
       drop 3 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing Nothing Nothing (txOfFile externalSummary)))
         `shouldBe` [ "  Fee      : 0.00001000 btc, 4.4 sat/vB",
-                     "  From     : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00051000 btc",
-                     "  To       : 1PxH6Yutj49mRAabGvcTxnLkFZCuXDXvRJ  0.00050000 btc"
+                     "  To       : 1PxH6Yutj49mRAabGvcTxnLkFZCuXDXvRJ  0.00050000 btc",
+                     "  From     : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00051000 btc"
                    ]
 
     -- The wallet does not hold it, so it has no time for it. "from a
@@ -3607,7 +3607,7 @@ verboseSpec =
     it "puts each address of a section on a line of its own, under the first" $ do
       let twoPaid = spendSummary {summaryOtherOutputs = Map.fromList [(otherAddr 0, 30000), (otherAddr 1, 10000)]}
           info = TxInfo twoPaid (OnChain (ChainStatus (fakeTxHash 2) (Store.BlockRef 800001 1) (Just seenTime) 2 False [])) "" Map.empty Map.empty noTxTags Map.empty [] []
-      take 2 (drop 6 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
+      take 2 (drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing info)))
         `shouldBe` [ "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00030000 btc",
                      "             1PxH6Yutj49mRAabGvcTxnLkFZCuXDXvRJ  0.00010000 btc"
                    ]
@@ -4365,27 +4365,27 @@ otherPortfolioSpec = do
     -- portfolio0 is active and pays: its own paths are alone
     it "names the portfolio of the address it pays after the path of that address" $
       drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing transfer))
-        `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
-                     "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1",
-                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0"
+        `shouldBe` [ "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1",
+                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0",
+                     "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0"
                    ]
 
     -- "  To       : " takes 13 characters
     it "shows the label the address has in its portfolio, quoted, on the line below, under the address" $
-      take 2 (drop 6 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing transfer {txInfoElsewhere = inPortfolio1 "Savings"})))
+      take 2 (drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing transfer {txInfoElsewhere = inPortfolio1 "Savings"})))
         `shouldBe` [ "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1",
                      "             \"Savings\""
                    ]
 
     it "names the wallet of the other portfolio in a database of several wallets" $ do
       let inWallet2 = Map.fromList [(account1Addr, HeldElsewhere otherRef (legacyPath (Deriv :/ idx 0 :/ idx 0)) "")]
-      (renderedLines (verboseTxDoc (activePaths WithWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing transfer {txInfoElsewhere = inWallet2}) !! 6)
+      (renderedLines (verboseTxDoc (activePaths WithWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing transfer {txInfoElsewhere = inWallet2}) !! 5)
         `shouldBe` "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1 of wallet2"
 
     -- The other portfolio is portfolio1 of wallet0. Its name alone would
     -- read as the portfolio1 of any wallet.
     it "names wallet0 after the other portfolio too in a database of several wallets" $
-      (renderedLines (verboseTxDoc (activePaths WithWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing transfer) !! 6)
+      (renderedLines (verboseTxDoc (activePaths WithWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing transfer) !! 5)
         `shouldBe` "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1 of wallet0"
 
     -- portfolio1 is active, and the transfer is of portfolio0, which pays
@@ -4394,18 +4394,18 @@ otherPortfolioSpec = do
     it "names the portfolio after every path when another portfolio is active, the active one too" $ do
       shown <- txAnswerDoc WithoutWallets btc (Just (SeenFrom mainPortfolioRef (Just portfolio1Ref))) (DefaultUnit UnitBitcoin) transfer
       drop 8 (renderedLines shown)
-        `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0",
-                     "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1",
-                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0 of portfolio0"
+        `shouldBe` [ "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1",
+                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0 of portfolio0",
+                     "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0"
                    ]
 
     -- An answer read back from JSON, which leaves the active portfolio out
     it "leaves the paths of its own portfolio alone when the answer does not know the active portfolio" $ do
       shown <- txAnswerDoc WithoutWallets btc (Just (SeenFrom mainPortfolioRef Nothing)) (DefaultUnit UnitBitcoin) transfer
       drop 8 (renderedLines shown)
-        `shouldBe` [ "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
-                     "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1",
-                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0"
+        `shouldBe` [ "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1",
+                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0",
+                     "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0"
                    ]
 
   describe "A payment received from another portfolio of the wallet, with every detail" $
@@ -4415,8 +4415,8 @@ otherPortfolioSpec = do
     it "gives what the address of the other portfolio spends, and names its portfolio after its path" $ do
       let received = TxInfo paymentSummary {summaryOtherInputs = Map.fromList [(account1Addr, 51000)]} (OnChain (ChainStatus (fakeTxHash 1) (Store.BlockRef 800000 1) (Just seenTime) 3 False [])) "" Map.empty (inPortfolio1 "") noTxTags Map.empty [] []
       drop 5 (renderedLines (verboseTxDoc (activePaths WithoutWallets) btc UnitBitcoin [] Nothing (Just seenTimeInCet) Nothing received))
-        `shouldBe` [ "  From     : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00051000 btc  bip44/0/0 of portfolio1",
-                     "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0"
+        `shouldBe` [ "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
+                     "  From     : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00051000 btc  bip44/0/0 of portfolio1"
                    ]
 
   -- portfolio0 of wallet0 pays portfolio1 of wallet2, which is active.
@@ -4433,9 +4433,9 @@ otherPortfolioSpec = do
       shown <- txAnswerDoc WithWallets btc (Just (SeenFrom mainPortfolioRef (Just otherRef))) (DefaultUnit UnitBitcoin) transfer {txInfoElsewhere = toWallet2}
       placing shown
         `shouldBe` [ "  Portfolio: portfolio0 of wallet0, not the active portfolio1 of wallet2",
-                     "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0 of wallet0",
                      "  To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1 of wallet2",
-                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0 of portfolio0 of wallet0"
+                     "  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0 of portfolio0 of wallet0",
+                     "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0 of wallet0"
                    ]
 
     -- The view of the portfolio that is paid, the active one: its own
@@ -4448,8 +4448,8 @@ otherPortfolioSpec = do
       shown <- txAnswerDoc WithWallets btc (Just (SeenFrom otherRef (Just otherRef))) (DefaultUnit UnitBitcoin) received
       placing shown
         `shouldBe` [ "  Portfolio: portfolio1 of wallet2",
-                     "  From     : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00051000 btc  bip44/0/0 of portfolio0 of wallet0",
-                     "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0"
+                     "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
+                     "  From     : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00051000 btc  bip44/0/0 of portfolio0 of wallet0"
                    ]
 
   describe "A payment to another portfolio of the wallet, in a listing" $ do
@@ -4516,8 +4516,8 @@ otherPortfolioSpec = do
       doc <- chunkDoc (DefaultUnit UnitBitcoin) Verbose WithoutWallets (TagWidths 12 12 12) (ChunkAt True True False) (ResponsePendingTxs (Just portfolio1Ref) [(mainPlace, moved)])
       filter (Text.isInfixOf "bip44" . Text.pack) (renderedLines doc)
         `shouldBe` [ "  Types    : bip44",
-                     "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0",
-                     "  To       : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00049000 btc  bip44/1/0 of portfolio0"
+                     "  To       : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00049000 btc  bip44/1/0 of portfolio0",
+                     "  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0"
                    ]
 
   -- spendableCoinRow is a coin of portfolio0, and portfolio1 is active
@@ -4883,10 +4883,10 @@ addressBookSpec = do
 
     -- The payment received was paid from the address of the landlord
     it "is named among the addresses a payment received was paid from" $
-      verboseFrom "  From" (withContact landlordContact paidByLandlord)
-        `shouldBe` [ "  From     : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
-                     "             \"Landlord\"",
-                     "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0"
+      verboseFrom "  To" (withContact landlordContact paidByLandlord)
+        `shouldBe` [ "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0",
+                     "  From     : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
+                     "             \"Landlord\""
                    ]
 
     it "leaves the address of a stranger without a line below it" $
@@ -5259,15 +5259,15 @@ screenSpec = do
                      "  Time     : 14 Nov 2023 23:13:20 CET",
                      "  Fee      : 0.00001000 btc, 4.4 sat/vB",
                      "  Balance  : 0.01208000 btc",
-                     "  From     :",
-                     "    1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj",
-                     "      0.00050000 btc  bip44/0/0",
                      "  To       :",
                      "    1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
                      "      0.00040000 btc",
                      "  Change   :",
                      "    17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn",
-                     "      0.00009000 btc  bip44/1/0"
+                     "      0.00009000 btc  bip44/1/0",
+                     "  From     :",
+                     "    1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj",
+                     "      0.00050000 btc  bip44/0/0"
                    ]
 
     -- The title and its three amounts take 89 columns

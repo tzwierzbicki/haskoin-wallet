@@ -422,15 +422,15 @@ $ hw show a1075db5
   Time     : 14 Nov 2023 23:13:20 CET
   Fee      : 0.00001000 btc, 4.4 sat/vB
   Lock time: block 800002
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
   To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1
   Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
 
 14 Nov 2023 23:13  Incoming     +0.00040000 btc  2 confirmations
   Portfolio: portfolio1, not the active portfolio0
   ...
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0
   To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0
 ```
 
 `show` gives the view of each portfolio that the payment concerns, the view of
@@ -445,15 +445,15 @@ $ hw show a1075db5
 14 Nov 2023 23:13  Outgoing     -0.00041000 btc  2 confirmations
   Portfolio: portfolio0, not the active portfolio1
   ...
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0
   To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0 of portfolio1
   Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0 of portfolio0
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0
 
 14 Nov 2023 23:13  Incoming     +0.00040000 btc  2 confirmations
   Portfolio: portfolio1
   ...
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0
   To       : 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo  0.00040000 btc  bip44/0/0
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0
 ```
 
 An address of another portfolio is blue on a terminal, like every address of
@@ -517,15 +517,15 @@ $ hw show c3e5a7b9
 14 Nov 2023 23:13  Outgoing     -0.00041000 btc  2 confirmations
   Portfolio: portfolio0 of wallet0, not the active portfolio0 of wallet1
   ...
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0 of wallet0
   To       : 1ExqWGU8LFmemQzHVq6DszGDa3j2K1CsR2  0.00040000 btc  bip44/0/0 of portfolio0 of wallet1
   Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00009000 btc  bip44/1/0 of portfolio0 of wallet0
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0 of wallet0
 
 14 Nov 2023 23:13  Incoming     +0.00040000 btc  2 confirmations
   Portfolio: portfolio0 of wallet1
   ...
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0 of wallet0
   To       : 1ExqWGU8LFmemQzHVq6DszGDa3j2K1CsR2  0.00040000 btc  bip44/0/0
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0 of portfolio0 of wallet0
 ```
 
 These cases do not follow the count of the wallets in the database:

@@ -1077,9 +1077,8 @@ commandLineSpec = do
         run <- hw home ("--bash-completion-enriched" : tabAfter ["lockcoin", short <> ":"]) []
         runOut run `shouldBe` Text.pack (short <> ":0\n" <> short <> ":1\n")
 
-    -- Twenty-one payments to the first receiving address, one coin each
-    let manyCoins n = Chain 800002 [(fundingTx i [(externalAddr 0, 1000)], Just 800000) | i <- [1 .. n]]
-        coinOf i = Text.unpack (txHashToHex (txHash (fundingTx i [(externalAddr 0, 1000)])))
+    -- The coin of payment i of manyCoins
+    let coinOf i = Text.unpack (txHashToHex (txHash (fundingTx i [(externalAddr 0, 1000)])))
 
     it "offers nothing when more than twenty coins start with the word typed" $
       withChain (manyCoins 21) $ \home _ -> do

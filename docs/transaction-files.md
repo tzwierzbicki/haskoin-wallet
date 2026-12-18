@@ -167,9 +167,9 @@ from a file        Outgoing     -0.00022260 btc  not signed, 10 sat/vB
   Warning  : A wallet restored from the mnemonic with a gap of 20 does not find
              bip44/1/30: no address of its chain is in use before it.
   Fee      : 0.00002260 btc, 10 sat/vB
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
   To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00020000 btc
   Change   : 1FvxFVrn5AQdyUUbZKVBKqHtD6cfaGNx5r  0.00027740 btc  bip44/1/30
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
 ```
 
 When an address of the chain is in use before the output, the line names it:
@@ -226,8 +226,8 @@ from a file        Outgoing     -0.00050000 btc  signed, not sent, 52.3 sat/vB
              transaction 89c70fb2 spends already: once this one is sent,
              89c70fb2 can no longer be sent.
   Fee      : 0.00010000 btc, 52.3 sat/vB
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
   To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00040000 btc
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
 ```
 
 The line names the coin and the pending transaction by their
@@ -315,9 +315,9 @@ from a file        Outgoing     -0.00022260 btc  not signed, 10 sat/vB
              which hw never writes: the transaction was made or changed outside
              hw.
   Fee      : 0.00002260 btc, 10 sat/vB
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
   To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00020000 btc
   Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00027740 btc  bip44/1/0
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
 ```
 
 When several inputs have a relative lock, the line gives the longest one of

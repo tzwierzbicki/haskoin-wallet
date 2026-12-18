@@ -55,8 +55,8 @@ import Prettyprinter (Doc, align, annotate, fillSep, flatAlt, group, hcat, line,
 -- wallet too. It is blue like the others. Blue says whose the address is.
 -- That is the first thing a user asks of an address a transaction pays.
 -- An address of theirs needs no check. A stranger's must be checked
--- against what the payee gave. The field the address is under, From, To
--- or Change, says what the transaction does with it.
+-- against what the payee gave. The field the address is under, To, Change
+-- or From, says what the transaction does with it.
 --
 -- A payment to another portfolio then shows every address in blue. So
 -- does a payment between the addresses of one portfolio. Both mean that

@@ -84,9 +84,9 @@ $ hw send 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU:0.0002 --fee-rate 10 --label "rent 
   Created  : 13 Nov 2026 17:45:20 CET
   Fee      : 0.00002260 btc, 10 sat/vB
   Lock time: block 799947
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
   To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00020000 btc
   Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00027740 btc  bip44/1/0
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
 
 Typing the mnemonic signs this transaction and sends it to the network. This
 cannot be undone.
@@ -266,8 +266,8 @@ $ hw sendall 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU --fee-rate 10 --label "closing t
   Created  : 14 Nov 2026 23:21:57 CET
   Fee      : 0.00001920 btc, 10 sat/vB
   Lock time: block 800002
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
   To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00048080 btc
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
 
 1 coin stays in the portfolio:
 
@@ -555,12 +555,12 @@ Prepare the transaction anyway? [y/N] y
   Created  : 17 Nov 2026 12:42:03 CET
   Fee      : 0.00003740 btc, 10 sat/vB
   Lock time: block 800002
+  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00060000 btc
+  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00016260 btc  bip44/1/0
   From     : 1AVj9WSYayTwUd8rS1mTTo4A6CPsS83VTg  0.00030000 btc  bip44/0/1
              [p2p]
              1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
              [kyc]
-  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00060000 btc
-  Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00016260 btc  bip44/1/0
 
 Next, sign it:
   hw signtx e0a970a1
@@ -629,10 +629,10 @@ $ hw preparetx 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU:0.0002 --tag-change --fee-rate
   Created  : 16 Nov 2026 21:52:25 CET
   Fee      : 0.00002260 btc, 10 sat/vB
   Lock time: block 800002
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
-             [kyc]
   To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00020000 btc
   Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00027740 btc  bip44/1/0
+             [kyc]
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
              [kyc]
 
 Next, sign it:
@@ -725,10 +725,10 @@ $ hw preparetx 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU:0.0002 1AVj9WSYayTwUd8rS1mTTo4
   Created  : 28 Nov 2026 01:27:41 CET
   Fee      : 0.00002600 btc, 10 sat/vB
   Lock time: block 800002
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
   To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00020000 btc
              1AVj9WSYayTwUd8rS1mTTo4A6CPsS83VTg  0.00010000 btc  bip44/0/1
   Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00017400 btc  bip44/1/0
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
 
 Next, sign it:
   hw signtx 60026705
@@ -786,10 +786,10 @@ $ hw preparetx 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU:0.0002 1JCq8Aa9d9rg4T4XV93RV3D
   Created  : 26 Nov 2026 19:59:47 CET
   Fee      : 0.00002600 btc, 10 sat/vB
   Lock time: block 800002
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
   To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00020000 btc
              1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00010000 btc
   Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00017400 btc  bip44/1/0
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
 
 Next, sign it:
   hw signtx 0c5868e9
@@ -981,8 +981,8 @@ $ hw preparesendall 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU --coin ad862988:0 --coin 
   Created  : 14 Nov 2026 23:21:57 CET
   Fee      : 0.00001920 btc, 10 sat/vB
   Lock time: block 800002
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
   To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00048080 btc
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
 
 4 coins stay in the portfolio:
 
@@ -1129,9 +1129,9 @@ $ hw broadcast 89c70fb2
   Created  : 22 Nov 2026 23:15:34 CET
   Fee      : 0.00002260 btc, 10 sat/vB
   Lock time: block 800002
-  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
   To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00020000 btc
   Change   : 17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn  0.00027740 btc  bip44/1/0
+  From     : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00050000 btc  bip44/0/0
 Send this transaction to the network? This cannot be undone. [y/N] y
 Sent, txid 89c70fb28c9c6d302c3c623e1050e0e1e357686c4101d905f65772d2f274db14
 

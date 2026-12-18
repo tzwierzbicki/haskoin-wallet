@@ -110,9 +110,9 @@ sweepSpec =
         let beforeKeys = fst (Text.breakOn "Private keys" (runErr run))
         filter (\l -> any (`Text.isPrefixOf` l) ["  Spends", "  From", "  To", "     "]) (Text.lines beforeKeys)
           `shouldBe` [ "  Spends   : 0.00030000 btc of coins that are not this portfolio's",
-                       "  From     : 1LoVGDgRs9hTfTNJNuXKSpywcbdvwRXpmK  0.00030000 btc",
                        "  To       : 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj  0.00010000 btc  bip44/0/0",
-                       "             1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00017740 btc"
+                       "             1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00017740 btc",
+                       "  From     : 1LoVGDgRs9hTfTNJNuXKSpywcbdvwRXpmK  0.00030000 btc"
                      ]
 
     -- 1ExqWGU8LFmemQzHVq6DszGDa3j2K1CsR2 holds nothing on this chain. The
