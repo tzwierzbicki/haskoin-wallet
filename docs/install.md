@@ -159,7 +159,9 @@ library that goes into `hw`.
 
 The script writes `dist-static/hw`, and `scripts/static-build.sh DIRECTORY`
 writes `DIRECTORY/hw`. Each run compiles all of `hw`, which takes a few
-minutes. The script fails if the new `hw` still loads one of the libraries.
+minutes. The script fails if the new `hw` still loads one of the libraries,
+or if it does not bind its calls into glibc when it starts (`BIND_NOW`, which
+`package.yaml` asks of the linker).
 Its last line says where the file runs:
 
 ```console

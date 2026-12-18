@@ -73,6 +73,10 @@ are in the working notes of `CLAUDE.md`.
   runs containers" (`NoChains`, `onChains`): run the named group with `--match`,
   or `Regtest --jobs 4`. Only no Podman, testbed on Docker or `HW_NO_REGTEST`
   leaves them pending.
+- The same, with "pasta failed ... Address already in use" (three whole runs
+  of December 2026): Podman picked the host port when it made the pod, and
+  another process took it before the pod started. testbed retries no such pod.
+  Run the group again.
 - `startAgain` starts again only a chain marked changed (`touch`): by `rpc`
   not in `readOnly`, a container replaced, stopped or started, an `hw` run
   naming its network (`hwRunsFile`), or a non-empty node mempool. A new helper

@@ -291,8 +291,8 @@ library
     , entropy >=0.4.1.6
     , esqueleto >=3.5.10.1
     , filepath >=1.4
-    , haskoin-core >=4.0.0
-    , haskoin-indexer >=0.1.0
+    , haskoin-core >=4.0.0 && <4.1
+    , haskoin-indexer >=0.1.0 && <0.2
     , http-api-data
     , http-client >=0.7
     , http-types >=0.12.3
@@ -311,7 +311,7 @@ library
     , qrcode-core >=0.9.12
     , random >=1.1
     , raw-strings-qq >=1.1
-    , secp256k1-haskell >=2.0.0
+    , secp256k1-haskell >=3.1.2 && <3.2
     , split >=0.2.3.5
     , string-conversions >=0.4.0.1
     , template-haskell
@@ -324,7 +324,7 @@ library
     , unix >=2.8
     , unliftio >=0.2.10
     , unordered-containers >=0.2.10.0
-    , warpy
+    , warpy >=0.1.0 && <0.2
     , zip-archive >=0.4
   default-language: Haskell2010
 
@@ -334,7 +334,7 @@ executable hw
       Paths_haskoin_wallet
   hs-source-dirs:
       app
-  ghc-options: -Wall -threaded
+  ghc-options: -Wall -threaded -rtsopts=ignoreAll -optl-Wl,-z,relro,-z,now
   build-depends:
       Decimal >=0.5.1
     , aeson >=1.4.6.0
@@ -355,8 +355,8 @@ executable hw
     , entropy >=0.4.1.6
     , esqueleto >=3.5.10.1
     , filepath >=1.4
-    , haskoin-core >=4.0.0
-    , haskoin-indexer >=0.1.0
+    , haskoin-core >=4.0.0 && <4.1
+    , haskoin-indexer >=0.1.0 && <0.2
     , haskoin-wallet
     , http-api-data
     , http-client >=0.7
@@ -376,7 +376,7 @@ executable hw
     , qrcode-core >=0.9.12
     , random >=1.1
     , raw-strings-qq >=1.1
-    , secp256k1-haskell >=2.0.0
+    , secp256k1-haskell >=3.1.2 && <3.2
     , split >=0.2.3.5
     , string-conversions >=0.4.0.1
     , template-haskell
@@ -389,7 +389,7 @@ executable hw
     , unix >=2.8
     , unliftio >=0.2.10
     , unordered-containers >=0.2.10.0
-    , warpy
+    , warpy >=0.1.0 && <0.2
     , zip-archive >=0.4
   default-language: Haskell2010
   if flag(static-c-libraries)
@@ -553,8 +553,8 @@ test-suite spec
     , entropy >=0.4.1.6
     , esqueleto >=3.5.10.1
     , filepath >=1.4
-    , haskoin-core >=4.0.0
-    , haskoin-indexer >=0.1.0
+    , haskoin-core >=4.0.0 && <4.1
+    , haskoin-indexer >=0.1.0 && <0.2
     , haskoin-wallet
     , hspec >=2.7.1
     , http-api-data
@@ -576,7 +576,7 @@ test-suite spec
     , qrcode-core >=0.9.12
     , random >=1.1
     , raw-strings-qq >=1.1
-    , secp256k1-haskell >=2.0.0
+    , secp256k1-haskell >=3.1.2 && <3.2
     , split >=0.2.3.5
     , string-conversions >=0.4.0.1
     , template-haskell
@@ -593,7 +593,7 @@ test-suite spec
     , unordered-containers >=0.2.10.0
     , wai >=3.2
     , warp >=3.3
-    , warpy
+    , warpy >=0.1.0 && <0.2
     , zip-archive >=0.4
   default-language: Haskell2010
   build-tool-depends: hspec-discover:hspec-discover, haskoin-wallet:hw

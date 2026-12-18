@@ -14,9 +14,10 @@ nix:
   - pkg-config
 extra-deps:
   # haskoin-core 4.0.0, which holds the data types and the client of the
-  # API of Haskoin Store 3 (Haskoin.Store.*, in haskoin-store-data before),
-  # is not on Hackage yet: a commit of its master stands in for it, and its
-  # Hackage release must replace it. hw depends on no Haskell package of
+  # API of Haskoin Store 3 (Haskoin.Store.*, in haskoin-store-data before):
+  # a commit of its master from before its release on Hackage, which asks
+  # for secp256k1-haskell 3.2. The release must replace it, with the pins
+  # below and the store of the regtests. hw depends on no Haskell package of
   # haskoin-store: the regtests run the program that its Nix flake builds
   # (test/Haskoin/Wallet/RegtestPrograms.hs)
   #
@@ -27,12 +28,12 @@ extra-deps:
   # commit, which haskoin-indexer pins.
   - git: https://github.com/jprupp/haskoin-core.git
     commit: 4801127ab19443ba9cdbde8bfa563a4d08a3fbf2
-  # secp256k1-haskell 3.1.2, which haskoin-core 4.0.0 needs, is not on
-  # Hackage yet either
+  # secp256k1-haskell 3.1.2, which this commit of haskoin-core needs, and
+  # which Hackage does not have
   - git: https://github.com/jprupp/secp256k1-haskell.git
     commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
-  # warpy 0.1.0, on which the client of haskoin-core 4.0.0 is built, is not
-  # on Hackage yet
+  # warpy 0.1.0, on which the client of haskoin-core 4.0.0 is built: a
+  # commit of its master from before its release on Hackage
   - git: https://github.com/jprupp/warpy.git
     commit: ecf9999aa5687b0750b343c04104128814e901d2
   # haskoin-indexer, which runs the indexer of hw (Haskoin.Wallet.Indexer),

@@ -36,6 +36,14 @@ extra-source-files:
   - test/data/tx-signing/README.md
   - test/data/tx-sweep/*.json
   - test/data/tx-sweep/README.md
+# The packages that make the keys, the addresses and the signatures of hw,
+# and that read the answers of the store and of the indexer, have bounds on
+# both sides: haskoin-core, secp256k1-haskell, warpy and haskoin-indexer.
+# Each admits the major version that stack.yaml pins, and no other, so that
+# a build that follows these bounds, and not stack.yaml, takes no version
+# that the tests of hw never ran on. Stack checks the bounds against the
+# pins: a pin of another major version moves its bound too. The other
+# packages come from the resolver, and stay open above.
 dependencies:
   - base >=4.9 && <5
   - aeson >= 1.4.6.0
@@ -69,10 +77,10 @@ dependencies:
   # Haskoin Store 3, which haskoin-store-data held before: its endpoints
   # and their client (Haskoin.Store.Api), and Health, the report of
   # /health as a list of checks (see Haskoin.Wallet.Store.storeRefusal).
-  - haskoin-core >= 4.0.0
+  - haskoin-core >= 4.0.0 && < 4.1
   # The indexer that hw runs on the user's computer, in place of a server:
   # see Haskoin.Wallet.Commands.Indexer
-  - haskoin-indexer >= 0.1.0
+  - haskoin-indexer >= 0.1.0 && < 0.2
   # Its reader of a web address, the one the client of the store uses,
   # tells whether two addresses are one server: see
   # Haskoin.Wallet.Config.sameServer
@@ -92,7 +100,7 @@ dependencies:
   - qrcode-core >= 0.9.12
   - random >= 1.1
   - raw-strings-qq >= 1.1
-  - secp256k1-haskell >= 2.0.0
+  - secp256k1-haskell >= 3.1.2 && < 3.2
   - split >= 0.2.3.5
   - string-conversions >= 0.4.0.1
   # The font files of the PDF reports are compiled into hw: see
@@ -115,7 +123,7 @@ dependencies:
   # The client of the web API of Haskoin Store 3 (haskoin-core's
   # Haskoin.Store.Api.Client) runs on it: its endpoints, its failures and
   # the settings of its connections. See Haskoin.Wallet.Store.
-  - warpy
+  - warpy >= 0.1.0 && < 0.2
   # The zip file that holds an OpenDocument spreadsheet, which exportsheet
   # writes: see Haskoin.Wallet.Export.Ods
   - zip-archive >= 0.4
@@ -139,7 +147,19 @@ executables:
     # just as hw starts to wait for a line. A kill sent at the question of
     # the mnemonic then did nothing until a key was typed. The threaded
     # runtime does not miss it.
-    ghc-options: -Wall -threaded
+    #
+    # -rtsopts=ignoreAll: the runtime of GHC takes no option, neither after
+    # +RTS on the command line nor from the variable GHCRTS, so each word
+    # of the command line is a word of hw. With the default of GHC, a script
+    # that passed the words +RTS -l -olFILE of a stranger had the runtime
+    # write its event log over FILE.
+    #
+    # -z relro -z now: hw binds its calls into the shared libraries when it
+    # starts, and their table is read-only from then on, as in Bitcoin Core.
+    # Unlike Bitcoin Core, hw is not a position-independent executable: GHC
+    # ships its own libraries compiled without -fPIC, so such a link fails,
+    # and the heap of GHC has the same address in every run anyway.
+    ghc-options: -Wall -threaded -rtsopts=ignoreAll -optl-Wl,-z,relro,-z,now
     dependencies:
       - haskoin-wallet
     # A directory that holds the static archives alone, first on the search

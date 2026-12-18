@@ -466,6 +466,26 @@ commandLineSpec = do
         runExit run `shouldBe` ExitFailure 1
         runErr run `shouldSatisfy` Text.isInfixOf "Error: --bogus is not an option of hw txs\n"
 
+  -- A script that passed the words of a stranger had the runtime of GHC
+  -- read +RTS -l -olFILE as its options, and write its event log over FILE
+  describe "The options of the runtime of GHC" $ do
+    it "are not read on the command line: +RTS -l -olFILE leaves FILE as it was" $
+      withHome $ \home -> do
+        let victim = home </> "victim.txt"
+        BS.writeFile victim "a file of the user\n"
+        _ <- hw home ["verifymsg", "+RTS", "-l", "-ol" <> victim] []
+        -- Its size (the 19 bytes written above) and its start, and not
+        -- the whole file: an event log there is too large for a failure
+        -- to show
+        ((,) <$> BS.length <*> BS.take 19) <$> BS.readFile victim
+          `shouldReturn` (19, "a file of the user\n")
+
+    it "are not read from the variable GHCRTS: -l -olFILE there writes no FILE" $
+      withHome $ \home -> do
+        let eventLog = home </> "runtime.eventlog"
+        _ <- hwWithEnv [("GHCRTS", "-l -ol" <> eventLog)] home ["--version"] []
+        doesFileExist eventLog `shouldReturn` False
+
   describe "A command line hw cannot parse" $ do
     it "names --verbose and --tabular in txs as two options that cannot go together, since the two are a choice" $
       withHome $ \home -> do

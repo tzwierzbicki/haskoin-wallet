@@ -124,6 +124,13 @@ newContactSpec =
         (contactOf <$> hwJson home ["newcontact", landlord] [])
           `shouldReturn` Right ("btc", "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU", "", [])
 
+    -- The runtime of GHC took +RTS and the words after it for its own
+    -- options, before hw read the command line
+    it "takes +RTS as the label, a word for hw like any other" $
+      withHome $ \home ->
+        (contactOf <$> hwJson home ["newcontact", landlord, "+RTS"] [])
+          `shouldReturn` Right ("btc", "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU", "+RTS", [])
+
     it "refuses a label made of spaces alone, and adds no contact" $
       withHome $ \home -> do
         run <- hw home ["newcontact", landlord, "   "] []

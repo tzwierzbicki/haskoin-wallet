@@ -146,6 +146,8 @@ Read a file before any work on what its line names.
   signature or `FlexibleContexts`: else `HasField`, "Non type-variable argument".
 - A listing reaches the screen through `printListing` of `Main.hs` and
   `chunkDoc`. The `listing` case of `responsePrinter` serves the tests only.
+- The memory of a run of `hw`: `/usr/bin/time -v` (its maximum resident set).
+  `+RTS -s` is a word of `hw`, linked `-rtsopts=ignoreAll` (`package.yaml`).
 - Database work of a command goes through `catchDatabaseFailure cfg`
   (`Database/Failure.hs`): a failure of SQLite is then a sentence on stdout.
 

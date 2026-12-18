@@ -510,3 +510,8 @@ changes:
   ran it as a command and kept it in its history.
 - **New wallets are private.** A new `~/.hw` is readable by its owner alone,
   and so is every file `hw` writes.
+- **Every word of the command line is for `hw`.** The runtime of the Haskell
+  compiler no longer takes options after `+RTS`, or from the variable
+  `GHCRTS`: one of them wrote a file that a word of a script named. `hw` also
+  binds its calls into the C libraries when it starts, and their table is
+  read-only from then on.

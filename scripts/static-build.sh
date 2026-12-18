@@ -92,5 +92,12 @@ if [[ -n $foreign ]]; then
   exit 1
 fi
 
+# package.yaml asks the linker to bind every call into a shared library
+# when hw starts (-z now): check that the link kept it
+if ! readelf -d "$OUT/hw" | grep -q 'BIND_NOW'; then
+  echo "$OUT/hw does not bind its calls into glibc when it starts (no BIND_NOW)." >&2
+  exit 1
+fi
+
 glibc=$(objdump -T "$OUT/hw" | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -1)
 echo "Built $OUT/hw: it runs on Linux with glibc ${glibc#GLIBC_} or later, and needs no other library."
