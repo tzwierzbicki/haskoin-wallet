@@ -50,7 +50,8 @@ extra-deps:
     commit: ee69c8fe046daecc19893d2b0f2980248484face
   - time-manager-0.4.2
   # For the tests only: testbed, once podman-test, runs the programs of the
-  # regtest chains, from the Nix flake of haskoin-store, in containers. It
-  # is not on Hackage yet: its first release must replace this commit
+  # regtest chains, from the Nix flake of haskoin-store, in containers. The
+  # commit of its release 0.3.1, which makes far fewer calls to Podman for
+  # each group of tests
   - git: https://github.com/jprupp/testbed.git
-    commit: 972bdf57ac959c61ed60fdf07fcb6f3e12a8846f
+    commit: 1935d091d61705e0df48669fda770f867934c516

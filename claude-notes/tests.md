@@ -65,8 +65,8 @@ are in the working notes of `CLAUDE.md`.
   with `podman events --format '{{.Status}} {{.Name}} {{.Image}}'`. Since
   testbed 972bdf5 a pinned flake is fetched once per machine (records in
   `~/.cache/testbed/flakes`); any other flake queues every process for Nix.
-- Regtests slow, the processors idle: under 8 processes each podman call waits
-  on Podman's locks (0.3-3 s, 0.05 alone), and that is most of a regtest. Count
+- Regtests slow, the processors idle: under load each podman call waits on
+  Podman's locks (0.3-3 s, 0.05 alone), and that is most of a regtest. Count
   the calls with a script `podman` first on the `PATH` that logs its arguments
   and times. Do the work in the test process (Valkey through its socket).
 - Regtests fail with "The regtest pod did not start, on a machine where Podman

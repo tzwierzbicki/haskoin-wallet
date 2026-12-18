@@ -11,3 +11,9 @@ slow-specs = ["*.Workflow.*", "*.Regtest.*"]
 # in a page for the constructors of their keys and columns, and says so for
 # each one: the check of the documentation leaves those warnings out.
 generated-modules = ["Haskoin.Wallet.Database.Schema.V*"]
+
+# The test processes run at once. Most of the time of a whole run goes to
+# the regtests, which wait on the locks of Podman more than on the
+# processors: 12 processes ran it in 309 s, 8 in 348 s, on 24 cores and
+# 60 GB, with 17 GB still free.
+test-jobs = 12
