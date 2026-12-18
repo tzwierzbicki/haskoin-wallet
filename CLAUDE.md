@@ -163,8 +163,8 @@ Read a file before any work on what its line names.
   one module: `"/Haskoin.Wallet.Workflow.Sweep"` runs `SweepCommandSpec` too.
 - Keep the output of `haskell-dev test` in a file: a `grep` for the totals
   loses the name of a test that fails once.
-- `haskell-dev test` runs all tests in 7 to 8.5 minutes with 8 processes: the
-  longest share is a group of `Regtest.Pending` or `.Reorg` (about 90 seconds).
+- `haskell-dev test` runs all tests in about 6.5 minutes with 8 processes: the
+  longest share is a group of `Regtest.Pending` or `.Reorg` (60 to 100 seconds).
 - A test to write or debug, a regtest that fails: `claude-notes/tests.md`.
 - A time in a JSON answer goes through `jsonTime` (`Util.hs`), never `.=`.
 - A link in a Haddock comment: `'name'` when the module imports or exports the
