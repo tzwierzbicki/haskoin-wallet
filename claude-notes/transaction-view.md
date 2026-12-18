@@ -1,8 +1,8 @@
 # The view of a transaction
 
-What `hw` prints for one transaction: the first line, the fields, the `From`
-and `To` lines, in show, txs --verbose, pendingtxs and before signing or
-sending. The memory `output-views` has the decisions of the maintainer.
+What `hw` prints for one transaction (first line, fields, `To`, `Change`,
+`From`) in show, txs --verbose, pendingtxs and before a question. The memory
+`output-views` has the decisions of the maintainer.
 
 ## Where the view comes from
 
@@ -111,10 +111,10 @@ sending. The memory `output-views` has the decisions of the maintainer.
   `txHeldPending` and `txOfFile` make a `TxInfo` not sent yet.
 - A command shows the transaction on stderr before a question (`beforeSending`
   in `sendTxRead`): a workflow test reads `runErr` up to the question.
-- Any view before a question goes through `showBeforeQuestion (configNoPager
-  cfg)` (`Cli/Pager.hs`): paged when taller than the terminal and the answer
-  is typed. A test: `hwAtKeyboardOfRows`, and the pager of
-  `beforeQuestionPagerSpec` in `Workflow/OutputSpec.hs`.
+- A view before a question: `showBeforeQuestion` (`Cli/Pager.hs`) pages it when
+  taller than a terminal typed at. Tests: `beforeQuestionPagerSpec` of
+  `Workflow/OutputSpec.hs`. Taller than 24 rows needs a `From` line per address:
+  `coinsAtManyAddresses` and several payees (`manyCoins` is one address).
 - The lines of one address in a view a command printed: `shownAfter` of
   `Workflow/TestUtils.hs` gives what follows the address on each, sorted. An
   address the transaction spends from too is also on its `From` line.
