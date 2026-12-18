@@ -87,6 +87,16 @@ pager is still open, then cannot run a command, open an editor or write a file.
 The same rule applies to everything else that a command shows before a
 question, such as the coins that `bumpfee` offers to add.
 
+**A pager that fails.** A pager that ends with an error, or that a signal ends,
+may have shown nothing. `HW_PAGER=false` does so, and so does a pager that is
+killed while it is open. `hw` then writes a warning on stderr that names the
+pager. A transaction before a question is then printed again, without the
+pager, before the question comes. A listing or a help cannot be printed again:
+the warning says that it may not have been shown in full, and the command still
+ends well. `hw` cannot see a pager that ends without an error and shows
+nothing, such as `true`, or `less` with `+q` in `LESS`. Such a pager counts as
+one that worked.
+
 **The width of the screen.** On a terminal, `hw` lays out what it prints for
 the width of the terminal, which it reads when the command starts. A view
 that fits is as the examples of this document show it. On a narrower

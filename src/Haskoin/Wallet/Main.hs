@@ -229,7 +229,7 @@ printListing cfg pager choice view naming tagsWide wraps keptM firstStep listing
   let shownOf doc
         | wraps = return WrappedLines
         | otherwise = maybe Lines (tableShown screenRows (linesOf doc)) <$> readIORef headLines
-  withPager (Paged stdout "listing" False) pager shownOf $ \write -> do
+  withPager (Paged {pagedOn = stdout, pagedName = "listing", pagedSecure = False, pagedAgain = False}) pager shownOf $ \write -> do
     streamed <- streamListing cfg listing $ \at answer -> do
       sections <- sectionsPrinter choice view naming tagsWide answer
       when (chunkFirst at && isNothing keptM) $ writeIORef headLines (linesOf <$> (tableHead view at =<< sections))

@@ -37,6 +37,15 @@
 -- user answered about a transaction no longer on the screen. In the
 -- pager, the view opens at its first line, and the question comes when
 -- the user quits it.
+--
+-- A pager that ends with an error, or that a signal ends, may have shown
+-- nothing: HW_PAGER=false does, and so does a pager killed while it is
+-- open. hw then warns on stderr. It prints a view before a question
+-- again without the pager, so that the user reads what the answer is
+-- about. It cannot write a listing or a help again, and says that it
+-- may not have been shown in full. A pager that ends with 0 and showed
+-- nothing, as true does, cannot be told from one that worked
+-- ('withPager').
 module Haskoin.Wallet.Cli.Pager
   ( Paged (..),
     Shown (..),
@@ -54,7 +63,7 @@ module Haskoin.Wallet.Cli.Pager
 where
 
 import Control.Applicative ((<|>))
-import Control.Exception (IOException, catch, finally, throwIO, try)
+import Control.Exception (IOException, catch, onException, throwIO, try)
 import Control.Monad (void)
 import Data.Char (isDigit, isSpace)
 import Data.IORef (newIORef, readIORef, writeIORef)
@@ -67,6 +76,7 @@ import Numeric.Natural (Natural)
 import Prettyprinter (Doc)
 import System.Directory (findExecutable)
 import System.Environment (getEnvironment, lookupEnv)
+import System.Exit (ExitCode (..))
 import System.FilePath (takeFileName)
 import System.IO (Handle, hClose, hFlush, hIsTerminalDevice, stderr, stdin, stdout)
 import System.IO.Error (ioeGetErrorType)
@@ -87,7 +97,13 @@ data Paged = Paged
     -- view shown before a secret: keys typed too early, such as a
     -- mnemonic pasted while the pager is still open, are commands to
     -- less, and must do no more than move the view.
-    pagedSecure :: !Bool
+    pagedSecure :: !Bool,
+    -- | Whether what is paged is printed again without the pager when the
+    -- pager ends with an error. It is on for a view shown before a
+    -- question, which the action writes whole each time it runs. A
+    -- listing comes in chunks read from the database, and cannot be
+    -- written again from its start.
+    pagedAgain :: !Bool
   }
 
 -- | The pager to pipe what is printed on the stream through, or none:
@@ -145,6 +161,12 @@ tableShown screenRows tableLines headLines
 -- meanwhile. A pager that is not installed is reported on stderr, and the
 -- listing or the help is printed without one. So is a pager that cannot
 -- be looked for, in an environment without PATH (@pagerProgram@).
+--
+-- A pager that ends with an error code, or that a signal ends, is
+-- reported on stderr once it has ended (@pagerFailed@). What is paged is
+-- then printed again without it when 'pagedAgain' says so. A pager that
+-- ends with 0 counts as one that worked, even one that showed nothing,
+-- as true does or a LESS that holds +q: hw cannot tell them apart.
 withPager :: Paged -> Maybe String -> (Doc Style -> IO Shown) -> ((Doc Style -> IO Bool) -> IO a) -> IO a
 withPager paged pagerM shownOf action = do
   let stream = pagedOn paged
@@ -152,8 +174,9 @@ withPager paged pagerM shownOf action = do
   -- The screen is that of the stream, with a pager too: the pager prints
   -- on it what hw lays out
   width <- screenWidthOf stream
+  let direct = action (writeDoc width stream output)
   case pagerM of
-    Nothing -> action (writeDoc width stream output)
+    Nothing -> direct
     Just command -> do
       installed <- case words command of
         program : _ -> pagerProgram program
@@ -161,8 +184,25 @@ withPager paged pagerM shownOf action = do
       case installed of
         Nothing -> do
           warn $ "The pager " <> command <> " was not found. The " <> pagedName paged <> " is printed without one."
-          action (writeDoc width stream output)
-        Just _ -> pipedThrough paged command shownOf width output action
+          direct
+        Just _ -> do
+          (result, ended) <- pipedThrough paged command shownOf width output action
+          case ended of
+            Just (ExitFailure _) -> do
+              warn (pagerFailed paged command)
+              if pagedAgain paged then direct else return result
+            _ -> return result
+
+-- | The warning for a pager that ended with an error or by a signal,
+-- given what was paged and the pager command
+pagerFailed :: Paged -> String -> String
+pagerFailed paged command =
+  "The pager " <> command <> " ended with an error. " <> outcome
+  where
+    name = pagedName paged
+    outcome
+      | pagedAgain paged = "The " <> name <> " is printed without it."
+      | otherwise = "The " <> name <> " may not have been shown in full."
 
 -- | Show on stderr a view that a command prints before it asks for a
 -- secret or an answer: through the pager when the view is taller than
@@ -172,6 +212,11 @@ withPager paged pagerM shownOf action = do
 -- as the question, to keep the answer of --json clean.
 --
 -- The lines wrap, as those of a verbose view of a listing do.
+--
+-- A pager that ends with an error or by a signal may have shown nothing.
+-- The view is then printed again without it, after a warning, so that
+-- the question never comes about a transaction the user did not see
+-- ('pagedAgain').
 showBeforeQuestion :: Bool -> Doc Style -> IO ()
 showBeforeQuestion noPager doc = do
   typed <- hIsTerminalDevice stdin
@@ -180,7 +225,7 @@ showBeforeQuestion noPager doc = do
   pager <- pagerCommand stderr noPager
   let viewLines = length (lines (renderWithin width doc))
       through = if pagedBeforeQuestion typed rows viewLines then pager else Nothing
-  void $ withPager (Paged stderr "view" True) through (const (return WrappedLines)) ($ doc)
+  void $ withPager (Paged {pagedOn = stderr, pagedName = "view", pagedSecure = True, pagedAgain = True}) through (const (return WrappedLines)) ($ doc)
 
 -- | Whether a view shown before a question goes through the pager, given
 -- whether the answer is typed on a terminal, the rows of the screen if
@@ -212,8 +257,17 @@ data Running = Running !Handle !ProcessHandle !Handler
 
 -- | Run the action with a function that writes on the input of the pager
 -- command, which starts at the first document written and prints on the
--- stream, then wait for the pager
-pipedThrough :: Paged -> String -> (Doc Style -> IO Shown) -> Maybe Int -> Output -> ((Doc Style -> IO Bool) -> IO a) -> IO a
+-- stream, then wait for the pager: the result of the action, and how the
+-- pager ended, if it started.
+--
+-- Only the exit code of the pager tells that it failed. A write that
+-- fails ('writeDoc' gives False) does not: a view larger than the pipe
+-- holds (64 KiB, some 800 lines, as a sendall of many coins) is still
+-- being written while the user reads its first screen. A user who quits
+-- less with q then makes the next writes fail, and less ends with 0.
+-- Printing the whole view again would flood the terminal, which is what
+-- the pager before a question is there to prevent.
+pipedThrough :: Paged -> String -> (Doc Style -> IO Shown) -> Maybe Int -> Output -> ((Doc Style -> IO Bool) -> IO a) -> IO (a, Maybe ExitCode)
 pipedThrough paged command shownOf width output action = do
   started <- newIORef Nothing
   let write doc = do
@@ -225,7 +279,9 @@ pipedThrough paged command shownOf width output action = do
             writeIORef started (Just pager)
             return pager
         writeDoc width input output doc
-  action write `finally` (mapM_ stopPager =<< readIORef started)
+  result <- action write `onException` (mapM_ stopPager =<< readIORef started)
+  ended <- traverse stopPager =<< readIORef started
+  return (result, ended)
 
 -- | Start the pager command, which the shell runs, with the options of
 -- less for what the listing shows, in LESS ('lessWith').
@@ -263,13 +319,17 @@ securedFor paged environment
   | pagedSecure paged = ("LESSSECURE", "1") : filter ((/= "LESSSECURE") . fst) environment
   | otherwise = environment
 
--- | Close the input of the pager and wait for the user to quit it
-stopPager :: Running -> IO ()
+-- | Close the input of the pager, wait for the user to quit it, and give
+-- how it ended. The shell runs the pager, so a pager that a signal ends
+-- gives a code of 128 and more, or a negative one when the shell ran it
+-- in its place: both are an 'ExitFailure'.
+stopPager :: Running -> IO ExitCode
 stopPager (Running input pager previous) = do
   -- The pager may be gone already, with its input closed
   hClose input `catch` \(_ :: IOException) -> return ()
-  _ <- waitForProcess pager
+  ended <- waitForProcess pager
   void (installHandler sigINT previous Nothing)
+  return ended
 
 -- | What hw sets LESS to: the options of the user, if LESS is set, after
 -- those of hw given second. less reads LESS from left to right, so every

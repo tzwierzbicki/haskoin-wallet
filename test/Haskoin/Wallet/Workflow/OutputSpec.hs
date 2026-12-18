@@ -1815,6 +1815,20 @@ kept home = do
   lines' <- Text.lines . Text.pack <$> readFile (home </> "paged")
   return (options, lines')
 
+-- | The environment of 'pagerOfTests', with HW_PAGER naming the command
+-- given in place of the pager of the tests
+pagerInTests :: String -> FilePath -> IO [(String, String)]
+pagerInTests command home = (("HW_PAGER", command) :) . filter ((/= "HW_PAGER") . fst) <$> pagerOfTests home
+
+-- | Put in a home a pager that ends by a signal, as a pager killed while
+-- it is open, and give its path
+killedPager :: FilePath -> IO FilePath
+killedPager home = do
+  let pager = home </> "killed-pager"
+  writeFile pager "#!/bin/sh\nkill -TERM $$\n"
+  setFileMode pager 0o700
+  return pager
+
 -- The terminal of the tests has no size, so every table counts as taller
 -- than the screen, which is when less can keep its header at the top
 pagerSpec :: Spec
@@ -1925,6 +1939,17 @@ pagerSpec =
                        "portfolio0  btc  bip44\r\n\r\nbip44/0/0  1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\r\n  not synced\r\n"
                      )
 
+    -- false shows nothing and ends with the code 1. The listing came in
+    -- chunks, which hw cannot write again.
+    it "is followed by a warning, and hw still ends well, when the pager ends with an error" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        _ <- answer home ["receive"] []
+        environment <- pagerInTests "false" home
+        run <- hwOnScreen environment home ["addresses"]
+        runExit run `shouldBe` ExitSuccess
+        Text.unwords (Text.words (runErr run)) `shouldBe` "The pager false ended with an error. The listing may not have been shown in full."
+
 -- The payment of 20000 of 'paymentSigned' takes 12 lines on the screen,
 -- from its first line to the address it pays and its change. The user
 -- is at the keyboard: the input of hw and its error output are one
@@ -2005,6 +2030,36 @@ beforeQuestionPagerSpec = do
         run <- hwOnTerminalOfRows 10 environment home ["broadcast", nosig] ["n"]
         doesFileExist (home </> "paged") `shouldReturn` False
         runErr run `shouldSatisfy` Text.isInfixOf "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00020000 btc"
+
+    -- false shows nothing and ends with the code 1
+    it "is printed without the pager before the mnemonic, after a warning that names the pager, when the pager ends with an error" $
+      withChain paidChain $ \home _ -> do
+        synced home
+        environment <- pagerInTests "false" home
+        run <- hwAtKeyboardOfRows 10 environment home ["send", fixedTo (otherAddr 0) "0.0002", "--fee-rate", "10"] [("Mnemonic", encodeUtf8 (Text.unlines seedOnce))]
+        let before = shownBeforeMnemonic run
+        before `shouldSatisfy` Text.isInfixOf "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00020000 btc"
+        Text.unwords (Text.words before) `shouldSatisfy` Text.isInfixOf "The pager false ended with an error. The view is printed without it."
+
+    it "is printed without the pager before the question of broadcast, after a warning that names the pager, when the pager is ended by a signal" $
+      withChain paidChain $ \home _ -> do
+        nosig <- paymentSigned home
+        pager <- killedPager home
+        environment <- pagerInTests pager home
+        run <- hwAtKeyboardOfRows 10 environment home ["broadcast", nosig] [("Send this transaction to the network?", "n\n")]
+        let before = fst (Text.breakOn "Send this transaction to the network?" (runErr run))
+        before `shouldSatisfy` Text.isInfixOf "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00020000 btc"
+        Text.unwords (Text.words before) `shouldSatisfy` Text.isInfixOf (Text.pack ("The pager " <> pager <> " ended with an error. The view is printed without it."))
+
+    -- The pager of the tests prints the view on the terminal, and ends
+    -- with the code 0
+    it "is shown once, with no warning, by a pager that ends well" $
+      withChain paidChain $ \home _ -> do
+        nosig <- paymentSigned home
+        environment <- pagerOfTests home
+        run <- hwAtKeyboardOfRows 10 environment home ["broadcast", nosig] [("Send this transaction to the network?", "n\n")]
+        Text.count "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00020000 btc" (runErr run) `shouldBe` 1
+        runErr run `shouldNotSatisfy` Text.isInfixOf "The pager"
 
   describe "A transaction that fits on the terminal, shown before a question at the keyboard" $
     it "is printed as it is, through no pager" $
