@@ -111,7 +111,7 @@ import Haskoin.Wallet.Cli.PrettyPrinter.NextSteps (stepsPrinter)
 import Haskoin.Wallet.Cli.Question (Asking, askEntry, askOne, askOneIfSeveral, askSeveral, askingHere, say)
 import Haskoin.Wallet.Cli.Question.Settings (ServerSource (..), defaultNetworkQuestion, defaultTypeQuestion, hostEntry, journalQuestion, networksQuestion, onlyNetworkShown, serverSourceQuestion)
 import Haskoin.Wallet.Cli.Style (Style (..), outputOf, putDoc)
-import Haskoin.Wallet.Cli.Wrap (dieWith)
+import Haskoin.Wallet.Cli.Wrap (dieWith, warn)
 import Haskoin.Wallet.Config
 import Haskoin.Wallet.Config.TomlEdit (tomlValue)
 import Haskoin.Wallet.Indexer.Address (runsIndexer)
@@ -146,8 +146,14 @@ needsSetup = do
 -- What the setup cannot write is refused before the first question, so
 -- that the user does not answer for nothing ('checkSetupCanWrite'): a
 -- ~\/.hw that links to a directory that is not there, whose drive is not
--- mounted, or that cannot be created, and a configuration file that
--- cannot be written.
+-- mounted, or that cannot be created, a configuration file or a
+-- database that links to a file that is not there, and a configuration
+-- file that cannot be written.
+--
+-- A ~\/.hw that was there already keeps its mode. When other users may
+-- open it, the setup warns after its last output, as every command does
+-- ('directoryModeWarning'). The ~\/.hw the setup creates is its owner's
+-- alone.
 setupMain :: IO ()
 setupMain = do
   dir <- hwDataDirectory
@@ -162,6 +168,7 @@ setupMain = do
     Right (file, choices) -> do
       output <- outputOf stdout
       putDoc stdout output (doneDoc file (journalFile def {configDataDirectory = dir}) choices)
+      mapM_ warn =<< directoryModeWarning dir
 
 -- | Ask the questions, in the way given, and give what the user chose.
 -- The default network is asked among the networks just chosen, since it

@@ -199,7 +199,10 @@
 -- instance, makes ~\/.hw a link to a directory there. The link moves
 -- everything at once, and hw needs no option for it. hw refuses a link
 -- that leads to no directory, rather than fail later on a file it cannot
--- write ('openDataDirectory').
+-- write ('openDataDirectory'), and a link at the configuration file or
+-- the database that leads nowhere ('checkDataFileLinks'). It warns while
+-- other users of the computer may open the directory ~\/.hw names
+-- ('directoryModeWarning'), whose mode it never changes.
 module Haskoin.Wallet.Config where
 
 import Control.Applicative ((<|>))
@@ -207,6 +210,7 @@ import Control.Monad (foldM, unless, when)
 import Control.Monad.Except (ExceptT, liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bifunctor (first)
+import Data.Bits ((.&.))
 import qualified Data.ByteString.Char8 as BS8
 import Data.Char (isAsciiUpper, isControl, isSpace, toLower)
 import Data.Default
@@ -230,6 +234,9 @@ import qualified Network.HTTP.Client as HTTP
 import Numeric.Natural (Natural)
 import qualified System.Directory as D
 import System.FilePath ((</>))
+import System.Posix.Files (fileMode, getFileStatus)
+import System.Posix.Types (FileMode)
+import Text.Printf (printf)
 import Toml (Position (..), Value, Value' (..), valueAnn)
 import Toml.Semantics (Table' (..))
 
@@ -271,24 +278,21 @@ openDataDirectory dir = do
   liftEither . first (directoryNotCreated dir) =<< liftIO (systemReason (privateDirectory dir))
   return dir
 
--- | Refuse a configuration file that is a link to nothing. The file is
--- on a drive that is not mounted, most often: hw is set up there, and the
--- user is not told to set it up again, nor does the setup write through
--- the link. A path the system does not let hw look at is no link here:
--- what reads or writes the file says why.
-checkConfigLink :: FilePath -> ExceptT String IO ()
-checkConfigLink dir = do
-  let file = configFile dir
-  linked <- liftIO $ either (const False) id <$> systemReason (isSymbolicLink file)
-  exists <- liftIO $ D.doesPathExist file
-  when (linked && not exists) $ do
-    target <- liftIO $ D.getSymbolicLinkTarget file
-    throwError ("The configuration file " <> file <> " links to " <> target <> ", which does not exist. If it is on a drive, mount the drive and try again.")
+-- | Refuse a file of a data directory that is a link to nothing
+-- ('checkFileLink'): the configuration file, then the database. The
+-- file is on a drive that is not mounted, most often: hw is set up
+-- there, and the user is not told to set it up again. Nor does the
+-- setup write through the link, nor SQLite make a new, empty database
+-- at its target.
+checkDataFileLinks :: FilePath -> ExceptT String IO ()
+checkDataFileLinks dir = do
+  checkFileLink "The configuration file" (configFile dir)
+  checkFileLink "The database" (databaseFileIn dir)
 
 -- | Refuse, before the first question of the setup, a data directory
 -- where the configuration file could not be written, so that the user
 -- does not answer the questions for nothing. Its links are checked first
--- ('checkDirectoryLink', 'checkConfigLink'). Then what the setup
+-- ('checkDirectoryLink', 'checkDataFileLinks'). Then what the setup
 -- will write is tried, and removed at once: the file in a directory that
 -- is there ('tryFileAt'), or else the directory itself. A file with the
 -- name of the directory, a home that cannot be written and a directory
@@ -299,7 +303,7 @@ checkSetupCanWrite dir = do
   checkDirectoryLink dir
   isDirectory <- liftIO $ D.doesDirectoryExist dir
   if isDirectory
-    then checkConfigLink dir >> tryFileAt (configFile dir)
+    then checkDataFileLinks dir >> tryFileAt (configFile dir)
     else liftEither . first (directoryNotCreated dir) =<< liftIO (systemReason (D.createDirectory dir >> D.removeDirectory dir))
 
 -- | The refusal of a data directory that could not be created, with the
@@ -314,7 +318,36 @@ configFile dir = dir </> "config.toml"
 -- | The database hw works on: portfolios.sqlite in the data directory,
 -- named after what it holds, the portfolios of every wallet
 databaseFile :: Config -> FilePath
-databaseFile cfg = configDataDirectory cfg </> "portfolios.sqlite"
+databaseFile cfg = databaseFileIn (configDataDirectory cfg)
+
+-- | The database of a data directory ('databaseFile')
+databaseFileIn :: FilePath -> FilePath
+databaseFileIn dir = dir </> "portfolios.sqlite"
+
+-- | The warning about a data directory that other users of the computer
+-- may open, given its path and its mode, or none when the group and the
+-- others have no permission at all, as with the mode 700 hw makes it
+-- with ('privateDirectory'). hw does not change the mode of a directory
+-- that is there: the user chose it, or made the directory for a link. So
+-- it warns, at every command, and gives the command that makes the
+-- directory private, on a line of its own to copy. The mode shows its
+-- permission bits alone, in octal, as chmod takes them.
+openDirectoryWarning :: FilePath -> FileMode -> [String]
+openDirectoryWarning dir mode =
+  [ "Other users of this computer can open the directory "
+      <> dir
+      <> " (mode "
+      <> printf "%03o" (fromIntegral (mode .&. 0o777) :: Int)
+      <> "), where hw keeps every address and balance of your portfolios. Make it yours alone with this command:\n  chmod 700 "
+      <> shellWord dir
+  | mode .&. 0o077 /= 0
+  ]
+
+-- | The warning about a data directory that other users may open
+-- ('openDirectoryWarning'), from the mode of the directory it names: that
+-- of its target, for a link. No warning when the mode cannot be read.
+directoryModeWarning :: FilePath -> IO [String]
+directoryModeWarning dir = either (const []) (openDirectoryWarning dir . fileMode) <$> systemReason (getFileStatus dir)
 
 -- | The journal hw keeps for ledger when the configuration asks for it
 -- ('configJournal'): portfolios.ledger in the data directory, next to the
@@ -1388,14 +1421,19 @@ notSetUp file = "hw is not set up yet: there is no configuration file at " <> fi
 
 -- | The configuration of hw, from ~\/.hw, with its warnings. A ~\/.hw that
 -- is a link to nothing is refused first, and so is a configuration file
--- that is one: its drive is not mounted, and the user is not told to set
--- up a wallet they already have.
+-- or a database that is one ('checkDataFileLinks'): its drive is not
+-- mounted, and the user is not told to set up a wallet they already
+-- have, nor given a new, empty one. The warnings are those of the file
+-- ('readConfig'), then the one about a ~\/.hw that other users may open
+-- ('directoryModeWarning').
 initConfig :: IO (Either String (Config, [String]))
 initConfig = runExceptT $ do
   dir <- liftIO hwDataDirectory
   checkDirectoryLink dir
-  checkConfigLink dir
-  readConfig dir
+  checkDataFileLinks dir
+  (cfg, warnings) <- readConfig dir
+  opened <- liftIO (directoryModeWarning dir)
+  return (cfg, warnings <> opened)
 
 {- Writing the first file -}
 

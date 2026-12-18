@@ -174,7 +174,6 @@ module Haskoin.Wallet.Database.Migration
     createDatabase,
     recreateSteps,
     moveAsideCommand,
-    shellWord,
   )
 where
 
@@ -200,6 +199,7 @@ import Database.Persist.Sql
 -- version: see "Which schema to reference" in the header.
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Backup (CopyStamp (..))
+import Haskoin.Wallet.FileIO (shellWord)
 import qualified Paths_haskoin_wallet as Paths
 import System.Directory (doesFileExist)
 import System.FilePath (takeBaseName, takeDirectory, takeExtension, (</>))
@@ -467,15 +467,3 @@ moveAsideCommand :: FilePath -> String
 moveAsideCommand file = "  mv " <> shellWord file <> " " <> shellWord movedAside
   where
     movedAside = takeDirectory file </> (takeBaseName file <> "-old" <> takeExtension file)
-
--- | A path as a word of the shell: as it is when every character of it
--- means itself there, in single quotes otherwise, with a quote inside it
--- written '\''
-shellWord :: FilePath -> String
-shellWord path
-  | not (null path) && all plain path = path
-  | otherwise = "'" <> concatMap quoted path <> "'"
-  where
-    plain c = c `elem` ("/._-+@%:,=" :: String) || c `elem` ['a' .. 'z'] || c `elem` ['A' .. 'Z'] || c `elem` ['0' .. '9']
-    quoted '\'' = "'\\''"
-    quoted c = [c]

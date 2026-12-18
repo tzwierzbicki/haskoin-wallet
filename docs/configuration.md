@@ -687,7 +687,16 @@ next to the database. A link moves it all at once.
 >   when it creates it. It does not change the permissions of a directory
 >   that exists already, and that includes a directory that a link leads to.
 >   `mkdir -m 700` creates a private directory, and `chmod 700` makes private
->   a directory you made before.
+>   a directory you made before. While other users of the computer can open
+>   the directory, `hw` warns before every command, with the command that
+>   makes it private:
+>
+>   ```console
+>   Other users of this computer can open the directory /home/you/.hw (mode 755),
+>   where hw keeps every address and balance of your portfolios. Make it yours alone
+>   with this command:
+>     chmod 700 /home/you/.hw
+>   ```
 > - **Link to a directory on the disk, not to the disk itself.** A disk that
 >   is not mounted often leaves an empty directory where it mounts. With a
 >   link to that directory, `hw` would find no configuration file, and say
@@ -703,3 +712,7 @@ next to the database. A link moves it all at once.
 >
 >   A link at `~/.hw/config.toml` alone is refused the same way, with
 >   `The configuration file /home/you/.hw/config.toml links to ...`.
+>   So is a link at the database, `~/.hw/portfolios.sqlite`, with
+>   `The database /home/you/.hw/portfolios.sqlite links to ...`. `hw` does
+>   not create the file the link names: it would start a new, empty wallet
+>   there.

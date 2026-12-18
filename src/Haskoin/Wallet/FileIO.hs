@@ -91,6 +91,18 @@ pathTaken path = (||) <$> D.doesPathExist path <*> (D.pathIsSymbolicLink path `c
 tryFileAt :: (MonadIO m) => FilePath -> ExceptT String m ()
 tryFileAt path = liftEitherIO $ first (couldNotWrite path) <$> systemReason (claimPath path >> D.removeFile path)
 
+-- | A path as a word of the shell, for a command the user may copy: as
+-- it is when every character of it means itself there, in single quotes
+-- otherwise, with a quote inside it written '\''
+shellWord :: FilePath -> String
+shellWord path
+  | not (null path) && all plain path = path
+  | otherwise = "'" <> concatMap quoted path <> "'"
+  where
+    plain c = c `elem` ("/._-+@%:,=" :: String) || c `elem` ['a' .. 'z'] || c `elem` ['A' .. 'Z'] || c `elem` ['0' .. '9']
+    quoted '\'' = "'\\''"
+    quoted c = [c]
+
 {- Failures -}
 
 -- | An action on files, or the reason the system gives for its failure, as
@@ -211,6 +223,23 @@ checkDirectoryLink dir = do
         else "The directory " <> dir <> " links to " <> target <> ", which does not exist. If it is on a drive, mount the drive and try again."
   where
     notRead reason = "The directory " <> dir <> " could not be read: " <> reason
+
+-- | Refuse a file that is a link to nothing, named by what it is, as in
+-- \"The database\": a file of the data directory of hw. The file is on a
+-- drive that is not mounted, most often. hw must not create what the
+-- link names: SQLite would make a new, empty database there, with the
+-- mode the umask gives, readable by every user, and hw would show an
+-- empty wallet without a word. Nothing is created. A path the system
+-- does not let hw look at is no link here: what reads or writes the file
+-- says why.
+checkFileLink :: String -> FilePath -> ExceptT String IO ()
+checkFileLink kind file = do
+  linked <- liftIO $ either (const False) id <$> systemReason (isSymbolicLink file)
+  -- doesPathExist follows the link
+  exists <- liftIO $ D.doesPathExist file
+  when (linked && not exists) $ do
+    target <- liftIO $ D.getSymbolicLinkTarget file
+    throwError (kind <> " " <> file <> " links to " <> target <> ", which does not exist. If it is on a drive, mount the drive and try again.")
 
 -- | Whether a path is a symbolic link. A path with nothing at it is no
 -- link.

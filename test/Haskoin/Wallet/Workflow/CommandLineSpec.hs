@@ -32,6 +32,7 @@ import Haskoin.Wallet.Workflow.TestUtils
 import System.Directory (createDirectory, createDirectoryLink, createFileLink, doesDirectoryExist, doesFileExist, doesPathExist, listDirectory, removeDirectoryRecursive, renameDirectory)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
+import System.Posix.Files (setFileMode)
 import System.Posix.Signals (sigHUP, sigTERM)
 import Test.Hspec
 import UnliftIO.Async (async, wait)
@@ -1945,6 +1946,36 @@ commandLineSpec = do
         runExit run `shouldBe` ExitFailure 1
         unwrapped (runErr run) `shouldBe` Text.pack ("The directory " <> (home </> ".hw") <> " links to " <> (home </> "drive") <> ", which does not exist. If it is on a drive, mount the drive and try again.")
         doesPathExist (home </> "drive") `shouldReturn` False
+
+  -- hw makes ~/.hw with mode 700, and leaves the mode of one that is
+  -- there as it is: it warns at every command while others may open it
+  describe "A directory ~/.hw that other users of the computer may open" $ do
+    it "gets a warning at a command, with its mode and the command that makes it private" $
+      withHome $ \home -> do
+        setFileMode (home </> ".hw") 0o755
+        run <- hw home ["portfolios"] []
+        unwrappedParagraphs (runErr run) `shouldBe` openToOthersIn (home </> ".hw") "755"
+
+    it "gets no warning when its owner alone may open it" $
+      withHome $ \home -> do
+        setFileMode (home </> ".hw") 0o700
+        run <- hw home ["portfolios"] []
+        runErr run `shouldBe` ""
+
+    it "gets the warning when its group alone may open it" $
+      withHome $ \home -> do
+        setFileMode (home </> ".hw") 0o750
+        run <- hw home ["portfolios"] []
+        unwrappedParagraphs (runErr run) `shouldBe` openToOthersIn (home </> ".hw") "750"
+
+    -- chmod follows a link named on its command line
+    it "gets the warning with its own path when it links to a directory others may open" $
+      withHome $ \home -> do
+        renameDirectory (home </> ".hw") (home </> "drive")
+        setFileMode (home </> "drive") 0o755
+        createDirectoryLink (home </> "drive") (home </> ".hw")
+        run <- hw home ["portfolios"] []
+        unwrappedParagraphs (runErr run) `shouldBe` openToOthersIn (home </> ".hw") "755"
 
 -- | The groups of the commands in the help of the program, in their order,
 -- as the manual has them

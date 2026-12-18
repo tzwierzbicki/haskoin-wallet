@@ -47,7 +47,10 @@ This page is part of the [manual of `hw`](README.md).
   disk too.
 - **The database and the wallet files are private.** They hold no private key.
   But the public keys in them reveal every address and balance of your
-  portfolios. `hw` makes `~/.hw` and the database readable by you alone.
+  portfolios. `hw` makes `~/.hw` and the database readable by you alone
+  when it creates them. A `~/.hw` that exists already keeps its permissions,
+  and `hw` warns before every command while other users can open it
+  ([Keep `~/.hw` on another disk](configuration.md#keep-hw-on-another-disk)).
 - **An online computer can show a wrong address.** A computer that was
   tampered with can show an address of the attacker, and the payer then pays
   the attacker. [Check an address](quick-start.md#check-an-address-before-you-give-it-out)

@@ -13,6 +13,7 @@ module Haskoin.Wallet.HwTestUtils
     Run (..),
     unwrapped,
     unwrappedParagraphs,
+    openToOthersIn,
     withHome,
     withHomeOnStoreOf,
     hwRunsFile,
@@ -125,6 +126,7 @@ import System.Environment (getExecutablePath)
 import System.Exit (ExitCode (..))
 import System.FilePath (takeDirectory, (</>))
 import qualified System.IO as IO
+import System.Posix.Files (setFileMode)
 import System.Posix.IO (closeFd, dup, fdToHandle)
 import System.Posix.IO.ByteString (fdWrite)
 import System.Posix.Signals (Signal, sigKILL, signalProcess)
@@ -166,6 +168,18 @@ unwrappedParagraphs = Text.unlines . map Text.unwords . groupBy bothFlow . Text.
   where
     bothFlow before line = flows before && flows line
     flows line = not (Text.null line) && not (" " `Text.isPrefixOf` line)
+
+-- | The warning about a directory ~/.hw that other users may open, by its
+-- path and its mode, with each paragraph on one line ('unwrappedParagraphs')
+openToOthersIn :: FilePath -> Text -> Text
+openToOthersIn dir mode =
+  "Other users of this computer can open the directory "
+    <> Text.pack dir
+    <> " (mode "
+    <> mode
+    <> "), where hw keeps every address and balance of your portfolios. Make it yours alone with this command:\n  chmod 700 "
+    <> Text.pack dir
+    <> "\n"
 
 -- | Run a test with a home of its own for hw, removed afterwards. Its
 -- config.toml points at a store that refuses every connection: a command
@@ -213,7 +227,10 @@ useStore home url = useStoreOf everyNetworkName home url
 -- are shown offline, with no server
 useStoreOf :: [Text] -> FilePath -> String -> IO ()
 useStoreOf served home url = do
+  -- The mode hw gives the ~/.hw it makes: one that others may open gets
+  -- a warning at every command
   createDirectoryIfMissing True (home </> ".hw")
+  setFileMode (home </> ".hw") 0o700
   writeFile (storeUrlFile home) url
   writeConfigKeys home $
     Map.fromList $

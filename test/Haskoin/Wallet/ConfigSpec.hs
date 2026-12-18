@@ -595,7 +595,7 @@ journalAccountsSpec =
         `shouldBe` Left "at line 3: the key \"journal-accounts\" has a line for \"unit\", which is a setting of hw and cannot have an account. If you meant the setting, move the line above the header [journal-accounts]: every line below a header belongs to its table."
 
 directorySpec :: Spec
-directorySpec =
+directorySpec = do
   describe "The data directory" $ do
     it "holds the database, portfolios.sqlite" $
       databaseFile (configIn "/home/someone/.hw") `shouldBe` "/home/someone/.hw/portfolios.sqlite"
@@ -772,6 +772,30 @@ directorySpec =
       inScratchDirectory $ \dir -> do
         opened <- runExceptT $ openDataDirectory (dir </> "no-home" </> ".hw")
         opened `shouldBe` Left ("The directory " <> (dir </> "no-home" </> ".hw") <> " could not be created: no such file or directory")
+
+  -- hw makes ~/.hw with mode 700 and leaves the mode of one that is there
+  -- as it is: it warns while other users may open it
+  describe "The warning about a data directory that other users may open" $ do
+    it "names the mode and the command that closes it, for a directory every user may enter" $
+      openDirectoryWarning "/home/you/.hw" 0o755
+        `shouldBe` ["Other users of this computer can open the directory /home/you/.hw (mode 755), where hw keeps every address and balance of your portfolios. Make it yours alone with this command:\n  chmod 700 /home/you/.hw"]
+
+    it "is not given for a directory its owner alone may open" $
+      openDirectoryWarning "/home/you/.hw" 0o700 `shouldBe` []
+
+    it "is given for a directory open to its group alone" $
+      openDirectoryWarning "/home/you/.hw" 0o750
+        `shouldBe` ["Other users of this computer can open the directory /home/you/.hw (mode 750), where hw keeps every address and balance of your portfolios. Make it yours alone with this command:\n  chmod 700 /home/you/.hw"]
+
+    -- The system gives the mode of a directory with the bits of its kind,
+    -- 040000, which say nothing of who may open it
+    it "shows the permission bits of the mode alone" $
+      openDirectoryWarning "/home/you/.hw" 0o40711
+        `shouldBe` ["Other users of this computer can open the directory /home/you/.hw (mode 711), where hw keeps every address and balance of your portfolios. Make it yours alone with this command:\n  chmod 700 /home/you/.hw"]
+
+    it "quotes a path with a space in the command, for the shell to read it as one word" $
+      openDirectoryWarning "/home/my name/.hw" 0o755
+        `shouldBe` ["Other users of this computer can open the directory /home/my name/.hw (mode 755), where hw keeps every address and balance of your portfolios. Make it yours alone with this command:\n  chmod 700 '/home/my name/.hw'"]
 
 -- | The file the setup writes in a data directory that has none, from
 -- what the user chose

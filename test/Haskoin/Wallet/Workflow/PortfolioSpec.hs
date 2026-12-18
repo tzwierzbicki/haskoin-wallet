@@ -54,7 +54,7 @@ import Haskoin.Wallet.Testnet3 (btcTestnet3)
 import Haskoin.Wallet.Tx.SignData (TxFile (..), TxSignData (..))
 import Haskoin.Wallet.Workflow.TestUtils
 import Numeric.Natural (Natural)
-import System.Directory (copyFile, createDirectory, createDirectoryLink, createFileLink, doesDirectoryExist, doesFileExist, listDirectory, pathIsSymbolicLink, removeDirectoryRecursive, removeFile)
+import System.Directory (copyFile, createDirectory, createDirectoryLink, createFileLink, doesDirectoryExist, doesFileExist, doesPathExist, listDirectory, pathIsSymbolicLink, removeDirectoryRecursive, removeFile, renameFile)
 import System.Exit (ExitCode (..))
 import System.FilePath (takeDirectory, (</>))
 import System.Posix.Files (fileMode, getFileStatus, setFileMode)
@@ -85,6 +85,7 @@ spec = do
   damagedDatabaseSpec
   otherBuildSpec
   unwritableDatabaseSpec
+  linkedDatabaseSpec
   segwitSpec
   addressSpec
   syncSpec
@@ -3771,6 +3772,41 @@ unwritableDatabaseSpec =
         setFileMode folder 0o700
         (runExit run, unwrapped (runErr run))
           `shouldBe` (ExitFailure 1, "The folder " <> Text.pack folder <> " cannot be written, and hw needs to write there: SQLite keeps the journal of the database beside it, even for a command that only reads. Give yourself the right to write to the folder, or mount its disk with writing allowed")
+
+-- | A database file that is a link to a file elsewhere: the user keeps
+-- the database on another disk
+linkedDatabaseSpec :: Spec
+linkedDatabaseSpec =
+  describe "A database file that links elsewhere" $ do
+    -- The drive the link names is not mounted. Under the umask 022, SQLite
+    -- would make a new database there, readable by every user.
+    it "stops a command when it leads nowhere, says why, and creates nothing at its target" $
+      withHome $ \home -> underUmask 0o022 $ do
+        createDirectory (home </> "drive")
+        createFileLink (home </> "drive" </> "portfolios.sqlite") (databaseOf home)
+        run <- hw home ["portfolios"] []
+        (runExit run, unwrapped (runErr run))
+          `shouldBe` (ExitFailure 1, Text.pack ("The database " <> databaseOf home <> " links to " <> (home </> "drive" </> "portfolios.sqlite") <> ", which does not exist. If it is on a drive, mount the drive and try again."))
+        doesPathExist (home </> "drive" </> "portfolios.sqlite") `shouldReturn` False
+
+    it "is read through a link to a database that is there" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        createDirectory (home </> "drive")
+        renameFile (databaseOf home) (home </> "drive" </> "portfolios.sqlite")
+        createFileLink (home </> "drive" </> "portfolios.sqlite") (databaseOf home)
+        (portfolioRefsOf <$> hwJson home ["portfolios"] []) `shouldReturn` Right [PortfolioRef 0 0]
+
+    it "keeps the mode of the file it links to" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        createDirectory (home </> "drive")
+        renameFile (databaseOf home) (home </> "drive" </> "portfolios.sqlite")
+        setFileMode (home </> "drive" </> "portfolios.sqlite") 0o640
+        createFileLink (home </> "drive" </> "portfolios.sqlite") (databaseOf home)
+        _ <- hw home ["portfolios"] []
+        -- The permission bits of rw-r-----
+        (.&. 0o777) . fileMode <$> getFileStatus (home </> "drive" </> "portfolios.sqlite") `shouldReturn` 0o640
 
 {- The bip84 account of a portfolio -}
 

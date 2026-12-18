@@ -18,6 +18,7 @@ import Data.Text (Text)
 import qualified Data.Text as Text
 import qualified Data.Text.IO as Text.IO
 import Haskoin.Wallet.HwTestUtils
+import Haskoin.Wallet.TestUtils (underUmask)
 import Haskoin.Wallet.Workflow.TestUtils (errorOf, seedTwice)
 import System.Directory (createDirectory, createDirectoryLink, createFileLink, doesPathExist)
 import System.Exit (ExitCode (..))
@@ -167,6 +168,16 @@ unwritableSpec =
         createFileLink (home </> "drive" </> "config.toml") (configOf home)
         run <- hw home [] ["", "", "", "", "", ""]
         (runExit run, runOut run, unwrapped (runErr run)) `shouldBe` (ExitFailure 1, "", linkedToNothingIn home)
+
+    -- The database is on a drive that is not mounted: hw is in use there
+    it "is refused before the first question when the database links to nothing, which is named" $
+      withNewHome $ \home -> do
+        createDirectory (home </> ".hw")
+        createDirectory (home </> "drive")
+        createFileLink (home </> "drive" </> "portfolios.sqlite") (home </> ".hw" </> "portfolios.sqlite")
+        run <- hw home [] ["", "", "", "", "", ""]
+        (runExit run, runOut run, unwrapped (runErr run))
+          `shouldBe` (ExitFailure 1, "", Text.pack ("The database " <> (home </> ".hw" </> "portfolios.sqlite") <> " links to " <> (home </> "drive" </> "portfolios.sqlite") <> ", which does not exist. If it is on a drive, mount the drive and try again."))
 
 {- Typed answers -}
 
@@ -464,6 +475,22 @@ typedSpec =
         again <- hw home [] ["btc", "btc", "bip84", "yes", ""]
         runOut again `shouldSatisfy` Text.isPrefixOf "\n▁ ▄ ▄ ▁ ▄ ▁ ▁ ▁\n▁ ▄ ▄ ▄ ▁ ▄ ▄ ▄  hw\n\nhw is a BIP44 and BIP84 wallet for Bitcoin and Bitcoin Cash."
         configKeysOf home `shouldReturn` setUpWith "bch" "bip44" [localOn "btc", localOn "bch"]
+
+    -- hw leaves the mode of a ~/.hw that is there as it is
+    it "warns after its last output when ~/.hw was there already, open to other users" $
+      withNewHome $ \home -> do
+        createDirectory (home </> ".hw")
+        setFileMode (home </> ".hw") 0o755
+        run <- hw home [] ["", "", "", "", ""]
+        runExit run `shouldBe` ExitSuccess
+        unwrappedParagraphs (runErr run)
+          `shouldSatisfy` Text.isSuffixOf (openToOthersIn (home </> ".hw") "755")
+
+    -- The setup makes ~/.hw for its owner alone, whatever the umask lets
+    it "gives no warning about the mode of the ~/.hw it creates" $
+      withNewHome $ \home -> underUmask 0o022 $ do
+        run <- hw home [] ["", "", "", "", ""]
+        runErr run `shouldNotSatisfy` Text.isInfixOf "Other users of this computer"
 
     it "is refused before its first question when ~/.hw links to a directory that is not there" $
       withNewHome $ \home -> do

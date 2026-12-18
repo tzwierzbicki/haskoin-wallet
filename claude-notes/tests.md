@@ -16,6 +16,12 @@ are in the working notes of `CLAUDE.md`.
   paste to its end mark, so `runErr` holds `\ESC[?2004h` and `l` there. `MarkedPaste`,
   `InPieces` and `hwThenShell` (`HwTestUtils.hs`) play a paste and the shell after `hw`.
 
+- A `~/.hw` a test makes itself is 755 under the umask 022, and every
+  command then warns on stderr that others may open it (`directoryModeWarning`,
+  `Config.hs`). `useStoreOf` makes it 700: do the same before comparing stderr.
+- `--match` reads a `/` as a step of the path of a test: a name with `~/.hw`
+  matches nothing. Match a part of the name without a slash.
+
 ## A store that lies
 
 - `withChainReporting` (`HwTestUtils.hs`) changes each transaction the fake
