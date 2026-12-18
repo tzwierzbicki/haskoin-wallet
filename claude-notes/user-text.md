@@ -27,8 +27,9 @@ a text it did not write. The rulings are in the memories `labels` and
   Then `formulaGuard` (`Export/Csv.hs`): an apostrophe at the start and after
   each `;`, since a spreadsheet with a decimal comma cuts cells there.
 - The journal: `journalSafe`, then for hledger `payeeText` (a `;` ends the
-  payee) and `noteValue` (a comma ends a note's value and a tag may follow; a
-  `[DATE]` anywhere dates the posting). ledger 3.3.2 reads neither.
+  payee) and `noteValue` (a comma ends a note's value and a tag may follow,
+  so every comma is written out; a `[DATE]` anywhere dates the posting).
+  ledger 3.3.2 reads neither.
   `transactionName` also names the lines of `report`: no journal escape there.
 - The signed message of `signmsg`: on a terminal only, in `responsePrinter`.
   A pipe, `--output` and `--json` keep the bytes.

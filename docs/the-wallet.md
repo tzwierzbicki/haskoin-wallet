@@ -1051,8 +1051,9 @@ ledger -f my.ledger balance Income              # the salary, out of Income:Unkn
 >   name of an entry, and in a note, `[2019-01-01]` or a comma followed by
 >   `date:2019-01-01` gives a posting another date. So a `;` in the name of
 >   an entry is written `\x3b`. In a note, a `[` is written `\x5b`, and a
->   colon after a comma `\x3a`. A label of a file of another wallet could
->   otherwise move a payment to another year in a report of hledger.
+>   comma `\x2c`: hledger then reads the whole name of a contact, such as
+>   `Smith\x2c John`. A label of a file of another wallet could otherwise
+>   move a payment to another year in a report of hledger.
 > - **The journal tells your history.** `hw` makes it readable by you alone.
 
 ## A journal kept up to date

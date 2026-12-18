@@ -469,13 +469,19 @@ spec = do
     it "comes with a [ in the label of the contact written as an escape" $
       contactNotes "Landlord [2019-01-01]" `shouldBe` ["    ; contact: Landlord \\x5b2019-01-01]"]
 
-    -- hledger ends the value of a note at a comma, and reads date: after
-    -- it as a tag that gives the posting the date 2018-01-01
-    it "comes with a colon after a comma in the label of the contact written as an escape" $
-      contactNotes "Landlord, date:2018-01-01" `shouldBe` ["    ; contact: Landlord, date\\x3a2018-01-01"]
+    -- hledger ends the value of a note at a comma: it would read the
+    -- contact Smith
+    it "comes with a comma in the label of the contact written as an escape" $
+      contactNotes "Smith, John" `shouldBe` ["    ; contact: Smith\\x2c John"]
 
-    it "comes with a comma, and a colon before any comma, in the label of the contact as they are" $
-      contactNotes "Shop: Smith, John" `shouldBe` ["    ; contact: Shop: Smith, John"]
+    -- hledger would read date: after the comma as a tag that gives the
+    -- posting the date 2018-01-01. Without the comma, it is text of the
+    -- value.
+    it "comes with a date: tag after a comma in the label of the contact kept inside the value" $
+      contactNotes "Landlord, date:2018-01-01" `shouldBe` ["    ; contact: Landlord\\x2c date:2018-01-01"]
+
+    it "comes with a colon in the label of the contact as it is" $
+      contactNotes "Shop: Paris" `shouldBe` ["    ; contact: Shop: Paris"]
 
     -- The 50000 come from 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU, the address
     -- of the contact Employer

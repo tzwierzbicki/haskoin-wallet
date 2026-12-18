@@ -137,8 +137,8 @@
 -- reads more in a line than ledger: a semicolon in the name of a payee
 -- starts a comment, and a comma or a date in brackets in a note gives a
 -- tag or a date of its own. So a semicolon in the name of a payee, and a
--- bracket or a colon after a comma in a note, are written as escapes
--- (@payeeText@, @noteValue@).
+-- comma or a bracket in a note, are written as escapes (@payeeText@,
+-- @noteValue@).
 module Haskoin.Wallet.Export.Journal
   ( journalText,
     journalHeader,
@@ -722,16 +722,15 @@ noteLine (name, value) = "    ; " <> name <> ": " <> noteValue value
 
 -- | The value of a note, with what hledger would read in it written as
 -- escapes. ledger reads the value of a note whole. hledger ends it at a
--- comma, and reads what follows as tags: a colon after a comma could end
--- the name of a tag, as date: does, which gives the posting a date of
--- its own. hledger also reads a date in brackets anywhere in a comment
--- as the date of the posting. So a colon after a comma is written \\x3a,
--- and a [ is written \\x5b. The label of a contact is the value that
--- comes from outside: those of hw hold no comma and no bracket.
+-- comma, and reads what follows as tags: date: there gives the posting a
+-- date of its own, and a date that is not one makes hledger refuse the
+-- file. hledger also reads a date in brackets anywhere in a comment as
+-- the date of the posting. So a comma is written \\x2c, and hledger reads
+-- the whole label of a contact, such as Smith\\x2c John. A [ is written
+-- \\x5b. The label of a contact is the value that comes from outside:
+-- those of hw hold no comma and no bracket.
 noteValue :: Text -> Text
-noteValue value = Text.replace "[" "\\x5b" (beforeComma <> Text.replace ":" "\\x3a" fromComma)
-  where
-    (beforeComma, fromComma) = Text.breakOn "," value
+noteValue = Text.replace "," "\\x2c" . Text.replace "[" "\\x5b"
 
 -- | The line of a posting: its account, then its amount and its
 -- commodity, then the balance it states, if any. Two spaces or more end
