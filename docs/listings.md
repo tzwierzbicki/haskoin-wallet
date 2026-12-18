@@ -321,7 +321,11 @@ that time, as in `UTC+01:00`. A time in summer has the offset of summer time.
 > - **A label that starts with `=`, `+`, `-` or `@` gets an apostrophe in
 >   front.** Without it, a spreadsheet would run the label as a formula. A
 >   label can come from a file of another wallet, and a formula could send
->   your rows to a web server. The apostrophe shows in the cell.
+>   your rows to a web server. The apostrophe shows in the cell. Spaces or
+>   quotes before the sign do not change it, nor does the full-width form of
+>   the sign, such as `＝`. A spreadsheet set to a decimal comma cuts a label
+>   at its semicolons, so the part of a label after a `;` gets the same
+>   apostrophe: `x;=1+1` is written `x;'=1+1`.
 > - **A label is written with its control characters written out.** A label
 >   of a file of another wallet can hold an escape or a line break. The CSV
 >   file and the file of [`exportsheet`](the-wallet.md#hw-exportsheet) write them as the

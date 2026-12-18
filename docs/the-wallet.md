@@ -894,7 +894,9 @@ chain, the oldest first. The entries of the next network follow them.
 network, as [`txs`](transactions.md#hw-txs) shows it beside the newest transaction. It moves
 no money, and has the date of the newest entry. ledger adds up the entries of
 the file, and refuses the file when a sum differs from the balance stated. So
-ledger refuses a file that was cut short, or that someone edited by hand.
+ledger refuses a file in which the amounts of a portfolio no longer add up to
+its balance. It does not see a file that lost its end, since the balances went
+with it: check that the file ends with the entry `Balances of hw`.
 
 **The transactions of a tag.** With `--tag`, `--address-tag` or `--untagged`,
 the journal holds only some of the transactions: those that
@@ -1044,6 +1046,13 @@ ledger -f my.ledger balance Income              # the salary, out of Income:Unkn
 > - **A label is written on one line.** A line break in a label becomes a
 >   space, and so does a run of spaces. A label can come from a file, and a
 >   line break would let it add lines to the journal.
+> - **A few signs of a label are written as codes for hledger.** hledger
+>   reads the journal too, and reads more in it than ledger: a `;` ends the
+>   name of an entry, and in a note, `[2019-01-01]` or a comma followed by
+>   `date:2019-01-01` gives a posting another date. So a `;` in the name of
+>   an entry is written `\x3b`. In a note, a `[` is written `\x5b`, and a
+>   colon after a comma `\x3a`. A label of a file of another wallet could
+>   otherwise move a payment to another year in a report of hledger.
 > - **The journal tells your history.** `hw` makes it readable by you alone.
 
 ## A journal kept up to date

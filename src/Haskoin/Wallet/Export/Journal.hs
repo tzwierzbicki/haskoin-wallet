@@ -102,8 +102,10 @@
 -- The last entry states what each portfolio holds on each network, as
 -- txs shows it. It moves nothing. ledger adds up the postings of the
 -- file, and refuses the file when a sum is not the balance stated. So a
--- file cut short, or one edited by hand, does not pass for the history of
--- the wallet.
+-- file in which the amounts of a portfolio no longer add up to its
+-- balance does not pass for the history of the wallet. A file that lost
+-- its end lost the balances with it, and passes: its reader checks that
+-- it ends with them.
 --
 -- The balance is stated once, at the end, and not after each entry. Some
 -- tools check a balance in the order of the dates, and the dates of the
@@ -130,6 +132,13 @@
 -- own. So every text from outside is written on one line, its spaces as
 -- single spaces, and its control characters as escapes ('journalSafe').
 -- Two spaces in a row would end the name of the payee.
+--
+-- The journal is written for ledger, and hledger reads it too. hledger
+-- reads more in a line than ledger: a semicolon in the name of a payee
+-- starts a comment, and a comma or a date in brackets in a note gives a
+-- tag or a date of its own. So a semicolon in the name of a payee, and a
+-- bracket or a colon after a comma in a note, are written as escapes
+-- (@payeeText@, @noteValue@).
 module Haskoin.Wallet.Export.Journal
   ( journalText,
     journalHeader,
@@ -687,7 +696,7 @@ entryLines widths entry =
   [ Text.unwords $
       [cs (formatTime defaultTimeLocale "%Y-%m-%d" (entryDate entry)), stateMark (entryState entry)]
         <> ["(" <> code <> ")" | Just code <- [entryCode entry]]
-        <> [entryPayee entry]
+        <> [payeeText (entryPayee entry)]
   ]
     <> [noteLine note | note <- entryNotes entry]
     <> ["    ; :" <> Text.intercalate ":" (entryTags entry) <> ":" | not (null (entryTags entry))]
@@ -699,9 +708,30 @@ stateMark = \case
   Cleared -> "*"
   StillPending -> "!"
 
+-- | The name of an entry as its first line writes it, with a semicolon
+-- written \\x3b. hledger ends the name of the payee at a semicolon, and
+-- reads the rest as a comment, with tags of its own. ledger needs two
+-- spaces before it, which 'journalSafe' never leaves. The statement of
+-- an account names the entry as it is ('transactionName').
+payeeText :: Text -> Text
+payeeText = Text.replace ";" "\\x3b"
+
 -- | The line of a note: a name, a colon and a value, in a comment
 noteLine :: (Text, Text) -> Text
-noteLine (name, value) = "    ; " <> name <> ": " <> value
+noteLine (name, value) = "    ; " <> name <> ": " <> noteValue value
+
+-- | The value of a note, with what hledger would read in it written as
+-- escapes. ledger reads the value of a note whole. hledger ends it at a
+-- comma, and reads what follows as tags: a colon after a comma could end
+-- the name of a tag, as date: does, which gives the posting a date of
+-- its own. hledger also reads a date in brackets anywhere in a comment
+-- as the date of the posting. So a colon after a comma is written \\x3a,
+-- and a [ is written \\x5b. The label of a contact is the value that
+-- comes from outside: those of hw hold no comma and no bracket.
+noteValue :: Text -> Text
+noteValue value = Text.replace "[" "\\x5b" (beforeComma <> Text.replace ":" "\\x3a" fromComma)
+  where
+    (beforeComma, fromComma) = Text.breakOn "," value
 
 -- | The line of a posting: its account, then its amount and its
 -- commodity, then the balance it states, if any. Two spaces or more end

@@ -172,6 +172,11 @@ spec = do
     it "is the label of its transaction" $
       linesOf lineName (statementOver november1 AtPreparation [txOnChain paymentSummary 1 (Store.BlockRef 800000 1) 3 False "Invoice 42"]) `shouldBe` Right ["Invoice 42"]
 
+    -- The journal writes the semicolon as an escape for hledger. A
+    -- statement is read by people alone.
+    it "keeps a semicolon of the label of its transaction" $
+      linesOf lineName (statementOver november1 AtPreparation [txOnChain paymentSummary 1 (Store.BlockRef 800000 1) 3 False "Invoice 42; hosting"]) `shouldBe` Right ["Invoice 42; hosting"]
+
     it "is the label of the address a payment was received at, when the transaction has none" $
       linesOf lineName (statementOver november1 AtPreparation [txOnChain paymentToRent 1 (Store.BlockRef 800000 1) 3 False ""]) `shouldBe` Right ["Rent"]
 

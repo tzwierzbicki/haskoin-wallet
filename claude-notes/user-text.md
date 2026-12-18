@@ -24,6 +24,12 @@ a text it did not write. The rulings are in the memories `labels` and
   redirect): `storeWords` (`Store.hs`): quoted, line breaks written out, cut
   at 300 characters, so that they cannot start a line of their own.
 - A cell of the CSV file or the spreadsheet: `visibleText` in `Export/`.
+  Then `formulaGuard` (`Export/Csv.hs`): an apostrophe at the start and after
+  each `;`, since a spreadsheet with a decimal comma cuts cells there.
+- The journal: `journalSafe`, then for hledger `payeeText` (a `;` ends the
+  payee) and `noteValue` (a comma ends a note's value and a tag may follow; a
+  `[DATE]` anywhere dates the posting). ledger 3.3.2 reads neither.
+  `transactionName` also names the lines of `report`: no journal escape there.
 - The signed message of `signmsg`: on a terminal only, in `responsePrinter`.
   A pipe, `--output` and `--json` keep the bytes.
 - The message of a signed message file that `verifymsg` checked:
@@ -48,6 +54,12 @@ a text it did not write. The rulings are in the memories `labels` and
 
 ## Tests
 
+- How a spreadsheet reads a CSV file: `soffice --headless --convert-to fods`,
+  `HOME` and `-env:UserInstallation` in the scratchpad, and
+  `--infilter="Text - txt - csv (StarCalc):59,34,76,1,,0,false,false,false,false,true,0,true"`:
+  token 1 the separator (59 `;`), 11 trims spaces, 13 runs formulas. A control without the guard must show the formula.
+- How hledger reads a journal: `hledger -f F reg -O csv` (the date of each
+  posting) and `hledger -f F tags`; `hledger check --strict` passes on hw's.
 - A label with a control character cannot be typed. Import it: write a line
   of BIP 329 to a file and run `importwallet`, as `Workflow/LabelSpec.hs` does
   ("reach the terminal of show").

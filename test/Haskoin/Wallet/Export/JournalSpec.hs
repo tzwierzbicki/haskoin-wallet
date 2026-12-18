@@ -424,6 +424,14 @@ spec = do
     let firstLines rows = [first | first : _ <- txEntries (cetJournal rows)]
         landlord = Contact "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU" "Landlord" [] seenTime
         toLandlord label = (txOnChain spendSummary 2 (Store.BlockRef 800001 1) 2 False label) {txInfoContacts = Map.fromList [(otherAddr 0, landlord)]}
+        -- The note of the contact below what a payment pays it, when the
+        -- contact has the label given
+        contactNotes label =
+          [ line
+          | entry <- txEntries (cetJournal [(mainPlace, ListedTx ((toLandlord "") {txInfoContacts = Map.fromList [(otherAddr 0, landlord {contactLabel = label})]}) (Just 9000))]),
+            line <- entry,
+            Text.isPrefixOf "    ; contact: " line
+          ]
         -- A payment received from the address of the contact Employer
         employer = Contact "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU" "Employer" [] seenTime
         fromEmployer summary label = (txOnChain summary 1 (Store.BlockRef 800000 1) 3 False label) {txInfoContacts = Map.fromList [(otherAddr 0, employer)]}
@@ -436,6 +444,11 @@ spec = do
 
     it "is the label of the transaction" $
       firstLines [(mainPlace, received "Salary")] `shouldBe` ["2023-11-14 * (00000000) Salary"]
+
+    -- hledger ends the name of a payee at a semicolon, and reads the rest
+    -- as a comment, with x as a tag
+    it "has a semicolon of the label written as an escape" $
+      firstLines [(mainPlace, received "Rent; x: y")] `shouldBe` ["2023-11-14 * (00000000) Rent\\x3b x: y"]
 
     it "is the label of the contact a payment pays, when the transaction has no label" $
       firstLines [(mainPlace, ListedTx (toLandlord "") (Just 9000))] `shouldBe` ["2023-11-14 * (00000000) Landlord"]
@@ -450,6 +463,19 @@ spec = do
                        "    ; contact: Landlord"
                      ]
                    ]
+
+    -- hledger reads a date in brackets in a comment as the date of the
+    -- posting: 2019-01-01 in place of 2023-11-14
+    it "comes with a [ in the label of the contact written as an escape" $
+      contactNotes "Landlord [2019-01-01]" `shouldBe` ["    ; contact: Landlord \\x5b2019-01-01]"]
+
+    -- hledger ends the value of a note at a comma, and reads date: after
+    -- it as a tag that gives the posting the date 2018-01-01
+    it "comes with a colon after a comma in the label of the contact written as an escape" $
+      contactNotes "Landlord, date:2018-01-01" `shouldBe` ["    ; contact: Landlord, date\\x3a2018-01-01"]
+
+    it "comes with a comma, and a colon before any comma, in the label of the contact as they are" $
+      contactNotes "Shop: Smith, John" `shouldBe` ["    ; contact: Shop: Smith, John"]
 
     -- The 50000 come from 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU, the address
     -- of the contact Employer

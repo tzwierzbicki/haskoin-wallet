@@ -27,10 +27,11 @@
 --   terminal as a view of hw, and a label with a line break cannot pass
 --   for a row of the file to a program that reads it line by line. A
 --   spreadsheet has no use for such a character.
--- * A text that starts with =, +, - or @ gets an apostrophe in front
---   ('formulaGuard'). A spreadsheet would run it as a formula, and a
---   formula in a label of a file could send the rows of the sheet to a
---   web server. The apostrophe shows in the cell, which is the price.
+-- * A text that starts with =, +, - or @ gets an apostrophe in front, and
+--   so does the part of a text after a semicolon ('formulaGuard'). A
+--   spreadsheet would run it as a formula, and a formula in a label of a
+--   file could send the rows of the sheet to a web server. The apostrophe
+--   shows in the cell, which is the price.
 -- * The file starts with the byte order mark of UTF-8, the sign Excel
 --   needs to read UTF-8 rather than the code page of the computer, which
 --   would garble a label in another script. LibreOffice reads it too. A
@@ -45,7 +46,8 @@
 -- A spreadsheet set to a decimal comma also expects semicolons between
 -- the fields of a CSV file. Excel then shows each row in one cell, unless
 -- the file is imported with commas named. LibreOffice asks. Commas are
--- what RFC 4180 and most tools expect.
+-- what RFC 4180 and most tools expect. Such a spreadsheet cuts a label at
+-- its semicolons, which is why the guard looks after each of them.
 module Haskoin.Wallet.Export.Csv
   ( sheetCsv,
     cellField,
@@ -101,15 +103,28 @@ isoToTheSecond :: String
 isoToTheSecond = "%Y-%m-%dT%H:%M:%S"
 
 -- | A text that a spreadsheet would run as a formula, with an apostrophe
--- in front: one that starts with =, +, - or @, the characters OWASP
--- names. Any other text is as it was. OWASP names the tab and the
--- carriage return too, which a spreadsheet may skip to reach a formula:
--- a text of a cell has them written out before it comes here
--- ('cellField'), and then starts with a backslash.
+-- where a formula could start a cell: in front of the text, and after
+-- each of its semicolons. A formula starts with =, +, - or @, or their
+-- full-width forms, the characters OWASP names. Any other text is as it
+-- was.
+--
+-- A spreadsheet set to a decimal comma cuts a line at its semicolons,
+-- even inside quotes, so the text after a semicolon of a label starts a
+-- cell of its own. OWASP warns of it. Spaces and quotes are skipped to
+-- reach the formula: a spreadsheet may remove spaces at the start of a
+-- cell, and read a cell that starts with quotes as a quoted text
+-- followed by the rest. With the apostrophe in first place, the cell is
+-- a text whatever the spreadsheet removes after it.
+--
+-- OWASP names the tab and the carriage return too, which a spreadsheet
+-- may skip to reach a formula: a text of a cell has them written out
+-- before it comes here ('cellField'), and then starts with a backslash.
 formulaGuard :: Text -> Text
-formulaGuard t = case Text.uncons t of
-  Just (c, _) | c `elem` ['=', '+', '-', '@'] -> "'" <> t
-  _ -> t
+formulaGuard = Text.intercalate ";" . map guardCell . Text.splitOn ";"
+  where
+    guardCell cell = case Text.uncons (Text.dropWhile (`elem` [' ', '"']) cell) of
+      Just (c, _) | c `elem` ['=', '+', '-', '@', '＝', '＋', '－', '＠'] -> "'" <> cell
+      _ -> cell
 
 -- | A field in quotes, its quotes doubled, when it holds a comma or a
 -- quote: as it is otherwise. It holds no line break, which 'cellField'
