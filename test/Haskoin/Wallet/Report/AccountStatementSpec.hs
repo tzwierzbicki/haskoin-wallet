@@ -457,6 +457,14 @@ spec = do
       fmap (\report -> [cellRemark cell | TableBlock table <- drop 2 [block | block@(TableBlock _) <- reportBlocks report], row <- tableRows table, cell <- rowCells row, not (Text.null (cellRemark cell))]) (reportOfNovember [spent, received])
         `shouldBe` Right [txid1 <> " \183 Block 800000", txid2 <> " \183 Block 800001 \183 Fee 0.00001000"]
 
+    -- A label of 1200 words makes its line of the statement higher than a
+    -- page
+    it "has every word of a label higher than a page on its pages, and the line of its transaction below the label" $ do
+      let labelled = txOnChain paymentSummary 1 (Store.BlockRef 800000 1) 3 False (Text.unwords (labelWords 1200))
+          pages = either (const []) reportPages (reportOfNovember [spent, labelled])
+      (wordsInRoom (labelWords 1200) pages, filter (== txid1 <> " \183 Block 800000") (concatMap textsInRoom pages))
+        `shouldBe` (labelWords 1200, [txid1 <> " \183 Block 800000"])
+
     it "heads the tables and the blocks of an asset with its name and its unit, and the account of a portfolio with its description" $
       fmap (\report -> [(title, remark) | GroupBlock title remark <- reportBlocks report]) (reportOfNovember [spent, received])
         `shouldBe` Right [("Bitcoin (BTC)", ""), ("portfolio0 \183 Bitcoin (BTC)", "Savings"), ("Bitcoin (BTC)", ""), ("Bitcoin Cash (BCH)", "")]

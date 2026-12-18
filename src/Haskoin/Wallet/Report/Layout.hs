@@ -47,15 +47,30 @@
 --
 -- The layout goes down the page and starts a new one when the next
 -- thing does not fit. A table that goes on to the next page starts
--- there with its column titles again. A row of a table and a note are
--- never cut in two.
+-- there with its column titles again.
+--
+-- A row of a table, a fact, a note and a heading are each placed as one
+-- item (@placeItems@). An item that does not fit at the foot of a page
+-- moves whole to the next one. Only an item higher than a page is cut:
+-- a row with a label of hundreds of words, or a group heading below
+-- which the description of a portfolio is as long. It starts where the
+-- layout is, and is cut between two of its lines, as many times as it
+-- takes. The next page goes on with it, below the titles of the columns
+-- again for a row. A line of a row is a line of each of its cells at
+-- the same height, so the first line keeps the day and the amounts. Word
+-- processors and the printing of web pages cut a row of a table that is
+-- higher than a page in the same way. Moving such an item whole would
+-- not help, and drawing it whole ran over the foot of the page and off
+-- the paper.
 --
 -- A heading is never the last thing on a page. It moves to the next one
 -- with the start of what it heads: the first row of a table below the
 -- titles of its columns, the first fact, or the first note. A heading
 -- may head another heading, as a section heads its first group. All of
 -- them then move together, with the start of what the last one heads.
--- What comes after that start may go on to the next page.
+-- What comes after that start may go on to the next page. The start of
+-- an item that is cut is its first line: a heading stays with the first
+-- line of a row higher than a page, and the row goes on below it.
 --
 -- The layout measures that start exactly (@startHeight@). A fixed
 -- allowance was tried first, such as the room of a short table below a
@@ -112,6 +127,7 @@ module Haskoin.Wallet.Report.Layout
 where
 
 import qualified Data.ByteString as BS
+import Data.List (transpose)
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import qualified Data.Text as Text
@@ -299,31 +315,52 @@ textEndingAt right baseline font size colour text =
 -- | A text on as many lines as it needs to fit a width, in a font at a
 -- size. A line ends at a space where it can. A word wider than the
 -- width, such as a long address, goes on to the next line where it
--- stops fitting. A text with no word gives no line.
+-- stops fitting. Such a word is cut in composed form, the form a mark
+-- shows ('shownText'), so a letter and an accent that make one character
+-- there stay together. A text with no word gives no line.
 wrapText :: Font -> Double -> Double -> Text -> [Text]
 wrapText font size = wrapSpacedText font size 0
 
 -- | 'wrapText' for a text written with room between its characters, as
--- the titles of the columns are: the room counts in the width of a line
+-- the titles of the columns are: the room counts in the width of a line.
+--
+-- Each word is measured once, and a line or a piece of a word is
+-- measured by adding up the measures of what it holds ('TextMeasure').
+-- So the time grows with the length of the text. Measuring the whole
+-- line again for each word, and the whole rest of a long word for each
+-- piece cut from it, made it grow with the square of a long word.
 wrapSpacedText :: Font -> Double -> Double -> Double -> Text -> [Text]
-wrapSpacedText font size spacing width = reverse . finish . foldl' place ([], "") . concatMap pieces . Text.words
+wrapSpacedText font size spacing width = reverse . finish . foldl' place ([], Nothing) . concatMap pieces . Text.words
   where
-    fits text = textWidth font size spacing text <= width
+    fits measure = measuredWidth font size spacing measure <= width
+    space = textMeasure font " "
     -- A word that fits is one piece. A wider one is cut where it stops
     -- fitting, as often as it takes.
     pieces word
-      | fits word = [word]
-      | otherwise =
-          let fitting = max 1 (length (takeWhile fits (drop 1 (Text.inits word))))
-              (start, rest) = Text.splitAt fitting word
-           in start : pieces rest
-    place (done, line) word
-      | Text.null line = (done, word)
-      | fits (line <> " " <> word) = (done, line <> " " <> word)
-      | otherwise = (line : done, word)
-    finish (done, line)
-      | Text.null line = done
-      | otherwise = line : done
+      | fits measure = [(word, measure)]
+      | otherwise = cut (composedMeasures font word)
+      where
+        measure = textMeasure font word
+    -- A piece takes the characters of the word while they fit, and one
+    -- at least
+    cut chars = case chars of
+      [] -> []
+      (char, measure) : rest -> piece [char] measure rest
+    piece taken measure rest = case rest of
+      (char, charMeasure) : others
+        | fits (measure <> charMeasure) -> piece (char : taken) (measure <> charMeasure) others
+      _ -> (Text.pack (reverse taken), measure) : cut rest
+    -- The line being filled, as its words, the last one first, and its
+    -- measure
+    place (done, line) (word, measure) = case line of
+      Nothing -> (done, Just ([word], measure))
+      Just (lineWords, lineMeasure)
+        | fits joined -> (done, Just (word : lineWords, joined))
+        | otherwise -> (written lineWords : done, Just ([word], measure))
+        where
+          joined = lineMeasure <> space <> measure
+    written = Text.unwords . reverse
+    finish (done, line) = maybe done ((: done) . written . fst) line
 
 {- The layout -}
 
@@ -370,11 +407,124 @@ ensureRoom height layout
   | atPageTop layout = layout
   | otherwise = newPage layout
 
+-- | Whether the height given fits on a new page, below what begins it
+-- and below the room given, which headings above take there
+fitsNewPage :: Double -> (Layout -> Layout) -> Double -> Bool
+fitsNewPage above continued height = fitsOnPage height (continued (Layout [] [] (otherPageTop + above)))
+
 -- | Leave room above a block, unless it starts a page
 gapAbove :: Double -> Layout -> Layout
 gapAbove height layout
   | atPageTop layout = layout
   | otherwise = moveDown height layout
+
+{- Items -}
+
+-- | A line of an item: its marks, given the top of the line; how far
+-- down the next line starts; and how far down the item reaches when it
+-- ends with this line. The last is the room the line needs when it is
+-- the last one on its page.
+--
+-- The marks of a line come in groups, one for each cell of a row. The
+-- lines of an item on a page are drawn group by group: the text of a
+-- cell, then its remark, then the next cell. The file then holds the
+-- text of a cell in one piece, as a reader copies it or reads it aloud,
+-- and not mixed line by line with the cells beside it.
+data ItemLine = ItemLine
+  { lineMarks :: Double -> [[Mark]],
+    lineStep :: !Double,
+    lineDepth :: !Double
+  }
+
+-- | What the layout places as one: a row of a table, a fact, a note or a
+-- heading. Its lines, from the top down; the marks below its last line,
+-- given its bottom, such as the rule below a row; and the room it needs
+-- below it on its page, which is the start of what a heading heads.
+data Item = Item
+  { itemLines :: ![ItemLine],
+    itemBelow :: Double -> [Mark],
+    itemFollow :: !Double
+  }
+
+-- | How high lines are, one below the other, from the top of the first
+-- to the bottom of the last
+linesHeight :: [ItemLine] -> Double
+linesHeight [] = 0
+linesHeight [line] = lineDepth line
+linesHeight (line : rest) = lineStep line + linesHeight rest
+
+-- | How high an item is, with the room it needs below it
+itemNeed :: Item -> Double
+itemNeed item = linesHeight (itemLines item) + itemFollow item
+
+-- | Put the items of a block on the pages, one after the other, each
+-- whole where it fits.
+--
+-- The first item starts where the layout is: 'placeBlocks' has made
+-- room for its start, and a heading above it stays with it. An item
+-- after it that does not fit in the room left moves whole to a new page
+-- when it fits there. An item that is higher than that, such as a row
+-- with a label of hundreds of words, is cut between two of its lines
+-- (@placeLines@). A new page begins with what is given, such as the
+-- titles of the columns of a table.
+placeItems :: (Layout -> Layout) -> [Item] -> Layout -> Layout
+placeItems continued items start = foldl' place start (zip (False : repeat True) items)
+  where
+    place layout (mayMove, item)
+      | mayMove && not (fitsOnPage need layout) && fitsNewPage 0 continued need = placeLines continued item (continued (newPage layout))
+      | otherwise = placeLines continued item layout
+      where
+        need = itemNeed item
+
+-- | The lines of an item, from where the layout is, each on the page it
+-- fits on. A line that does not fit goes on to a new page, and the lines
+-- after it follow it there. So an item higher than a page is cut between
+-- two lines, and goes on over as many pages as it takes: nothing is
+-- lost, and nothing runs into the foot of a page. The last line needs
+-- the room the item asks for below it, and the marks below the item go
+-- below that line.
+placeLines :: (Layout -> Layout) -> Item -> Layout -> Layout
+placeLines continued item = go [] (itemLines item)
+  where
+    -- The marks of the lines on the page so far, the last line first.
+    -- They are drawn when the page or the item ends.
+    go _ [] layout = layout
+    go onPage [line] layout =
+      let (lines', room) = placeLine onPage (lineDepth line + itemFollow item) line layout
+       in below (moveDown (lineDepth line) (drawLines lines' room))
+    go onPage (line : rest) layout =
+      let (lines', room) = placeLine onPage (lineDepth line) line layout
+       in go lines' rest (moveDown (lineStep line) room)
+    -- A page that holds no line yet has no more room to give on another
+    placeLine onPage need line layout
+      | fitsOnPage need layout || (null onPage && atPageTop layout) = (lineMarks line (layoutY layout) : onPage, layout)
+      | otherwise =
+          let room = continued (newPage (drawLines onPage layout))
+           in ([lineMarks line (layoutY room)], room)
+    below layout = draw (itemBelow item (layoutY layout)) layout
+
+-- | Draw the marks of lines, given the last line first: group by group
+-- (@ItemLine@)
+drawLines :: [[[Mark]]] -> Layout -> Layout
+drawLines lines' = draw (concat (concat (transpose (reverse lines'))))
+
+-- | How high the start of an item is: what must be on one page with what
+-- comes above it, such as a heading. The headings above it take the
+-- room given on a new page. The start is the whole item, with the room
+-- it needs below it, when it fits there. Else the item is cut
+-- (@placeLines@), and its start is its first line: a heading then stays
+-- with the first line of a row higher than a page, where the row starts.
+itemStart :: Double -> (Layout -> Layout) -> Item -> Double
+itemStart above continued item = case itemLines item of
+  first : _ : _ | not (fitsNewPage above continued (itemNeed item)) -> lineDepth first
+  _ -> itemNeed item
+
+-- | The marks of an item placed whole below the height given, on one
+-- page
+itemMarks :: Double -> Item -> [Mark]
+itemMarks top item =
+  concat (concat (transpose (zipWith lineMarks (itemLines item) (scanl (+) top (lineStep <$> itemLines item)))))
+    <> itemBelow item (top + linesHeight (itemLines item))
 
 -- | The pages of a report, each as its marks, with the title block on
 -- the first one and the footer on each
@@ -478,41 +628,74 @@ footerMarks left right =
 -- | Put the blocks on the pages, from the first to the last. Before
 -- each block the layout makes sure its start fits on the page, and
 -- starts a new page when it does not (@startHeight@).
+--
+-- The layout keeps the room that the headings just placed would take on
+-- a new page: the start of what they head is measured below them.
 placeBlocks :: [Block] -> Layout -> Layout
-placeBlocks [] layout = layout
-placeBlocks blocks@(block : following) layout =
-  placeBlocks following (placeBlock block (ensureRoom (startHeight blocks) layout))
+placeBlocks = go 0
+  where
+    go _ [] layout = layout
+    go above blocks@(block : following) layout =
+      let room = ensureRoom (startHeight above blocks) layout
+       in case placingOf block of
+            HeadingPlacing gap headingLines ->
+              go (above + gap + linesHeight headingLines) following (placeItems id [headingItem (above + gap) headingLines following] (gapAbove gap room))
+            ItemsPlacing continued items below ->
+              go 0 following (moveDown below (placeItems continued items (continued room)))
 
 -- | How high the start of the blocks given is: what must be on one
--- page, from the top of the first block.
+-- page, from the top of the first block. The headings above the blocks,
+-- which move with them, take the room given on a new page.
 --
 -- A heading must not be the last thing on a page, so its start is
 -- itself and the start of what follows it. A section that heads a group
 -- that heads a table thus starts with both headings, the titles of the
--- columns and the first row. The start of any other block is the first
--- thing in it that is not cut in two.
+-- columns and the first row. The start of any other block is the start
+-- of its first item ('itemStart'): the whole item when it fits on a page
+-- below the headings above it, or else its first line. A heading above
+-- an item higher than that thus stays with the first line of the item,
+-- and the item is cut below it.
 --
 -- The room above a heading is counted, though a heading at the top of
 -- a page has none. A heading that moves to a new page then asks for a
 -- little more than it takes, which a new page always has.
-startHeight :: [Block] -> Double
-startHeight [] = 0
-startHeight (block : following) = case block of
-  SectionBlock _ -> sectionGap + sectionHeight + startHeight following
-  GroupBlock title remark -> groupGap + groupHeight title remark + startHeight following
-  FactsBlock facts -> maybe 0 factHeight (listToMaybe facts)
-  TableBlock table -> tableStartHeight table
-  NotesBlock notes -> maybe 0 noteHeight (listToMaybe notes)
+startHeight :: Double -> [Block] -> Double
+startHeight _ [] = 0
+startHeight above (block : following) = case placingOf block of
+  HeadingPlacing gap headingLines -> gap + itemStart (above + gap) id (headingItem (above + gap) headingLines following)
+  ItemsPlacing continued items _ -> beginningHeight continued + maybe 0 (itemStart above continued) (listToMaybe items)
 
--- | Put a block on the page the layout is on. 'placeBlocks' has made
--- sure that its start fits there.
-placeBlock :: Block -> Layout -> Layout
-placeBlock block = case block of
-  SectionBlock title -> placeSection title
-  GroupBlock title remark -> placeGroup title remark
-  FactsBlock facts -> placeFacts facts
-  TableBlock table -> placeTable table
-  NotesBlock notes -> placeNotes notes
+-- | How high what begins items and each page they go on to is: the
+-- titles of the columns of a table, or nothing
+beginningHeight :: (Layout -> Layout) -> Double
+beginningHeight continued = layoutY (continued (Layout [] [] 0))
+
+-- | What the layout places of a block
+data Placing
+  = -- | A heading: the room above it, and its lines
+    HeadingPlacing !Double ![ItemLine]
+  | -- | Items: what begins them, and each new page they go on to, such
+    -- as the titles of the columns of a table; the items; and the room
+    -- below the last one
+    ItemsPlacing (Layout -> Layout) ![Item] !Double
+
+-- | How the layout places a block
+placingOf :: Block -> Placing
+placingOf block = case block of
+  SectionBlock title -> HeadingPlacing sectionGap (sectionLines title)
+  GroupBlock title remark -> HeadingPlacing groupGap (groupLines title remark)
+  FactsBlock facts -> ItemsPlacing id (factItem <$> facts) 6
+  TableBlock table ->
+    let columns = placedColumns (tableColumns table)
+     in ItemsPlacing (placeColumnTitles columns) (rowItems columns (tableRows table)) 8
+  NotesBlock notes -> ItemsPlacing id (noteItems notes) 0
+
+-- | A heading as an item: its lines, and below them the room for the
+-- start of what follows it, so that it is never the last thing on a
+-- page. The room given is what the headings above it take on a new
+-- page, with the room above this one.
+headingItem :: Double -> [ItemLine] -> [Block] -> Item
+headingItem above headingLines following = Item headingLines (const []) (startHeight (above + linesHeight headingLines) following)
 
 -- | The room above the heading of a section, and how high the heading
 -- is with the room below it
@@ -520,13 +703,9 @@ sectionGap, sectionHeight :: Double
 sectionGap = 26
 sectionHeight = 26
 
--- | A section heading
-placeSection :: Text -> Layout -> Layout
-placeSection title = heading . gapAbove sectionGap
-  where
-    heading layout =
-      let top = layoutY layout
-       in moveDown sectionHeight (draw [textAt contentLeft (top + 12) Bold 12.5 navy title] layout)
+-- | The line of a section heading
+sectionLines :: Text -> [ItemLine]
+sectionLines title = [ItemLine (\top -> [[textAt contentLeft (top + 12) Bold 12.5 navy title]]) sectionHeight sectionHeight]
 
 -- | The room above the heading of a group
 groupGap :: Double
@@ -553,25 +732,19 @@ groupRemarkBelow title remark
 groupRemarkLeading :: Double
 groupRemarkLeading = 12
 
--- | How high the heading of a group is, with the lines of its remark
--- that go below the title
-groupHeight :: Text -> Text -> Double
-groupHeight title remark = 20 + groupRemarkLeading * fromIntegral (length (groupRemarkBelow title remark))
-
--- | The heading of a group, with its remark beside it. A remark too long
--- for the line goes below, on as many lines as it needs.
-placeGroup :: Text -> Text -> Layout -> Layout
-placeGroup title remark = heading . gapAbove groupGap
+-- | The lines of the heading of a group: its title, with its remark
+-- beside it when it fits there, then the lines of a remark too long for
+-- that, below the title
+groupLines :: Text -> Text -> [ItemLine]
+groupLines title remark = titleLine : (remarkLine <$> below)
   where
-    heading layout = moveDown (groupHeight title remark) (draw (titleMark : remarkMarks) layout)
-      where
-        baseline = layoutY layout + 11
-        titleMark = textAt contentLeft baseline Bold groupTitleSize ink title
-        below = groupRemarkBelow title remark
-        remarkMarks
-          | Text.null remark = []
-          | null below = [textAt (groupRemarkLeft title) baseline Regular bodySize grey remark]
-          | otherwise = [textAt contentLeft (baseline + groupRemarkLeading * line) Regular bodySize grey text | (line, text) <- zip [1 ..] below]
+    below = groupRemarkBelow title remark
+    titleLine =
+      groupLine $ \baseline ->
+        textAt contentLeft baseline Bold groupTitleSize ink title
+          : [textAt (groupRemarkLeft title) baseline Regular bodySize grey remark | not (Text.null remark), null below]
+    remarkLine text = groupLine (\baseline -> [textAt contentLeft baseline Regular bodySize grey text])
+    groupLine marks = ItemLine (pure . marks . (+ 11)) groupRemarkLeading 20
 
 -- | Where the value of a fact starts, to the right of its name
 factValueLeft :: Double
@@ -590,25 +763,18 @@ factValueLines fact = concatMap (orBlank . wrapText Regular bodySize (contentRig
     orBlank [] = [""]
     orBlank textLines = textLines
 
--- | How high a fact is: a line for each line of its value, and one line
--- for a fact without a value
-factHeight :: Fact -> Double
-factHeight fact = factLeading * fromIntegral (max 1 (length (factValueLines fact)))
-
--- | The facts, each on its line: the name in grey, then the value. A
--- value of several lines keeps its name on the first one. A fact is not
--- cut in two by the end of a page.
-placeFacts :: [Fact] -> Layout -> Layout
-placeFacts facts start = moveDown 6 (foldl' (flip placeFact) start facts)
+-- | A fact as an item: its name in grey, then its value, a line of the
+-- item for each line of the value. A value of several lines keeps its
+-- name on the first one, and a fact without a value is its name alone.
+factItem :: Fact -> Item
+factItem fact = Item (factLine <$> valueMarks) (const []) 0
   where
-    placeFact fact layout =
-      let height = factHeight fact
-          room = ensureRoom height layout
-          baseline = layoutY room + 10
-          marks =
-            textAt contentLeft baseline Regular bodySize grey (factName fact)
-              : [textAt factValueLeft (baseline + factLeading * line) Regular bodySize ink text | (line, text) <- zip [0 ..] (factValueLines fact)]
-       in moveDown height (draw marks room)
+    name baseline = textAt contentLeft baseline Regular bodySize grey (factName fact)
+    value baseline text = textAt factValueLeft baseline Regular bodySize ink text
+    valueMarks = case factValueLines fact of
+      [] -> [\baseline -> [name baseline]]
+      first : others -> (\baseline -> [name baseline, value baseline first]) : [\baseline -> [value baseline text] | text <- others]
+    factLine marks = ItemLine (pure . marks . (+ 10)) factLeading factLeading
 
 -- | A column of a table as the layout places it: where it starts and
 -- ends, with a gutter kept clear on the side its neighbour is
@@ -702,7 +868,7 @@ placeColumnTitles columns layout = moveDown height (draw (titles <> [rule]) layo
 data CellLines = CellLines
   { linesOfText :: ![Text],
     linesOfRemark :: ![Text],
-    _linesRemarkRunsOn :: !Bool
+    linesRemarkRunsOn :: !Bool
   }
 
 -- | The font of a row: a total is in bold
@@ -729,61 +895,49 @@ rowLines columns row =
         remarkWidth = if cellRemarkRunsOn cell then contentRight - textLeft placed else width
   ]
 
--- | How high a row is: as high as its highest cell
-rowHeight :: [CellLines] -> Double
-rowHeight cellLines = 18 + bodyLeading * fromIntegral (textLines - 1) + remarkLeading * fromIntegral remarkLines
-  where
-    textLines = maximum (1 : (length . linesOfText <$> cellLines))
-    remarkLines = maximum (0 : (length . linesOfRemark <$> cellLines))
+-- | The rows of a table as items. A row comes with the kind of the row
+-- after it, or none for the last row: a total has its own rule above
+-- it, so the row before it draws none below.
+rowItems :: [Placed] -> [Row] -> [Item]
+rowItems columns rows = zipWith (rowItem columns) rows (drop 1 (Just . rowKind <$> rows) <> [Nothing])
 
--- | How high the start of a table is: the titles of its columns and its
--- first row. The titles are never left alone at the foot of a page,
--- and neither is a heading above them.
-tableStartHeight :: Table -> Double
-tableStartHeight table = columnTitlesHeight columns + maybe 0 (rowHeight . rowLines columns) (listToMaybe (tableRows table))
+-- | A row of a table as an item, as high as its highest cell.
+--
+-- A line of the row is a line of each of its cells at the same height:
+-- the first line of every text, with the day, the start of a label and
+-- the amounts, then the second, and so on. The lines of the remarks
+-- follow, the same way, so a remark stays below the text of its cell. A
+-- row higher than a page is cut between two of them, and the rule below
+-- the row is below its last part.
+rowItem :: [Placed] -> Row -> Maybe RowKind -> Item
+rowItem columns row next = Item (textLines <> remarkLines) below 0
   where
-    columns = placedColumns (tableColumns table)
-
--- | A table: the titles of its columns, then its rows. A row that does
--- not fit on the page starts the next one, below the titles again.
-placeTable :: Table -> Layout -> Layout
-placeTable table start = moveDown 8 (foldl' (flip placeRow) titled (zip rows (drop 1 (map (Just . rowKind) rows) <> [Nothing])))
-  where
-    rows = tableRows table
-    columns = placedColumns (tableColumns table)
-    titled = placeColumnTitles columns start
-    -- A row comes with the kind of the row after it, or none for the
-    -- last row. A total has its own rule above it, so the row before it
-    -- draws none below.
-    placeRow (row, next) layout =
-      let cellLines = rowLines columns row
-          height = rowHeight cellLines
-          room =
-            if fitsOnPage height layout
-              then layout
-              else placeColumnTitles columns (newPage layout)
-          top = layoutY room
-          textLineCount = maximum (1 : (length . linesOfText <$> cellLines))
-          remarkTop = top + 12 + bodyLeading * fromIntegral (textLineCount - 1) + 10
-          -- A remark that runs on starts at the left edge of its cell.
-          -- Any other remark is on the side its column is aligned on.
-          remarkLine placed runsOn baseline text
-            | runsOn = textAt (textLeft placed) baseline Regular remarkSize grey text
-            | otherwise = cellLine placed baseline Regular remarkSize grey text
-          cells =
-            concat
-              [ [cellLine placed (top + 12 + bodyLeading * line) (rowFont row) bodySize ink text | (line, text) <- zip [0 ..] textLines]
-                  <> [remarkLine placed runsOn (remarkTop + remarkLeading * line) text | (line, text) <- zip [0 ..] remarkLines]
-              | (placed, CellLines textLines remarkLines runsOn) <- zip columns cellLines
-              ]
-          rules = case rowKind row of
-            BodyRow -> [RuleMark contentLeft contentRight (top + height) 0.4 hairline | next /= Just TotalRow]
-            TotalRow ->
-              [ RuleMark contentLeft contentRight top 0.7 ink,
-                RuleMark contentLeft contentRight (top + height) 0.5 ink,
-                RuleMark contentLeft contentRight (top + height + 1.8) 0.5 ink
-              ]
-       in moveDown height (draw (cells <> rules) room)
+    cells = zip columns (rowLines columns row)
+    -- A row has a line of text, though its cells be empty
+    textCount = maximum (1 : [length (linesOfText cell) | (_, cell) <- cells])
+    remarkCount = maximum (0 : [length (linesOfRemark cell) | (_, cell) <- cells])
+    -- The lines of a cell, as many as the row has: its own, then none
+    upTo count texts = take count ((Just <$> texts) <> repeat Nothing)
+    textLines = zipWith textLine [0 :: Int ..] (transpose [upTo textCount (linesOfText cell) | (_, cell) <- cells])
+    remarkLines = remarkLine <$> transpose [upTo remarkCount (linesOfRemark cell) | (_, cell) <- cells]
+    -- A line of the texts, a group of marks for each cell. The rule above
+    -- a total comes after the cells of its first line.
+    textLine number texts = ItemLine marks bodyLeading 18
+      where
+        marks top =
+          [[cellLine placed (top + 12) (rowFont row) bodySize ink text | Just text <- [shown]] | ((placed, _), shown) <- zip cells texts]
+            <> [[RuleMark contentLeft contentRight top 0.7 ink | number == 0, rowKind row == TotalRow]]
+    remarkLine remarks = ItemLine marks remarkLeading 16
+      where
+        marks top = [[remarkMark placed (linesRemarkRunsOn cell) (top + 10.5) text | Just text <- [shown]] | ((placed, cell), shown) <- zip cells remarks]
+    -- A remark that runs on starts at the left edge of its cell. Any
+    -- other remark is on the side its column is aligned on.
+    remarkMark placed runsOn baseline text
+      | runsOn = textAt (textLeft placed) baseline Regular remarkSize grey text
+      | otherwise = cellLine placed baseline Regular remarkSize grey text
+    below bottom = case rowKind row of
+      BodyRow -> [RuleMark contentLeft contentRight bottom 0.4 hairline | next /= Just TotalRow]
+      TotalRow -> [RuleMark contentLeft contentRight bottom 0.5 ink, RuleMark contentLeft contentRight (bottom + 1.8) 0.5 ink]
 
 -- | Where the text of a note starts, to the right of its number
 noteTextLeft :: Double
@@ -793,38 +947,27 @@ noteTextLeft = contentLeft + 16
 noteLeading :: Double
 noteLeading = 11.5
 
--- | The lines of a note as the layout writes them
-noteLines :: Text -> [Text]
-noteLines = wrapText Regular noteSize (contentRight - noteTextLeft)
-
--- | How high a note is, with the room below it
-noteHeight :: Text -> Double
-noteHeight note = noteLeading * fromIntegral (length (noteLines note)) + 5
-
--- | A note below the height given: its number, then its text on as many
--- lines as it needs
-noteMarks :: Int -> Double -> Text -> [Mark]
-noteMarks number top note =
-  textAt contentLeft baseline Regular noteSize grey (Text.pack (show number) <> ".")
-    : [textAt noteTextLeft (baseline + noteLeading * line) Regular noteSize ink text | (line, text) <- zip [0 ..] (noteLines note)]
+-- | A note as an item: its number, then its text on as many lines as it
+-- needs, and some room below it
+noteItem :: Int -> Text -> Item
+noteItem number note = Item (zipWith noteLine (True : repeat False) (wrapText Regular noteSize (contentRight - noteTextLeft) note)) (const []) 0
   where
-    baseline = top + 9
+    noteLine first text = ItemLine (pure . marks first text . (+ 9)) noteLeading (noteLeading + 5)
+    marks first text baseline =
+      [textAt contentLeft baseline Regular noteSize grey (Text.pack (show number) <> ".") | first]
+        <> [textAt noteTextLeft baseline Regular noteSize ink text]
 
--- | The notes, numbered, each on as many lines as it needs. A note is
--- not cut in two by the end of a page.
-placeNotes :: [Text] -> Layout -> Layout
-placeNotes notes start = foldl' (flip placeNote) start (zip [1 ..] notes)
-  where
-    placeNote (number, note) layout =
-      let height = noteHeight note
-          room = ensureRoom height layout
-       in moveDown height (draw (noteMarks number (layoutY room) note) room)
+-- | Notes as items, numbered from 1 in the order given
+noteItems :: [Text] -> [Item]
+noteItems = zipWith noteItem [1 ..]
 
 -- | How high notes are together, each with the room below it
 notesHeight :: [Text] -> Double
-notesHeight = sum . map noteHeight
+notesHeight = sum . map itemNeed . noteItems
 
 -- | Notes numbered from 1, below the height given, on one page: for a
 -- page laid out by hand, which knows that they fit ('notesHeight')
 notesMarks :: Double -> [Text] -> [Mark]
-notesMarks top notes = concat (zipWith3 noteMarks [1 ..] (scanl (+) top (noteHeight <$> notes)) notes)
+notesMarks top notes = concat (zipWith itemMarks (scanl (+) top (itemNeed <$> items)) items)
+  where
+    items = noteItems notes

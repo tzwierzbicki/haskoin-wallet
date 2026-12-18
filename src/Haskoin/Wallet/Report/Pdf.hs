@@ -17,7 +17,7 @@
 --
 -- The layout needs the width of a text before it places it: an amount is
 -- aligned on its right edge, and a long label is cut into lines. So this
--- module also measures text ('textWidth').
+-- module also measures text ('textWidth', 'textMeasure').
 --
 -- = The writer is made by hand
 --
@@ -69,6 +69,10 @@ module Haskoin.Wallet.Report.Pdf
     a4,
     DocumentInfo (..),
     textWidth,
+    TextMeasure,
+    textMeasure,
+    composedMeasures,
+    measuredWidth,
     shownText,
     glyphsOf,
     pdfDocument,
@@ -185,28 +189,69 @@ postScriptName Bold = "LiberationSans-Bold"
 -- space: a mark is one line. A character the font does not have becomes
 -- a question mark, and so does a control character.
 shownText :: Font -> Text -> Text
-shownText font = Text.map shown . Normalize.normalize Normalize.NFC
-  where
-    shown char
-      | isSpace char = ' '
-      | isJust (glyphOf (typefaceOf font) char) = char
-      | otherwise = '?'
+shownText font = Text.map (shownChar font) . Normalize.normalize Normalize.NFC
+
+-- | A character of a text in composed form as a mark shows it: a space
+-- of any kind as a plain space, and a character the font does not have
+-- as a question mark
+shownChar :: Font -> Char -> Char
+shownChar font char
+  | isSpace char = ' '
+  | isJust (glyphOf (typefaceOf font) char) = char
+  | otherwise = '?'
+
+-- | The glyph of a character that a mark shows ('shownChar')
+shownGlyph :: Font -> Char -> Int
+shownGlyph font char = fromMaybe 0 (glyphOf (typefaceOf font) char)
 
 -- | The glyphs that draw a text in a font, one for each character it
 -- shows ('shownText')
 glyphsOf :: Font -> Text -> [Int]
-glyphsOf font text = [fromMaybe 0 (glyphOf (typefaceOf font) char) | char <- Text.unpack (shownText font text)]
+glyphsOf font text = shownGlyph font <$> Text.unpack (shownText font text)
+
+-- | How wide a text is in the units of its font, and how many glyphs
+-- it has. Its width at any size and spacing follows from the two
+-- ('measuredWidth'). They are whole numbers, so measures add up exactly:
+-- the measure of two texts with a space between them is the sum of the
+-- three. The layout fills a line, and cuts a long word, by adding up
+-- measures, and never measures the same text twice
+-- ('Haskoin.Wallet.Report.Layout.wrapText').
+data TextMeasure = TextMeasure !Int !Int
+  deriving (Eq, Show)
+
+instance Semigroup TextMeasure where
+  TextMeasure units glyphs <> TextMeasure units' glyphs' = TextMeasure (units + units') (glyphs + glyphs')
+
+instance Monoid TextMeasure where
+  mempty = TextMeasure 0 0
+
+-- | The measure of one glyph of a font
+glyphMeasure :: Font -> Int -> TextMeasure
+glyphMeasure font glyph = TextMeasure (advanceOf (typefaceOf font) glyph) 1
+
+-- | The measure of a text in a font: that of the glyphs that show it
+textMeasure :: Font -> Text -> TextMeasure
+textMeasure font = foldl' (\measure glyph -> measure <> glyphMeasure font glyph) mempty . glyphsOf font
+
+-- | A text in composed form, the form that a mark shows ('shownText'),
+-- each character with its measure. In that form each character is one
+-- glyph, so a part of the text measures what its characters add up to.
+-- A word is cut into parts in this form, in one pass over it.
+composedMeasures :: Font -> Text -> [(Char, TextMeasure)]
+composedMeasures font text =
+  [(char, glyphMeasure font (shownGlyph font (shownChar font char))) | char <- Text.unpack (Normalize.normalize Normalize.NFC text)]
+
+-- | The width in points of a text of the measure given, in a font at a
+-- size, with the spacing added after each of its glyphs
+measuredWidth :: Font -> Double -> Double -> TextMeasure -> Double
+measuredWidth font size spacing (TextMeasure units glyphs) =
+  fromIntegral units * size / fromIntegral (typefaceUnitsPerEm (typefaceOf font)) + spacing * fromIntegral glyphs
 
 -- | The width of a text in points, in a font at a size, with the spacing
 -- added after each of its characters. A character the font does not
 -- have has the width of the question mark written in its place.
 textWidth :: Font -> Double -> Double -> Text -> Double
-textWidth font size spacing text =
-  fromIntegral (sum (advanceOf typeface <$> glyphs)) * size / fromIntegral (typefaceUnitsPerEm typeface)
-    + spacing * fromIntegral (length glyphs)
-  where
-    typeface = typefaceOf font
-    glyphs = glyphsOf font text
+textWidth font size spacing = measuredWidth font size spacing . textMeasure font
 
 {- The content of a page -}
 

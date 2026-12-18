@@ -16,15 +16,20 @@ module Haskoin.Wallet.Report.TestUtils
     syncedInJanuary,
     preparedAt,
     hashOfBlock2,
+    labelWords,
+    wordsInRoom,
     factsNamed,
     tablesOf,
     notesOf,
     textsOf,
+    textsInRoom,
     marksOf,
   )
 where
 
+import qualified Data.Set as Set
 import Data.Text (Text)
+import qualified Data.Text as Text
 import Data.Time (Day, LocalTime (..), TimeOfDay (..), UTCTime (..), ZonedTime (..), fromGregorian)
 import Haskoin
 import qualified Haskoin.Store.Data as Store
@@ -107,6 +112,19 @@ preparedAt = ZonedTime (LocalTime (fromGregorian 2026 11 15) (TimeOfDay 14 32 7)
 hashOfBlock2 :: Text
 hashOfBlock2 = "0000000000000000000000000000000000000000000000000000000000000002"
 
+-- | The words w0000, w0001 and on, as many as given: the words of a
+-- label higher than a page of a report. A report holds no other word
+-- like them.
+labelWords :: Int -> [Text]
+labelWords count = ["w" <> Text.justifyRight 4 '0' (Text.pack (show number)) | number <- [0 .. count - 1]]
+
+-- | The words given that pages show in the room of their blocks
+-- ('textsInRoom'), in the order they are drawn
+wordsInRoom :: [Text] -> [[Mark]] -> [Text]
+wordsInRoom given pages = [word | page <- pages, text <- textsInRoom page, word <- Text.words text, word `Set.member` wanted]
+  where
+    wanted = Set.fromList given
+
 -- | The facts of a report under a name
 factsNamed :: Text -> Report -> [[Text]]
 factsNamed name report = [factLines fact | FactsBlock facts <- reportBlocks report, fact <- facts, factName fact == name]
@@ -123,6 +141,12 @@ notesOf report = concat [notes | NotesBlock notes <- reportBlocks report]
 -- | The texts of a page, in the order they are drawn
 textsOf :: [Mark] -> [Text]
 textsOf page = [text | TextMark _ _ _ _ _ _ text <- page]
+
+-- | The texts of a page that stand in the room of its blocks: their line
+-- is no lower than 767.89 points down, above the foot of the page. A text
+-- lower than that runs into the foot, or off the paper.
+textsInRoom :: [Mark] -> [Text]
+textsInRoom page = [text | TextMark _ baseline _ _ _ _ text <- page, baseline <= 767.89]
 
 -- | The marks of a page that draw the text given
 marksOf :: Text -> [Mark] -> [Mark]

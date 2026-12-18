@@ -1491,7 +1491,10 @@ column aligned on the right, and a total stands between a rule and a double
 rule. Each page names its report, and gives its number and the number of
 pages.
 A heading is never the last thing on a page: it moves to the next page with
-the start of what it heads, such as the first row of a table. The first page
+the start of what it heads, such as the first row of a table. A row that does
+not fit at the foot of a page moves whole to the next page. A label is
+printed whole, however long it is: a row higher than a page goes on to the
+next page, below the titles of the columns again. The first page
 has the logo of `hw` at its top right, small, in the dark blue and the grey
 of the report: the bits of the two letters as two rows of squares, then the
 name. Nothing else names `hw`. The other pages do not, and the properties of

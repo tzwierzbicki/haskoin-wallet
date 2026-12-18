@@ -9,7 +9,7 @@ import Data.Text (Text)
 import qualified Data.Text as Text
 import Haskoin.Wallet.Report.Layout
 import Haskoin.Wallet.Report.Pdf (Colour (..), Font (..), Mark (..), textWidth)
-import Haskoin.Wallet.Report.TestUtils (marksOf, textsOf)
+import Haskoin.Wallet.Report.TestUtils (labelWords, marksOf, textsOf, wordsInRoom)
 import Test.Hspec
 
 -- The pages are A4, 595.28 by 841.89 points, with margins of 56.7
@@ -51,6 +51,35 @@ hundredRows = addressTable [Row BodyRow [plainCell ("row " <> Text.pack (show nu
 rowNames :: [Mark] -> [Text]
 rowNames = filter (Text.isPrefixOf "row ") . textsOf
 
+-- | The 2400 words of a label higher than two pages, w0000 to w2399
+longWords :: [Text]
+longWords = labelWords 2400
+
+-- | A table of one row higher than two pages: the address
+-- 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj with the label of 'longWords' below
+-- it, and the balance 0.00050000.
+--
+-- The first column is three quarters of the 481.88 points of the table,
+-- less 12 kept clear: 349.41 points. At 7.5 points a word of the label
+-- is 22.10 points wide and a space 2.08, so 14 words fit on a line:
+-- 14 x 22.10 + 13 x 2.08 = 336.5. The 2400 words take 172 lines of 9.5
+-- points: 1634 points.
+tallRow :: Block
+tallRow = addressTable [Row BodyRow [remarkCell "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj" (Text.unwords longWords), plainCell "0.00050000"]]
+
+-- | The texts of the pages below the room of their blocks, 767.89 points
+-- down, but for the foot of each page, which is there: the name of the
+-- report and the number of the page
+textsBelowRoom :: [[Mark]] -> [Text]
+textsBelowRoom pages =
+  [ text
+  | page <- pages,
+    TextMark _ baseline _ _ _ _ text <- page,
+    baseline > 767.89,
+    text /= "Digital Asset Balance Statement, as of 31 December 2025",
+    not ("Page " `Text.isPrefixOf` text)
+  ]
+
 spec :: Spec
 spec = do
   -- In the regular font at 10 points an "a" is 5.56 points wide and a
@@ -69,6 +98,12 @@ spec = do
 
     it "has no line for a text without a word" $
       wrapText Regular 10 80 "  " `shouldBe` []
+
+    -- A "W" is 9.44 points wide at 10 points: 20 are 188.77 points, and
+    -- 21 are 198.21
+    it "cuts a word of 100 letters into pieces of as many letters as the line holds" $ do
+      let twenty = "WWWWWWWWWWWWWWWWWWWW"
+      wrapText Regular 10 190 (Text.replicate 100 "W") `shouldBe` [twenty, twenty, twenty, twenty, twenty]
 
   describe "The first page of a report" $ do
     it "starts with the kind of document in capitals, the title and the line below it" $
@@ -156,6 +191,26 @@ spec = do
 
     it "has every row once, in order, over its pages" $
       concatMap rowNames (reportPages (reportOf [hundredRows])) `shouldBe` ["row " <> Text.pack (show number) | number <- [1 :: Int .. 100]]
+
+    it "writes every line of a row higher than a page over the pages it takes, and nothing below the room of a page" $ do
+      let pages = reportPages (reportOf [tallRow])
+      (wordsInRoom longWords pages, textsBelowRoom pages) `shouldBe` (longWords, [])
+
+    -- The row starts 168 points down the first page, below the titles of
+    -- the columns. The first line of the label is 22 points lower, at 190,
+    -- and each next one 9.5 points lower. A line needs 5.5 points below
+    -- it, so 190 + 60 x 9.5 = 760 is the last that fits: 61 lines, of 14
+    -- words each. 61 x 14 = 854, so the next page goes on with w0854.
+    --
+    -- That page has its titles from 66 to 84 points down. Its first line
+    -- of the label is 10.5 points lower, at 94.5, and 94.5 + 70 x 9.5 =
+    -- 759.5 is the last that fits: 71 lines. 854 + 71 x 14 = 1848, so the
+    -- third page goes on with w1848.
+    it "goes on with a row higher than a page on each next page, below the titles of its columns again" $
+      [take 3 (textsOf page) | page <- drop 1 (reportPages (reportOf [tallRow]))]
+        `shouldBe` [ ["ADDRESS", "BALANCE", "w0854 w0855 w0856 w0857 w0858 w0859 w0860 w0861 w0862 w0863 w0864 w0865 w0866 w0867"],
+                     ["ADDRESS", "BALANCE", "w1848 w1849 w1850 w1851 w1852 w1853 w1854 w1855 w1856 w1857 w1858 w1859 w1860 w1861"]
+                   ]
 
     it "ends every amount at the right edge of its column, whatever its length" $ do
       let page = firstPage [addressTable [Row BodyRow [plainCell "a", plainCell "0.00050000"], Row BodyRow [plainCell "b", plainCell "1234.00000000"]]]
@@ -275,16 +330,40 @@ spec = do
       [filter (`elem` ["portfolio0", "DESCRIPTION", "Opening balance", "Payment received"]) (textsOf page) | page <- pages]
         `shouldBe` [["portfolio0", "DESCRIPTION", "Opening balance"], ["DESCRIPTION", "Payment received"]]
 
+    -- The group heading and the titles of the columns take 12 + 20 + 18
+    -- points below the top of the blocks. The first line of the row
+    -- fits below them, and the rest of the row goes on to the next two
+    -- pages.
+    it "of a group stays on its page with the first line of a row higher than a page" $
+      [filter (`elem` ["portfolio0", "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj"]) (textsOf page) | page <- reportPages (reportOf [GroupBlock "portfolio0" "", tallRow])]
+        `shouldBe` [["portfolio0", "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj"], [], []]
+
+    -- The remark goes below the title, on lines 481.88 points wide. At 8.5
+    -- points a word of the label is 25.05 points wide and a space 2.36,
+    -- so 17 words fit on a line: 17 x 25.05 + 16 x 2.36 = 463.6. The 2400
+    -- words take 142 lines of 12 points: 1704 points.
+    it "of a group writes every line of a remark higher than a page over the pages it takes, and nothing below the room of a page" $ do
+      let pages = reportPages (reportOf [GroupBlock "portfolio0" (Text.unwords longWords)])
+      (wordsInRoom longWords pages, textsBelowRoom pages) `shouldBe` (longWords, [])
+
     it "of a group has its remark beside it, on the same line" $ do
       let page = firstPage [GroupBlock "portfolio0" "Savings"]
           title = marksOf "portfolio0" page
           remark = marksOf "Savings" page
       (zipWith (==) (textBaseline <$> remark) (textBaseline <$> title), zipWith (>) (textX <$> remark) (textX <$> title)) `shouldBe` ([True], [True])
 
-  describe "The facts of a report" $
+  describe "The facts of a report" $ do
     it "each have their name, then their value, on as many lines as it has" $
       take 5 (drop 4 (textsOf (firstPage [FactsBlock [Fact "Prepared on" ["15 November 2026"], Fact "Wallets" ["wallet0", "wallet1"]]])))
         `shouldBe` ["Prepared on", "15 November 2026", "Wallets", "wallet0", "wallet1"]
+
+    -- The value of a fact is 363.88 points wide. At 8.5 points a word of
+    -- the label is 25.05 points wide and a space 2.36, so 13 words fit on
+    -- a line: 13 x 25.05 + 12 x 2.36 = 353.97. The 2400 words take 185
+    -- lines of 13.5 points: 2497.5 points.
+    it "write every line of a fact higher than a page over the pages it takes, and nothing below the room of a page" $ do
+      let pages = reportPages (reportOf [FactsBlock [Fact "Purpose" [Text.unwords longWords]]])
+      (wordsInRoom longWords pages, textsBelowRoom pages) `shouldBe` (longWords, [])
 
   describe "The notes of a report" $
     it "are numbered from 1, in their order" $
