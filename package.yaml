@@ -171,6 +171,8 @@ tests:
       # The requests of the regtests to their store: see
       # Haskoin.Wallet.RegtestUtils
       - http-client >= 0.7
+      # The Valkey of the regtests, over its Unix socket
+      - network >= 3.1
       - crypton >= 1.1
       - testbed >= 0.2.0
       - typed-process >= 0.2.6

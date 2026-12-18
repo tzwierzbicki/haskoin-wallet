@@ -24,7 +24,6 @@ module Haskoin.Wallet.RegtestPrograms
   ( coreImage,
     cashNodeImage,
     valkeyImage,
-    valkeyProgram,
     storeImage,
   )
 where
@@ -58,7 +57,7 @@ cashNodeImage = Flake (testProgram "bitcoin-cash-node" "bin/bitcoind")
 valkeyImage :: Image
 valkeyImage = Flake valkeyProgram
 
--- | The program of 'valkeyImage', whose folder also holds @valkey-cli@
+-- | The program of 'valkeyImage'
 valkeyProgram :: FlakeProgram
 valkeyProgram = testProgram "valkey" "bin/valkey-server"
 

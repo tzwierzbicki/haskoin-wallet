@@ -18,7 +18,7 @@
 -- changes with Podman and with the programs' own commands, and no script
 -- runs in a container: a node or a store that must start with other
 -- options is a new container of the same program in its place ('replace'),
--- the Valkey is emptied with its own @valkey-cli@, and a node is driven
+-- the Valkey is emptied with a command sent over its socket, and a node is driven
 -- over its RPC.
 --
 -- The fake stores of the other tests answer what a test tells them to.
@@ -159,11 +159,14 @@ module Haskoin.Wallet.RegtestUtils
 where
 
 import Control.Concurrent (threadDelay)
-import Control.Exception (Exception, Handler (..), SomeException, catches, throwIO, try)
+import Control.Exception (Exception, Handler (..), SomeException, bracket, catches, throwIO, try)
 import Control.Monad (filterM, forM_, unless, void, when)
 import qualified Data.Aeson as Json
 import qualified Data.Aeson.Key as Key
 import qualified Data.Aeson.KeyMap as KeyMap
+import Data.ByteString (ByteString)
+import qualified Data.ByteString as ByteString
+import qualified Data.ByteString.Char8 as Char8
 import Data.Char (isSpace)
 import Data.Foldable (toList)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
@@ -171,6 +174,7 @@ import Data.List (dropWhileEnd, isPrefixOf, sort, stripPrefix)
 import Data.Text (Text)
 import qualified Data.Text as Text
 import Data.Text.Encoding (decodeUtf8)
+import qualified Data.Text.Encoding as Text.Encoding
 import qualified Data.Text.IO as Text
 import Data.Time.Clock.POSIX (getPOSIXTime)
 import Data.Word (Word64)
@@ -182,12 +186,14 @@ import Haskoin.Wallet.Database.Portfolio (Place (..))
 import Haskoin.Wallet.Database.TxInfo (ChainStatus (..), ListedTx (..), PendingStatus (..), TxInfo (..), TxStatus (..), TxSummary (..), TxType, pendingShownHash, pendingSigned)
 import Haskoin.Wallet.HwTestUtils (awayOnce, hwJson, hwRunsFile, setConfigKey, setDefaultNetwork, setShownNetworks, useStoreOf, withHome)
 import Haskoin.Wallet.Keys (MnemonicPass)
-import Haskoin.Wallet.RegtestPrograms (cashNodeImage, coreImage, storeImage, valkeyImage, valkeyProgram)
+import Haskoin.Wallet.RegtestPrograms (cashNodeImage, coreImage, storeImage, valkeyImage)
 import Haskoin.Wallet.Sync (SyncRes (..))
 import Haskoin.Wallet.TestUtils (testMnemonic, testMnemonic2)
 import Haskoin.Wallet.Workflow.TestUtils (answer, coinsShown, newPortfolioOf, nosigOf, receiveWith, seedOnceOf, txOf, txidOf)
 import Network.HTTP.Client (HttpException, Manager, ManagerSettings (managerIdleConnectionCount), RequestBody (RequestBodyLBS), applyBasicAuth, defaultManagerSettings, httpLbs, method, newManager, parseRequest, requestBody, requestHeaders, responseBody, responseHeaders, responseStatus)
 import Network.HTTP.Types (hContentType, statusCode, statusIsSuccessful)
+import Network.Socket (Family (AF_UNIX), SockAddr (SockAddrUnix), SocketType (Stream), close, connect, defaultProtocol, socket)
+import Network.Socket.ByteString (recv, sendAll)
 import qualified Network.Wai as Wai
 import Network.Wai.Handler.Warp (testWithApplication)
 import Numeric.Natural (Natural)
@@ -249,7 +255,12 @@ data Regtest = Regtest
     -- | The chains that may have changed since they last started again:
     -- 'startAgain' starts only these again, as one that nothing touched is
     -- as it was when it started
-    regtestTouched :: IORef [Chain]
+    regtestTouched :: IORef [Chain],
+    -- | The chains that have started at least once. A chain that is not
+    -- here has no containers to remove and no keys in Valkey.
+    regtestStarted :: IORef [Chain],
+    -- | The socket of Valkey on this computer, to empty its keys
+    regtestValkey :: FilePath
   }
 
 -- | Why a spec has no chains
@@ -306,9 +317,11 @@ onChains test (Right chains) = startAgain chains >> test chains
 -- transaction in the mempool of its node, which hw may have sent.
 --
 -- The store and the node of each changed chain go, with their data, and
--- Valkey is emptied of the keys of that store. Then both chains start at
--- once: the node, with an empty wallet, then the store, and this waits
--- until the store is in step with its node.
+-- Valkey is emptied of the keys of that store, in that order: a store that
+-- still ran could write its keys again. A chain that never started has no
+-- containers and no keys, and skips this ('regtestStarted'). Then both
+-- chains start at once: the node, with an empty wallet, then the store, and
+-- this waits until the store is in step with its node.
 startAgain :: Regtest -> IO ()
 startAgain chains = do
   mapM_ (touch chains) =<< chainsOfHwRuns chains
@@ -319,11 +332,13 @@ startAgain chains = do
   holding <- filterM (fmap (not . null) . mempoolOf chains) (filter (`notElem` touched) [Btc, Bch])
   let again = filter (`elem` (touched <> holding)) [Btc, Bch]
   unless (null again) $ do
-    void . podmanChecked $
-      ["rm", "--force", "--ignore", "--time", "0"] <> [containerName (regtestPod chains) (name chain) | chain <- again, name <- [storeName, nodeName]]
-    -- Each store keeps its keys in Valkey under the name of its network
-    valkeyCli <- (</> "valkey-cli") . takeDirectory <$> realise valkeyProgram
-    forM_ again $ \chain -> void $ inContainer chains "valkey" (forget valkeyCli chain)
+    started <- readIORef (regtestStarted chains)
+    let old = filter (`elem` started) again
+    unless (null old) $ do
+      void . podmanChecked $
+        ["rm", "--force", "--ignore", "--time", "0"] <> [containerName (regtestPod chains) (name chain) | chain <- old, name <- [storeName, nodeName]]
+      forM_ old $ forgetKeys (regtestValkey chains)
+    modifyIORef' (regtestStarted chains) (again <>)
     forM_ again $ \chain -> do
       removePathForcibly (regtestFolder chains </> nodeFolder chain)
       removePathForcibly (regtestFolder chains </> storeFolder chain)
@@ -339,7 +354,35 @@ startAgain chains = do
       nodeStarted chains chain
       runContainer chains (storeContainer chain Nothing defaultTxAge)
       waitSynced chains chain
-    forget valkeyCli chain = [valkeyCli, "-s", socketInside "redis", "EVAL", "for _, k in ipairs(redis.call('KEYS', ARGV[1])) do redis.call('DEL', k) end", "0", "hs3:" <> networkOf chain <> ":*"]
+
+-- | Delete the keys of the store of a chain in Valkey, which listens on the
+-- socket given. Each store keeps its keys under the name of its network.
+-- The command is sent over the socket in the protocol RESP, as a call of
+-- @valkey-cli@ would send it, without a Podman call. An error reply throws
+-- an exception with its text.
+forgetKeys :: FilePath -> Chain -> IO ()
+forgetKeys socketPath chain = bracket (socket AF_UNIX Stream defaultProtocol) close $ \sock -> do
+  connect sock (SockAddrUnix socketPath)
+  sendAll sock (respCommand ["EVAL", "for _, k in ipairs(redis.call('KEYS', ARGV[1])) do redis.call('DEL', k) end", "0", "hs3:" <> networkOf chain <> ":*"])
+  reply <- recvLine sock ""
+  when ("-" `ByteString.isPrefixOf` reply) $
+    ioError (userError ("Valkey refused the deletion of the keys of " <> networkOf chain <> ": " <> trim (Char8.unpack (ByteString.drop 1 reply))))
+  where
+    recvLine sock soFar
+      | "\r\n" `ByteString.isSuffixOf` soFar = return soFar
+      | otherwise = do
+          more <- recv sock 4096
+          if ByteString.null more
+            then ioError (userError "Valkey closed the connection before it answered")
+            else recvLine sock (soFar <> more)
+
+-- | A command of Valkey as an array of bulk strings of RESP
+respCommand :: [String] -> ByteString
+respCommand arguments = Char8.concat (header : concatMap bulk encoded)
+  where
+    encoded = map (Text.Encoding.encodeUtf8 . Text.pack) arguments
+    header = Char8.pack ("*" <> show (length arguments) <> "\r\n")
+    bulk argument = [Char8.pack ("$" <> show (ByteString.length argument) <> "\r\n"), argument, "\r\n"]
 
 -- | Whether the regtests can run here, or why not: a variable set to skip
 -- them, no engine that can run containers, or Docker as the engine that
@@ -533,9 +576,10 @@ storeEndpoint chain = "store-" <> chainName chain
 -- answer.
 regtestOf :: Container.Group -> IO Regtest
 regtestOf running = do
-  folder <- case Container.address running "redis" of
-    UnixSocket path -> return (takeDirectory path)
+  valkeySocket <- case Container.address running "redis" of
+    UnixSocket path -> return path
     TcpPort _ _ -> ioError (userError "The endpoint redis is a port, not a socket in the folder of the pod")
+  let folder = takeDirectory valkeySocket
   core <- urlOf (rpcEndpoint Btc)
   cash <- urlOf (rpcEndpoint Bch)
   coreStore <- urlOf (storeEndpoint Btc)
@@ -544,6 +588,7 @@ regtestOf running = do
   clock <- newIORef []
   images <- newIORef []
   touched <- newIORef [Btc, Bch]
+  started <- newIORef []
   writeFile (folder </> hwRunsFile) ""
   let chains =
         Regtest
@@ -554,7 +599,9 @@ regtestOf running = do
             regtestManager = manager,
             regtestClock = clock,
             regtestImages = images,
-            regtestTouched = touched
+            regtestTouched = touched,
+            regtestStarted = started,
+            regtestValkey = valkeySocket
           }
   -- Fetch every program now, in this one thread, before any test: the
   -- first test pays no fetch, and no fetch runs while another thread of
@@ -673,10 +720,6 @@ podmanChecked arguments = do
   when (code /= ExitSuccess) $
     ioError (userError ("podman " <> unwords arguments <> " failed: " <> trim (out <> err)))
   return out
-
--- | Run a command in a container of the pod, which must succeed
-inContainer :: Regtest -> String -> [String] -> IO String
-inContainer chains name command = podmanChecked (["exec", containerName (regtestPod chains) name] <> command)
 
 -- | Try the check until it holds, with a pause of the given microseconds
 -- after each try, for the given seconds at most: whether it held
