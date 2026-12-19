@@ -872,6 +872,7 @@ storeError host err = "The store at " <> cs host <> " answered with an error: " 
     named = case err of
       Store.UserError said -> "UserError " <> storeWords (cs said)
       Store.StringError said -> "StringError " <> storeWords (cs said)
+      Store.KeyExposure said -> "KeyExposure " <> storeWords (cs said)
       Store.TxIndexConflict txids -> "TxIndexConflict (" <> show (length txids) <> " transactions)"
       Store.ThingNotFound -> show err
       Store.ServerError -> show err

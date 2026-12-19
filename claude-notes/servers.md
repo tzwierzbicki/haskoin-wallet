@@ -46,8 +46,10 @@ tests of all this. The memory `host-per-network` has the decisions.
   or `dirty`, and takes one that is only not `synced` (one refused
   transaction keeps it so until the next block).
 - The haskoin-core pin is the one of the haskoin-store commit of the
-  regtests (`storeCommit`, `RegtestPrograms.hs`), or a commit with the same
-  library (`git diff A B -- src package.yaml` empty): move both together.
+  regtests (`storeCommit`, `RegtestPrograms.hs`; its `flake.lock` names it),
+  or a commit with the same library: move both together. A new store commit
+  may rename the flake packages of the nodes (`testProgram`) or stop at its
+  start: `regtest/README.md` › Change the commit of haskoin-store.
 - `max-age` of the blocks check is `Maybe Word64`: `Nothing` (`-1` in the
   JSON) is no limit, the default of a regtest store since haskoin-store
   cc09fef9. The regtest stores get `--block-timeout` only in the test of it.

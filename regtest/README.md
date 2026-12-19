@@ -13,7 +13,7 @@ Bitcoin Cash. Nothing in them touches a real network.
 
 Every program comes from the Nix flake of haskoin-store, at the commit
 that `test/Haskoin/Wallet/RegtestPrograms.hs` pins. The nodes and Valkey are
-the `test-programs` of the flake: the very programs that the tests of
+packages of the flake: the very programs that the tests of
 haskoin-store run. The store is its package `haskoin-store`, the build that
 it releases.
 
@@ -125,6 +125,13 @@ Not every commit of haskoin-store gives a store that the tests can use:
 its comment names commits whose store never answers its best block on a
 new chain. When every regtest fails, each after a minute, with "its best
 block is unknown", the store is the first thing to check.
+
+A store that stops when it starts fails the tests the same way, and its
+log says why. The pod is removed when the test ends, so read the log while
+one group of tests waits its minute: `podman ps --all` names the container,
+`tb-…-hw-regtest-store-btc`, and `podman logs` prints its log. A
+haskoin-store 3.0.0 stopped this way on a Valkey that never evicts a key:
+the Valkey of the pod has `--maxmemory-policy volatile-lru` for it.
 
 ## How the tests drive the chains
 

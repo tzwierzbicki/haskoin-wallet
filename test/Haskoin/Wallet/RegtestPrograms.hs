@@ -8,7 +8,7 @@
 -- for the computer, and each container then runs it from that volume on a
 -- small base image. The computer needs Podman, and no Nix.
 --
--- The nodes and Valkey are the @test-programs@ of the flake: the very
+-- The nodes and Valkey are packages of the flake: the very
 -- programs that the tests of haskoin-store run. The binary caches that the
 -- flake names hold them, so Nix may not compile them ('BuildsRefused'): a
 -- program that no cache holds fails at once, instead of compiling Bitcoin
@@ -33,13 +33,14 @@ import Testbed.Container (Builds (..), FlakeProgram (..), Image (..), flakeProgr
 
 -- | The commit of haskoin-store whose flake gives the programs. It must
 -- pin the haskoin-core of @stack.yaml@, or a commit of it with the same
--- library: cc09fef9 pins 69feb02f, whose library is that of 4801127a.
+-- library: 31cd0039, from after the release 3.0.0 of the store, pins
+-- haskoin-core 4.0.0.
 --
 -- Not every commit will do: from 15cbd158 to eb8ce92f, a store never moves
 -- the tip of its fleet from none, so on a new Valkey it answers from no
 -- block, and every regtest waits for it in vain.
 storeCommit :: String
-storeCommit = "cc09fef939b8731e837f8e769b5115e05dde3f45"
+storeCommit = "31cd003922683b232363af7fd6f06bb27e7798c1"
 
 -- | The flake of haskoin-store at 'storeCommit', as Nix fetches it
 storeFlake :: String
@@ -66,11 +67,11 @@ valkeyProgram = testProgram "valkey" "bin/valkey-server"
 storeImage :: Image
 storeImage = Flake (flakeProgram storeFlake "haskoin-store" "bin/haskoin-store")
 
--- | A program of the attribute of @test-programs@ given, by its path in the
--- output of the attribute, which a cache must hold. The attribute starts
--- with a dot, which tells Nix to take it as it is.
+-- | A program of the package of the flake given, by its path in the output
+-- of the package, which a cache must hold. The attribute starts with a
+-- dot, which tells Nix to take it as it is.
 testProgram :: String -> FilePath -> FlakeProgram
 testProgram attribute path =
-  (flakeProgram storeFlake (".legacyPackages." <> arch <> "-linux.test-programs." <> attribute) path)
+  (flakeProgram storeFlake (".packages." <> arch <> "-linux." <> attribute) path)
     { builds = BuildsRefused
     }

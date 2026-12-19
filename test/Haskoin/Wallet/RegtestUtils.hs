@@ -435,10 +435,14 @@ regtestPodSpec =
 -- the socket @redis@ of the pod, with nothing saved to disk. Each store
 -- keeps its keys under the name of its network, so one Valkey does for
 -- both.
+--
+-- It evicts the keys that expire, the least used first (@volatile-lru@):
+-- a haskoin-store 3.0.0 refuses to start on a Redis that never evicts,
+-- whose cache of extended keys would grow without end.
 valkeyContainer :: ContainerSpec
 valkeyContainer =
   (container "valkey" valkeyImage)
-    { command = ["--port", "0", "--unixsocket", socketInside "redis", "--unixsocketperm", "777", "--save", "", "--appendonly", "no", "--maxmemory", "128mb"],
+    { command = ["--port", "0", "--unixsocket", socketInside "redis", "--unixsocketperm", "777", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "volatile-lru"],
       memory = Just "256m",
       endpoints = [Native "redis"]
     }

@@ -1,5 +1,5 @@
 # The resolver is the one of haskoin-core
-resolver: nightly-2026-10-28
+resolver: nightly-2026-12-18
 # Optimised, as haskoin-indexer measures itself, for the packages of the
 # indexer that hw runs (runindexer): its own and those it spends its time
 # in. haskoin-indexer's docs/library.md says why.
@@ -13,50 +13,39 @@ nix:
   - secp256k1
   - pkg-config
 extra-deps:
-  # haskoin-core 4.0.0, which holds the data types and the client of the
-  # API of Haskoin Store 3 (Haskoin.Store.*, in haskoin-store-data before):
-  # a commit of its master from before its release on Hackage, which asks
-  # for secp256k1-haskell 3.2. The release must replace it, with the pins
-  # below and the store of the regtests. hw depends on no Haskell package of
+  # haskoin-core 4.0.0, from Hackage, which holds the data types and the
+  # client of the API of Haskoin Store 3 (Haskoin.Store.*, in
+  # haskoin-store-data before). hw depends on no Haskell package of
   # haskoin-store: the regtests run the program that its Nix flake builds
   # (test/Haskoin/Wallet/RegtestPrograms.hs)
   #
-  # The commit that the haskoin-store of the regtests pins, or one with the
-  # same library, so that hw reads the JSON that this store writes: this
-  # pin and the haskoin-store commit of RegtestPrograms.hs move together.
-  # haskoin-store cc09fef9 pins 69feb02f, whose library is that of this
-  # commit, which haskoin-indexer pins.
-  - git: https://github.com/jprupp/haskoin-core.git
-    commit: 4801127ab19443ba9cdbde8bfa563a4d08a3fbf2
-  # secp256k1-haskell 3.1.2, which this commit of haskoin-core needs, and
-  # which Hackage does not have
-  - git: https://github.com/jprupp/secp256k1-haskell.git
-    commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
+  # The version that the haskoin-store of the regtests pins, so that hw
+  # reads the JSON that this store writes: this pin and the haskoin-store
+  # commit of RegtestPrograms.hs move together. haskoin-indexer pins it too.
+  - haskoin-core-4.0.0
+  # secp256k1-haskell 3.2.0, which haskoin-core 4.0.0 asks for
+  - secp256k1-haskell-3.2.0
   # warpy, on which the client of haskoin-core 4.0.0 is built: a commit of
   # its master from after its release 0.1.0 on Hackage. It sends a GET again
   # when the store closed the connection that hw kept, which the release
   # does not: hw counts on it (sendingClient, Store.hs). The next release
-  # of warpy must replace it. haskoin-indexer still pins the commit from
-  # before, and loses nothing: it does not use the client of warpy.
+  # of warpy must replace it. haskoin-indexer pins the release, and loses
+  # nothing: it does not use the client of warpy.
   - git: https://github.com/jprupp/warpy.git
     commit: 1cf93a3d595fc4745f5e70c16c0d7a9bb1874d2a
   # haskoin-indexer, which runs the indexer of hw (Haskoin.Wallet.Indexer),
   # is not on Hackage: a commit of its master stands in for it. Its copy of
   # recv, the receiving of Warp, comes with it (its vendor/README.md says
-  # why), and so do the versions it is measured with: warpy-server, which
-  # haskoin-store pins too, and time-manager. A pin of haskoin-core
-  # or secp256k1-haskell moves in both repositories together.
+  # why), and so does the version of warpy-server it is measured with,
+  # which haskoin-store pins too. A pin of haskoin-core or
+  # secp256k1-haskell moves in both repositories together.
   - git: https://github.com/tzwierzbicki/haskoin-indexer.git
-    commit: ecba30df3ae3651e8af1d5c1022dd05fe0746df5
+    commit: 6df1a09d504100b494dd5883101de1b3dde5c526
     subdirs:
       - .
-      - vendor/recv-0.1.2
-  - git: https://github.com/jprupp/warpy-server.git
-    commit: ee69c8fe046daecc19893d2b0f2980248484face
-  - time-manager-0.4.2
+      - vendor/recv-0.1.3
+  - warpy-server-0.1.0
   # For the tests only: testbed, once podman-test, runs the programs of the
-  # regtest chains, from the Nix flake of haskoin-store, in containers. The
-  # commit of its release 0.3.1, which makes far fewer calls to Podman for
-  # each group of tests
-  - git: https://github.com/jprupp/testbed.git
-    commit: 1935d091d61705e0df48669fda770f867934c516
+  # regtest chains, from the Nix flake of haskoin-store, in containers. From
+  # 0.3.1 it makes far fewer calls to Podman for each group of tests
+  - testbed-0.3.1

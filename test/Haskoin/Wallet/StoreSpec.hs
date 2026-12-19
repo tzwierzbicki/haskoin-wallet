@@ -967,6 +967,12 @@ broadcastSpec = do
       failed (Warpy.Redirected (toEnum 307) "https://other.test/")
         `shouldBe` PublishFailed "The store at http://store.test/ sent hw to \"https://other.test/\" (HTTP 307). hw follows no redirect: if the store is there, give that address in the configuration"
 
+    -- A store answers so to a transaction posted with protect=true, which
+    -- hw never asks for: the store says that it did not send it
+    it "was not published when the store refuses the transaction for a key that it would show" $
+      failed (Warpy.Refused status400 (ApiExcept (Store.KeyExposure "the address 1Abc is paid again")))
+        `shouldBe` NotPublished "The store at http://store.test/ answered with an error: KeyExposure \"the address 1Abc is paid again\""
+
     -- A proxy that limits the requests did not pass this one on
     it "left no transaction with a proxy that answers a status 4xx" $
       failed (Warpy.Unexpected (toEnum 429) "")
