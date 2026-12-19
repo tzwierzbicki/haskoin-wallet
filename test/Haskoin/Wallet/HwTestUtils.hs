@@ -74,6 +74,7 @@ module Haskoin.Wallet.HwTestUtils
     withChainMinedAgo,
     withLyingChain,
     withChainReporting,
+    withChainWithoutWitnesses,
     withChainNotListing,
     withChainNotPublishing,
     withChainNotPublishingAgain,
@@ -1200,6 +1201,12 @@ withLyingChain = withChainStore everyAddressUsed [] 180
 -- true
 withChainReporting :: (Store.Transaction -> Store.Transaction) -> Chain -> (FilePath -> IORef Chain -> IO a) -> IO a
 withChainReporting change = withChainStore (\store -> store {storeTransactions = fmap (map change) . storeTransactions store}) [] 180
+
+-- | 'withChain', with a store that returns each raw transaction without
+-- its witnesses, as a store that lies does: the id of a transaction does
+-- not cover them, so each still hashes to the id asked
+withChainWithoutWitnesses :: Chain -> (FilePath -> IORef Chain -> IO a) -> IO a
+withChainWithoutWitnesses = withChainStore (\store -> store {storeRawTransactions = fmap (map (\tx -> tx {witness = []})) . storeRawTransactions store}) [] 180
 
 -- | 'withChain', with a store that takes every transaction it is handed
 -- and never lists it: a store whose node refused the transaction and gave

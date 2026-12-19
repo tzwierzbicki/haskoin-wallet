@@ -20,9 +20,10 @@ a text it did not write. The rulings are in the memories `labels` and
 - A message outside a document (`tell`, a question, `warn`, an error):
   `wrapOn` (`Cli/Wrap.hs`), through `visibleLines`, which keeps line breaks.
 - A text between quotes hw adds: `quotedText` (`Util.hs`), never `"\""` by hand.
-- Words of the store in a message (a refusal, its health, a network, a
-  redirect): `storeWords` (`Store.hs`): quoted, line breaks written out, cut
-  at 300 characters, so that they cannot start a line of their own.
+- Words of the store in a message: `storeWords` (`Store.hs`), quoted, line
+  breaks written out, cut at 300 columns as written (`quotedStart`: an escape
+  counts its columns). A list of the store goes in by its count or its first
+  item (`storeError`, `unhealthyStore`).
 - A cell of the CSV file or the spreadsheet: `visibleText` in `Export/`.
   Then `formulaGuard` (`Export/Csv.hs`): an apostrophe at the start and after
   each `;`, since a spreadsheet with a decimal comma cuts cells there.

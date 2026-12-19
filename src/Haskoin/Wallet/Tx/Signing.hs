@@ -62,6 +62,7 @@ module Haskoin.Wallet.Tx.Signing
     outsideInputs,
     outsideUnsigned,
     verifySignedTx,
+    signaturesHold,
     SpentCoin (..),
     spentCoins,
     coinSigInput,
@@ -173,6 +174,19 @@ verifySignedTx net tsd = do
   coins <- spentCoins net tsd
   verifyInputs net tsd.txSignDataTx coins
 
+-- | Whether every input of a signed transaction carries a valid signature
+-- for the coin it spends, read in the transactions it spends from,
+-- whatever the sighash of the signature. The id of a transaction does
+-- not cover its witnesses (BIP 141): a store can return a raw transaction
+-- that hashes to the id asked without them, and its size is then too
+-- small. A transaction whose signatures hold has the witnesses of the
+-- network, but for a byte of the length of a signature. The sighash is
+-- left to the signer: it does not change the size, and a transaction of
+-- another signer may have another.
+signaturesHold :: Network -> Tx -> [Tx] -> Bool
+signaturesHold net tx parents =
+  either (const False) (verifyStdTx net tx . verifierCoins) (coinsSpentBy net tx parents)
+
 -- | Sign a transaction of a pool with the private keys of its accounts,
 -- each with its kind. One call signs the inputs of every account, so a
 -- payment that spends BIP44 and BIP84 coins together is signed at once.
@@ -209,14 +223,14 @@ data SpentCoin = SpentCoin
     address :: !Address
   }
 
--- | The output that every input spends, in the order of the inputs, as
--- the transactions the signing data carries have it. No network is needed
--- to find it.
-spentOutputs :: TxSignData -> Either String [TxOut]
-spentOutputs tsd = mapM spentOutput tsd.txSignDataTx.inputs
+-- | The output that every input of a transaction spends, in the order of
+-- the inputs, as the transactions it spends from have it. No network is
+-- needed to find it.
+spentOutputs :: Tx -> [Tx] -> Either String [TxOut]
+spentOutputs spending parents = mapM spentOutput spending.inputs
   where
     outputs =
-      Map.fromList [(txHash tx, tx.outputs) | tx <- tsd.txSignDataInputs]
+      Map.fromList [(txHash tx, tx.outputs) | tx <- parents]
     spentOutput :: TxIn -> Either String TxOut
     spentOutput input =
       maybe (Left "Referenced input transactions are missing") Right $
@@ -234,7 +248,11 @@ spentOutputs tsd = mapM spentOutput tsd.txSignDataTx.inputs
 -- transaction reads its coins here, so this is the last barrier between
 -- hw and such a coin, whatever chose the coins of the transaction.
 spentCoins :: Network -> TxSignData -> Either String [SpentCoin]
-spentCoins net tsd = zipWithM spentCoin tsd.txSignDataTx.inputs =<< spentOutputs tsd
+spentCoins net tsd = coinsSpentBy net tsd.txSignDataTx tsd.txSignDataInputs
+
+-- | 'spentCoins' of a transaction, given the transactions it spends from
+coinsSpentBy :: Network -> Tx -> [Tx] -> Either String [SpentCoin]
+coinsSpentBy net spending parents = zipWithM spentCoin spending.inputs =<< spentOutputs spending parents
   where
     spentCoin :: TxIn -> TxOut -> Either String SpentCoin
     spentCoin input txOut = do
@@ -271,7 +289,7 @@ spendingFee tx values = do
 -- of a file tries each one and keeps no reason, so it runs this first:
 -- such a file would otherwise read as a transaction of nobody.
 checkSpending :: TxSignData -> Either String ()
-checkSpending tsd = void . spendingFee tsd.txSignDataTx . map (.value) =<< spentOutputs tsd
+checkSpending tsd = void . spendingFee tsd.txSignDataTx . map (.value) =<< spentOutputs tsd.txSignDataTx tsd.txSignDataInputs
 
 -- | Refuse a transaction that pays no fee: no node relays it
 refuseNoFee :: Natural -> Either String ()

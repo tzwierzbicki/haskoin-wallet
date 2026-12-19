@@ -33,7 +33,7 @@ import Haskoin.Store.Api.Errors (ApiError (..))
 import qualified Haskoin.Store.Data as Store
 import Haskoin.Wallet.HwTestUtils (withServerAnswering, withServerCountingConnections, withServerNotingRequests, withServerNotingSending, withServerRedirecting, withServerRefusing)
 import Haskoin.Wallet.Store
-import Haskoin.Wallet.TestUtils (blockAt, blocksWell, blocksWith, databaseWell, databaseWith, emptyStore, fakeTxHash, fleetWell, fleetWith, healthAnswer, mempoolWell, mempoolWith, nodeWell, nodeWith, otherAddr, replaced, segwitAddr, spendingTx, storeReport, storeTx, storesAt, toStore, typedTxid, unhealthy, unreachableHost, wellReport, withoutServer)
+import Haskoin.Wallet.TestUtils (blockAt, blocksWell, blocksWith, databaseWell, databaseWith, emptyStore, fakeBlockHash, fakeTxHash, fleetWell, fleetWith, healthAnswer, mempoolWell, mempoolWith, nodeWell, nodeWith, otherAddr, replaced, segwitAddr, spendingTx, storeReport, storeTx, storesAt, toStore, typedTxid, unhealthy, unreachableHost, wellReport, withoutServer)
 import Haskoin.Wallet.Testnet3 (btcTestnet3)
 import Network.HTTP.Types.Status (status200, status400, status500)
 import System.Timeout (timeout)
@@ -75,12 +75,26 @@ checkedOnceSpec =
       _ <- runExceptT (storeBestBlock store)
       readIORef asked `shouldReturn` 1
 
+    -- Every question of a store but the sending of a transaction, which
+    -- the next test asks. The store underneath answers each of them.
     it "answers no question when it fails its health check: each one fails with the message of the check" $ do
       answers <- newHealthAnswers
       let store = checkedOnce answers btc (unhealthy up)
-      (() <$) <$> runExceptT (storeBestBlock store) `shouldReturn` Left "The store is down"
-      (() <$) <$> runExceptT (transactionsOf store [fakeTxHash 1]) `shouldReturn` Left "The store is down"
-      (() <$) <$> runExceptT (storeLatestBlocks store) `shouldReturn` Left "The store is down"
+          failure :: ExceptT String IO a -> IO (Either String ())
+          failure question = (() <$) <$> runExceptT question
+      failures <-
+        sequence
+          [ failure (storeBestBlock store),
+            failure (storeBlocksAtHeights store [800002]),
+            failure (storeLatestBlocks store),
+            failure (storeBlockTransactions store (fakeBlockHash 1)),
+            failure (storeBalances store [otherAddr 0]),
+            failure (storeAddressTxs store (otherAddr 0) 10),
+            failure (transactionsOf store [fakeTxHash 1]),
+            failure (storeUnspents store [otherAddr 0]),
+            failure (storeRawTransactions store [fakeTxHash 1])
+          ]
+      failures `shouldBe` replicate 9 (Left "The store is down")
 
     it "is handed no transaction when it fails its health check" $ do
       handed <- newIORef (0 :: Int)
@@ -161,6 +175,22 @@ callSpec =
     it "writes out a line break of an error that the store answered, between quotes" $
       called (Warpy.Refused status400 (ApiExcept (Store.StringError "Bad\nGateway")))
         `shouldBe` "The store at http://store.test/ answered with an error: StringError \"Bad\\nGateway\""
+
+    -- hw never asks by the short number that this error is about, and the
+    -- list of the error has no bound
+    it "names an error with a list of transactions by the count of the transactions, without their ids" $
+      called (Warpy.Refused (toEnum 409) (ApiExcept (Store.TxIndexConflict (fakeTxHash <$> [1 .. 60]))))
+        `shouldBe` "The store at http://store.test/ answered with an error: TxIndexConflict (60 transactions)"
+
+    it "says that the store gave an answer hw could not read when its answer does not start with an HTTP status, without its words" $
+      called (Warpy.Unanswered "InvalidStatusLine \"Sent, txid 00\"")
+        `shouldBe` "The store at http://store.test/ gave an answer hw could not read: it does not follow HTTP (InvalidStatusLine)"
+
+    -- A failure of the HTTP library that hw does not put in words, with
+    -- the two lengths it holds
+    it "names a failure of the HTTP library that it does not put in words by its name alone" $
+      called (Warpy.Unanswered "WrongRequestBodyStreamSize 10 20")
+        `shouldBe` "The store at http://store.test/ could not be reached: WrongRequestBodyStreamSize"
 
     it "says that the connection to the store failed" $
       called (Warpy.Unreachable refusedByHost)
@@ -488,6 +518,13 @@ healthSpec = do
       otherNetworkStore "http://store.test/" btc "bch\nSynced portfolio0 on btc"
         `shouldBe` "The store at http://store.test/ serves \"bch\\nSynced portfolio0 on btc\", not btc. Check the key host-btc of the configuration file"
 
+    -- U+E0001, a format character, is written \U000e0001: 10 columns.
+    -- 300 columns show 300 / 10 = 30 of the 300 characters, and 300 - 30
+    -- = 270 are not shown.
+    it "shows 300 columns at most of the network that a store names, its escapes counted, with the count of the characters not shown" $
+      otherNetworkStore "http://store.test/" btc (Text.replicate 300 "\x0E0001")
+        `shouldBe` ("The store at http://store.test/ serves \"" <> concat (replicate 30 "\\U000e0001") <> "\" (270 more characters not shown), not btc. Check the key host-btc of the configuration file")
+
     -- What the public server answers for a network it does not have, and
     -- what an address with a wrong path gets
     it "of the web store tells an address that answers 404 as one without a store, with the key to check and the way to go without a server" $
@@ -549,6 +586,8 @@ healthSpec = do
     -- always. The test changes the one it is about.
     let report = storeReport "btc"
         said = unhealthyStore "https://api.haskoin.com/"
+        -- A node that answers, and that the store stopped following
+        stopped why = Store.NodeHealth True True True (Just why) Nothing False
 
     it "says that the node of the store does not answer" $
       said (report (nodeWith False True) blocksWell databaseWell mempoolWell fleetWell)
@@ -649,6 +688,12 @@ healthSpec = do
     it "gives every reason when the store fails several checks" $
       said (report (nodeWith False True) (blocksWith 800006 60) databaseWell mempoolWell fleetWell)
         `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: its node does not answer, and its index is 6 blocks behind the chain it knows"
+
+    -- A report may hold several checks of one kind: as many as the store
+    -- likes, each with words of its own
+    it "gives the reasons of the first failing check of a kind alone, when the store fails several checks of that kind" $
+      said (Store.healthOf [Store.serviceCheck (Store.ServiceHealth "3.0.0" "btc" 1700000000), Store.nodeCheck (stopped "the node is pruned"), Store.nodeCheck (stopped "the disk is full"), Store.nodeCheck (stopped "the node is gone")])
+        `shouldBe` "The store at https://api.haskoin.com/ says it is not healthy: it stopped following its node (\"the node is pruned\")"
 
     -- A store returns fewer unconfirmed transactions than its nodes have
     -- until it has read the mempool of each of them. hw waits for it.

@@ -29,7 +29,10 @@ tests of all this. The memory `host-per-network` has the decisions.
 - Calls go through `Haskoin.Store.Api.Client` of haskoin-core, on warpy: one
   client per network and address (`Connections`). `callFailure` puts warpy's
   `Failure` in words; warpy passes the HTTP library's names, as
-  "NoResponseDataReceived" (`unansweredReason`). `answerLimit` (64 MiB) is the
+  "NoResponseDataReceived" (`unansweredReason`), with the values of the
+  failure after the name: bytes of the server for some. hw keeps the name
+  alone, and an answer that breaks HTTP is one it could not read
+  (`unansweredStore`). `answerLimit` (64 MiB) is the
   `maxAnswer` of the client: warpy's own bound is 512 MiB. Only `sync` asks
   again, in halves, a batch of transactions whose answer passes it, and stores
   each half first (`TxsTooLarge`, `storeFetched`). Other callers take

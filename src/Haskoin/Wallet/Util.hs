@@ -31,6 +31,7 @@ import Haskoin.Crypto.Keys.Slip39 (slip39WordListMap)
 import Numeric (showHex)
 import Numeric.Natural (Natural)
 import System.Random (StdGen, uniformShuffleList)
+import Text.DocLayout (realLength)
 
 {- Errors -}
 
@@ -148,6 +149,21 @@ quotedText text = "\"" <> visibleText (Text.concatMap marked text) <> "\""
     marked '"' = "\\\""
     marked '\\' = "\\\\"
     marked c = Text.singleton c
+
+-- | The longest start of a text that 'quotedText' writes in the given
+-- columns of the terminal at most, the quotes aside. Each character counts
+-- the columns of what 'quotedText' writes for it: its escape for one that
+-- is hidden, ten columns for @\\U000e0001@, two for a double quote or a
+-- backslash, and its own width for any other. A cut by the count of the
+-- characters would let each one stand for up to ten columns.
+quotedStart :: Int -> Text -> Text
+quotedStart columns text = Text.take shown text
+  where
+    shown = length (takeWhile (<= columns) (scanl1 (+) (quotedWidth <$> Text.unpack text)))
+    quotedWidth c
+      | isHidden c = length (escapeOf c)
+      | c `elem` ['"', '\\'] = 2
+      | otherwise = realLength [c]
 
 -- | Whether a character is an order to the terminal or to the layout,
 -- which 'visibleText' writes as an escape

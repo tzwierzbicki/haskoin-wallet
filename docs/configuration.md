@@ -551,12 +551,12 @@ The store at https://api.haskoin.com/btc/ answered with an error: StringError
 The words of an error are those of the server, or of a node of the network
 that refused a transaction, which the server passes on. `hw` shows them
 between double quotes, with their control characters and line breaks written
-out, such as `\n`, and shows 300 characters of them at most, with the count
-of the others. So the server cannot write a line that reads as a line of
-`hw`, such as `Sent, txid`, and a long answer cannot push the error off the
-screen. The same holds for each word of a server that `hw` repeats: the
-network that it says it serves, the address it sends `hw` to, and its words
-about its health.
+out, such as `\n`, and shows at most 300 columns of them as written, with the
+count of the characters left out. So the server cannot write a line that reads
+as a line of `hw`, such as `Sent, txid`, and a long answer cannot push the
+error off the screen. The same holds for each word of a server that `hw`
+repeats: the network that it says it serves, the address it sends `hw` to, and
+its words about its health.
 
 `sync` and `recover` skip a network whose server says it is not healthy, and
 any other command that needs that server stops. `hw` then says what the
@@ -574,7 +574,8 @@ node is still downloading the chain`: that takes hours. One that has just
 started says `it is starting`, or `it is checking its chain against its
 node, as after each start`: that takes a moment. A newer server may fail a
 check that `hw` does not know. `hw` then gives the words of the server,
-after `In its words:`.
+after `In its words:`. A server may report several checks of one kind: `hw`
+gives the reasons of the first one that fails.
 
 A server also says it is not healthy when its last block is older than the
 age it allows. A test network can stay quiet for hours. The message then
@@ -642,7 +643,10 @@ HTTP 502. The server behind this address is down or too busy: try again later.
 A proxy answers `502`, `503` or `504` when the server behind it is down, too
 busy or too slow, and `429` when it limits the requests. For these four, `hw`
 adds that you can only wait and try again. `hw` does not show the page that
-came with the status, which is written for a browser.
+came with the status, which is written for a browser. An answer that is not
+HTTP at all, from another kind of server at that address, gets `gave an
+answer hw could not read: it does not follow HTTP`, with the name of the
+failure and no word of the answer.
 
 When `hw` cannot reach a server at all, it says why: the connection failed
 or timed out, or the server closed it. An address that starts with `https://`

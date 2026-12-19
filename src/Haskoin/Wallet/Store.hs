@@ -17,7 +17,7 @@ import Control.Monad
 import Control.Monad.Except
 import Control.Monad.Reader (MonadIO (..), MonadTrans (lift))
 import Data.Bifunctor (first)
-import Data.Containers.ListUtils (nubOrd)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Default (def)
 import Data.Foldable (toList)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
@@ -43,7 +43,7 @@ import Haskoin.Store.WebCommon (GetAddrTxs (..), GetAddrsBalance (..), GetAddrsU
 import Haskoin.Wallet.Config
 import Haskoin.Wallet.Indexer.Address (indexerOfAddress)
 import Haskoin.Wallet.Tx.LockTime (lockTimeThreshold)
-import Haskoin.Wallet.Util (quotedText)
+import Haskoin.Wallet.Util (quotedStart, quotedText)
 import Network.HTTP.Types.Status (statusCode)
 import Numeric.Natural (Natural)
 import UnliftIO.Async (pooledMapConcurrentlyN)
@@ -218,7 +218,10 @@ unhealthyStore :: Text -> Store.Health -> String
 unhealthyStore host health =
   "The store at " <> cs host <> " says it is not healthy" <> known <> inItsWords
   where
-    reasons = [failingReasons check | check <- health.checks, not check.ok]
+    -- The first failing check of each kind: a report may hold as many
+    -- checks of a kind as the store likes, each with words of its own
+    failing = nubOrdOn (Store.checkType . (.detail)) [check | check <- health.checks, not check.ok]
+    reasons = failingReasons <$> failing
     known = case concat [found | Right found <- reasons] of
       [] -> ""
       found -> ": " <> intercalate ", and " found
@@ -582,7 +585,7 @@ callFailureMessage host failure = case failure of
 callFailure :: Text -> StoreFailure -> CallFailure
 callFailure host failure = case failure of
   Warpy.Unreachable why -> HostUnreached (unreachedReason why)
-  Warpy.Unanswered why -> CallFailed (unreachableStore host (unansweredReason why))
+  Warpy.Unanswered why -> CallFailed (unansweredStore host why)
   Warpy.Refused _ err -> CallFailed (apiError host err)
   Warpy.Unexpected status _ -> CallFailed (unreadableError host (statusCode status))
   Warpy.Undecodable _ why -> CallFailed (unreadableAnswer host why)
@@ -650,6 +653,25 @@ tlsWords why = case reads (cs (snd (Text.breakOn "\"" why))) of
   (said, _) : _ -> said
   [] -> cs why
 
+-- | The message of a store that was reached and gave no answer hw could
+-- read, from what the client said ('unansweredReason'). An answer that
+-- does not follow HTTP, as one whose first line is no HTTP status, is an
+-- answer hw could not read: the server is there, and something else than
+-- a store may answer at its address.
+unansweredStore :: Text -> Text -> String
+unansweredStore host why
+  | failure `elem` ["InvalidStatusLine", "InvalidHeader", "OverlongHeaders", "InvalidChunkHeaders"] =
+      "The store at " <> cs host <> " gave an answer hw could not read: it does not follow HTTP (" <> cs failure <> ")"
+  | otherwise = unreachableStore host (unansweredReason why)
+  where
+    failure = failureName why
+
+-- | The name of a failure of the HTTP library, the first word of what
+-- the client said of it. The values the failure holds come after the
+-- name, and some are bytes of the server ('unansweredReason').
+failureName :: Text -> Text
+failureName = Text.takeWhile (/= ' ')
+
 -- | Why a store that was reached gave no answer, from what the client
 -- said. It says it with the name of the failure of its HTTP library, as
 -- @NoResponseDataReceived@, or @InternalException Network.Socket.recvBuf:
@@ -658,12 +680,17 @@ tlsWords why = case reads (cs (snd (Text.breakOn "\"" why))) of
 -- answer at all, or broken by the system in the middle. A port that
 -- something forwards to a server that is gone does that, where a server
 -- that is gone alone refuses the connection.
+--
+-- A failure that hw does not put in words is given by its name alone,
+-- the first word of what the client said: the client writes the values
+-- the failure holds after the name, and those can be bytes of the server,
+-- as the 4 kB of a first line that is no HTTP status.
 unansweredReason :: Text -> String
 unansweredReason why
   | why `elem` ["NoResponseDataReceived", "ConnectionClosed", "IncompleteHeaders"] = "it closed the connection without an answer"
   | why == "ResponseTimeout" = "it did not answer in time"
   | "InternalException" `Text.isPrefixOf` why = "the connection was lost (" <> cs (systemWords why) <> ")"
-  | otherwise = cs why
+  | otherwise = cs (failureName why)
 
 -- | What the system said of a failure, the words in the last brackets of
 -- a message of the network library, as "Connection refused" in
@@ -783,34 +810,50 @@ healthIn net host = do
 unreadableAnswer :: Text -> Text -> String
 unreadableAnswer host reason = "The store at " <> cs host <> " gave an answer hw could not read: " <> storeWords reason
 
--- | The message of an error the store answered
+-- | The message of an error the store answered, by its name. The words
+-- of the store follow the name ('storeWords'). The list of ids of
+-- @TxIndexConflict@ is given by its count: it has no bound, and hw never
+-- asks by the short number of a transaction that the error is about.
+-- Every other error is its name alone.
 storeError :: Text -> Store.Except -> String
 storeError host err = "The store at " <> cs host <> " answered with an error: " <> named
   where
-    -- The error by its name, and the words of the store after it
     named = case err of
       Store.UserError said -> "UserError " <> storeWords (cs said)
       Store.StringError said -> "StringError " <> storeWords (cs said)
-      other -> show other
+      Store.TxIndexConflict txids -> "TxIndexConflict (" <> show (length txids) <> " transactions)"
+      Store.ThingNotFound -> show err
+      Store.ServerError -> show err
+      Store.BadRequest -> show err
+      Store.ServerTimeout -> show err
+      Store.RequestTooLarge -> show err
+      Store.BehindFleet -> show err
 
 -- | Words of the store in a message of hw: between quotes, with every
 -- character that is an order to the terminal written out, a line break
--- too ('quotedText'), and cut after 'storeWordsLimit' characters. The
--- store chooses them, and so does a node of the network for the reason
--- it refuses a transaction, which the store passes on. A line break of
--- theirs would start a line that reads as one of hw, such as \"Sent,
--- txid ...\" after a refusal, and a long text would push the line of the
--- error off the screen. A message keeps the line breaks hw writes itself.
+-- too ('quotedText'), and cut once they take 'storeWordsLimit' columns as
+-- written ('quotedStart'), or that many characters. The store chooses
+-- them, and so does a node of the network for the reason it refuses a
+-- transaction, which the store passes on. A line break of theirs would
+-- start a line that reads as one of hw, such as \"Sent, txid ...\" after
+-- a refusal, and a long text would push the line of the error off the
+-- screen. A character written as an escape takes up to ten columns, so
+-- the cut counts columns: 300 characters of escapes would take 3000. The
+-- count of characters bounds a text of characters that take no column,
+-- such as combining accents. A message keeps the line breaks hw writes
+-- itself.
 storeWords :: Text -> String
-storeWords said = cs (quotedText (Text.take storeWordsLimit said)) <> leftOut
+storeWords said = cs (quotedText shown) <> leftOut
   where
-    leftOut = case Text.length said - storeWordsLimit of
+    shown = quotedStart storeWordsLimit (Text.take storeWordsLimit said)
+    leftOut = case Text.length said - Text.length shown of
       more | more > 0 -> " (" <> show more <> " more characters not shown)"
       _ -> ""
 
--- | How many characters of the words of the store a message shows
--- ('storeWords'). The longest reasons a node gives for refusing a
--- transaction have about 190, with the words of haskoin-store before them.
+-- | How many columns, and characters, of the words of the store a message
+-- shows ('storeWords'). The longest reasons a node gives for refusing a
+-- transaction have about 190 characters, with the words of haskoin-store
+-- before them.
 storeWordsLimit :: Int
 storeWordsLimit = 300
 

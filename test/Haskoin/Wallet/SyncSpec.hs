@@ -567,6 +567,17 @@ spec = do
         summaries pool `dbShouldBeE` []
         coins pool `dbShouldBeE` []
 
+    -- 4294967296 is 2^32, one second past the latest time a block header
+    -- holds
+    it "refuses a store that reports a transaction time of 4294967296, one second past the latest a block can have, and stores nothing of it" $
+      inDatabaseE $ do
+        pool <- account
+        let late = paymentStore {fakeTransactions = seenAt 4294967296 <$> paymentStore.fakeTransactions}
+        result <- lift $ runExceptT $ syncWith late pool
+        liftIO $ result `shouldBe` Left "The store reports the time 4294967296 for the transaction a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e, later than any block can be mined"
+        summaries pool `dbShouldBeE` []
+        coins pool `dbShouldBeE` []
+
     -- 4294967295 is 2^32 - 1, the latest time a block header holds:
     -- 7 Feb 2106 06:28:15 UTC
     it "takes a transaction time of 4294967295, the latest a block can have" $

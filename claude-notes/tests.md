@@ -25,9 +25,9 @@ are in the working notes of `CLAUDE.md`.
 ## A store that lies
 
 - `withChainReporting` (`HwTestUtils.hs`) changes each transaction the fake
-  store reports; the raw ones stay true. To set `Store.fee` or `Store.weight`,
-  import `Haskoin.Store.Data as Store (Transaction (..))`: three records of
-  the store have those fields, and the plain import leaves them ambiguous.
+  store reports; the raw ones stay true (`withChainWithoutWitnesses` cuts
+  their witnesses). For `Store.fee` or `Store.weight`, import
+  `Haskoin.Store.Data as Store (Transaction (..))`: the plain import leaves them ambiguous.
 - A check inside `webStore` (`Store.hs`), as the height of the best block:
   `toStore` skips it. Test it over HTTP, in `StoreSpec` with
   `withServerAnswering` and `uncheckedWebStores`, or with `withChain`, whose

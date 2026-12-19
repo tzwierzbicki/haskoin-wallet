@@ -94,13 +94,13 @@ import Haskoin.Wallet.Database.RawTx (lookupRawTx)
 import Haskoin.Wallet.Database.TxInfo (ChainStatus (..), MyInputs (..), TxInfo (..), TxStatus (..), TxSummary (..), allPools, liveSummary, ownTransaction, storedTxInfo, txInfoBlockRefs, txInfoKey)
 import Haskoin.Wallet.Database.TxLabel (txLabel)
 import Haskoin.Wallet.Keys (AccountKind, PoolPath (..))
-import Haskoin.Wallet.Store (Store, fromStore, rawTransactions)
+import Haskoin.Wallet.Store (Store, fromStore, rawTransactions, refusedAnswer)
 import Haskoin.Wallet.Tx.Building (BuiltTx (..), ChosenPayment (..), CoinControl (..), WalletCoins (..), assemblePayment, changeKindRule, choosePayment, recipientsPayFee)
 import Haskoin.Wallet.Tx.Change (changeAmong)
 import Haskoin.Wallet.Tx.CoinSelection (CoinSelection (..), FeePayer (..), Selection (..), coinInput)
 import Haskoin.Wallet.Tx.SendAll (sendAllFee)
 import Haskoin.Wallet.Tx.SignData
-import Haskoin.Wallet.Tx.Signing (parseTxSignData)
+import Haskoin.Wallet.Tx.Signing (parseTxSignData, signaturesHold)
 import Haskoin.Wallet.Tx.Size (accountOutputKind, outputDustLimit, recipientOutputKind, signedTxSize, txSize)
 import Haskoin.Wallet.Util (addrToString, liftMaybe, safeSubtract)
 import Numeric.Natural (Natural)
@@ -220,10 +220,19 @@ pendingSent p = do
 -- The summary the sync stored has the figures of the store, which nothing
 -- checks: a store that reports a higher fee would make the user pay more
 -- than needed.
+--
+-- The id does not cover the witnesses, so a store could return the raw
+-- transaction without them: its size would be too small, and the lowest
+-- rate too high. The signatures of the raw transaction must hold against
+-- the coins it spends ('signaturesHold'), whether it comes from the store
+-- now or an earlier sync kept what the store gave: a raw transaction the
+-- wallet made itself passes.
 historySent :: (MonadUnliftIO m) => Store -> Pool -> TxHash -> TxSummary -> ExceptT String (DB m) Sent
 historySent store pool tid summary = do
   raw <- runIdentity <$> rawTxs store (Identity tid)
   parents <- rawTxs store $ nubOrd [input.outpoint.hash | input <- raw.inputs]
+  unless (signaturesHold pool.poolNetwork raw parents) $
+    refusedAnswer store (Left ("The store returned the raw transaction " <> hex tid <> " with signatures that do not verify"))
   fee <- liftEither (paidFee raw parents)
   label <- lift $ txLabel pool tid
   return $ Sent raw summary {summaryFee = fee, summarySize = signedTxSize raw} parents label

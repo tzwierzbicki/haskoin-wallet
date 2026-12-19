@@ -39,6 +39,14 @@ signAndSend home nosig = do
   _ <- answer home ["signtx", nosig] seedOnce
   txidOf =<< txOf =<< answer home ["broadcast", nosig, "--yes"] []
 
+-- | The id of the send-all of the coins of 'bothTypesTx' to the first
+-- other address at 10 satoshis a virtual byte, sent
+sentAllOfBothTypes :: FilePath -> IO String
+sentAllOfBothTypes home = do
+  syncedBothTypes home
+  nosig <- nosigOf =<< txOf =<< answer home ["preparesendall", textOf (otherAddr 0), "--fee-rate", "10"] []
+  signAndSend home nosig
+
 -- | The ids of the transactions a replacement replaces, as typed
 replacesOf :: TxInfo -> [String]
 replacesOf info = case txInfoStatus info of
@@ -402,6 +410,26 @@ bumpFeeSpec = do
         stuck <- sentPayment home
         bumped <- txOf =<< answer home ["bumpfee", stuck, "--fee-rate", "11"] []
         feeOf bumped `shouldBe` 2486
+
+    -- The send-all of the two coins of 'bothTypesTx', 80000, to one
+    -- address: 10.5 + 148 + 68 + 34 = 260.5, so 261 virtual bytes. At 10
+    -- satoshis a virtual byte it pays 2610, and the address receives
+    -- 80000 - 2610 = 77390. Its replacement at 11 pays 261 × 11 = 2871,
+    -- and the address 80000 - 2871 = 77129. No change keeps the raw
+    -- transaction in the wallet: it comes from the store.
+    it "takes the size of a send-all of a bip44 and a bip84 coin from the raw transaction the store returns, with its witness" $
+      withChain (confirmedChain bothTypesTx) $ \home _ -> do
+        stuck <- sentAllOfBothTypes home
+        bumped <- txOf =<< answer home ["bumpfee", stuck, "--fee-rate", "11"] ["y"]
+        (paidToOthers bumped, feeOf bumped) `shouldBe` (Map.fromList [(otherAddr 0, 77129)], 2871)
+
+    -- Without its witness, the send-all above would count 233 bytes or so,
+    -- and 2610 / 233 = 11.2 a byte: bumpfee would ask for 12 at least
+    it "refuses a raw transaction of the store without its witness, which would count too small a size" $
+      withChainWithoutWitnesses (confirmedChain bothTypesTx) $ \home _ -> do
+        stuck <- sentAllOfBothTypes home
+        (errorOf <$> hwJson home ["bumpfee", stuck, "--fee-rate", "11"] ["y"])
+          `shouldReturn` Right ("The store returned the raw transaction " <> Text.pack stuck <> " with signatures that do not verify")
 
     it "cannot be replaced once in a block" $
       withChain paidChain $ \home chain -> do
