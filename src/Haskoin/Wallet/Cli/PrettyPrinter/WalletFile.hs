@@ -16,7 +16,7 @@ import Data.String.Conversions (cs)
 import Data.Text (Text)
 import qualified Data.Text as Text
 import Haskoin
-import Haskoin.Wallet.Cli.PrettyPrinter.Base (cellsLine, columns, commaList, counted, fileHeadingDoc, flow, labelWord, leftCell, plainCell, prose, proseIn, sentence, spaced, styled, tagMarks, text, withStyle, wordsOf)
+import Haskoin.Wallet.Cli.PrettyPrinter.Base (cellsLine, columns, commaList, counted, fileHeadingDoc, flow, labelWord, leftCell, outsideText, plainCell, prose, proseIn, sentence, spaced, styled, tagMarks, text, withStyle, wordsOf)
 import Haskoin.Wallet.Cli.PrettyPrinter.Place (accountRefLine, refText)
 import Haskoin.Wallet.Cli.PrettyPrinter.Portfolio (activeDoc, walletLine)
 import Haskoin.Wallet.Cli.PrettyPrinter.Tag (locksCoinsWords, recordShownTags, tagLines)
@@ -217,10 +217,22 @@ recordFateDocs shown = case fileRecordFate shown of
     | otherwise -> []
 
 -- | A key of a file that is not one of an account of a wallet of hw: the
--- start of the key, and why it is left aside
+-- start of the key, and why it is left aside. The reason may quote a word
+-- of the file, such as the name of its network, so each of its words
+-- breaks as a text of the file does (@fileText@).
 leftAsideDoc :: String -> Text -> Text -> Doc Style
 leftAsideDoc notDone name why =
-  vcat [pretty (visibleText name) `withStyle` Account, indent 2 (flow (proseIn Failure notDone : (pretty <$> Text.words why)))]
+  vcat [fileText name `withStyle` Account, indent 2 (flow (proseIn Failure notDone : (fileText <$> Text.words why)))]
+
+-- | A text of a file that is not a label, such as the reference of a
+-- record or the name of a network: written out ('visibleText'), without
+-- quotes. On a screen, one wider than its line breaks under its start
+-- ('outsideText'), as a label does: the terminal would go on with it at
+-- the left edge, where a line of the view starts.
+fileText :: Text -> Doc Style
+fileText given = outsideText shown (pretty shown)
+  where
+    shown = visibleText given
 
 {- Files of a wallet -}
 
@@ -287,8 +299,8 @@ fileTagsDoc tags =
 fileContactRow :: FileRecord -> Doc Style
 fileContactRow shown =
   columns $
-    [text (cs (visibleText network)) | Just network <- [recordNetwork r]]
-      <> [pretty (visibleText (recordRef r))]
+    [fileText network | Just network <- [recordNetwork r]]
+      <> [fileText (recordRef r)]
       <> [labelWord label | Just label <- [recordLabel r], not (Text.null label)]
       <> keptLabelsDocs shown
       <> [flow (tagMarks tags) | let tags = recordShownTags r, not (null tags)]
@@ -338,7 +350,7 @@ recordsDocs kindM shownRecords =
     keypathOf shown = maybe "" typedPath (parseKeypath =<< recordKeypath (fileRecord shown))
     typedPath path = maybe (pathToStr path) (\kind -> cs (poolPathText (PoolPath kind path))) kindM
     keypathWidth = maximum (0 : (length . keypathOf <$> ofTypes [AddrRecord, PubkeyRecord]))
-    reference shown = pretty (visibleText (recordRef (fileRecord shown)))
+    reference shown = fileText (recordRef (fileRecord shown))
     -- The label of the record, then the labels kept in its place
     labelOf shown = [labelWord label | Just label <- [recordLabel (fileRecord shown)], not (Text.null label)] <> keptLabelsDocs shown
     -- The tags of the record that are tags, each with the colour the

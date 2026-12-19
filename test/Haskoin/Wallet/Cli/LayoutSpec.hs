@@ -94,6 +94,16 @@ spec = do
     it "keeps a combining accent on the line of its letter" $
       linesOnScreen 10 (outsideText accented (pretty accented)) `shouldBe` ["\"abcdefghe\x301", "  x\""]
 
+    -- A terminal draws each square of two columns, and the joiners
+    -- between them take none: 1 + 10 x 2 + 1 = 22 columns, which do not
+    -- fit on 20. The quote and nine squares with their joiners fill 19
+    -- columns, and the tenth square would end at column 21.
+    it "counts each character joined to the next by U+200D at the width a terminal draws it alone" $
+      linesOnScreen 20 (outsideText joined (pretty joined))
+        `shouldBe` [ "\"\x2B1B\x200D\x2B1B\x200D\x2B1B\x200D\x2B1B\x200D\x2B1B\x200D\x2B1B\x200D\x2B1B\x200D\x2B1B\x200D\x2B1B\x200D",
+                     "  \x2B1B\""
+                   ]
+
     -- 2 + 2 + 90 = 94 columns
     it "is whole in a file, however wide the line is" $
       linesInFile (columns ["id", outsideText long (pretty long)]) `shouldBe` ["id  " <> Text.unpack long]
@@ -159,3 +169,9 @@ accented = "\"abcdefghe\x301x\""
 -- | 88 letters between quotes: 90 columns
 long :: Text
 long = "\"" <> Text.replicate 88 "a" <> "\""
+
+-- | Ten black squares (U+2B1B), each of two columns, joined by the
+-- zero-width joiner U+200D, between quotes. A sequence of emoji is joined
+-- this way.
+joined :: Text
+joined = "\"" <> Text.intercalate "\x200D" (replicate 10 "\x2B1B") <> "\""

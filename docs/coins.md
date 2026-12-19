@@ -43,10 +43,12 @@ the time of the block before it. Each coin takes two lines:
 in full. The address that holds a coin tells the coin apart better than its
 path does. The address also tells the type of the coin, as the path does: a
 legacy address holds a `bip44` coin, and a native SegWit address a `bip84`
-coin. `coins` is also the only view that keeps the whole label of an address
-on the line of the address, so that each coin takes two lines. In the other
-views, the label goes on the line below an address shown in full, and it
-stays on the same line where the view gives only the path.
+coin. `coins` is also the only view that keeps the label of an address on the
+line of the address, so that a coin takes two lines when its label fits
+there. On a terminal, a label that does not fit goes on the next line, and a
+label wider than the terminal breaks, as in every view. In the other views,
+the label goes on the line below an address shown in full, and it stays on the
+same line where the view gives only the path.
 
 `--verbose` starts each coin with the time of its transaction, and gives the
 full count of the confirmations on the first line. It says in full what locks

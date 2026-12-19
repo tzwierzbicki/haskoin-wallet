@@ -11,6 +11,7 @@ module Haskoin.Wallet.Report.PdfSpec (spec) where
 
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as BS8
+import qualified Data.Text as Text
 import Data.Time (LocalTime (..), TimeOfDay (..), TimeZone (..), ZonedTime (..), fromGregorian)
 import Haskoin.Wallet.Report.Pdf
 import Haskoin.Wallet.TestUtils
@@ -88,6 +89,12 @@ spec = do
     it "takes a letter followed by a combining accent for the one accented letter" $
       -- e, then the combining acute accent U+0301
       shownText Regular "e\769" `shouldBe` "\233"
+
+    -- The composed form takes the first accent into the letter, and keeps
+    -- the 39 others after it
+    it "takes a letter followed by forty combining accents for the accented letter and the 39 other accents" $
+      shownText Regular ("e" <> Text.replicate 40 "\769")
+        `shouldBe` "\233\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769\769"
 
     it "writes a question mark for a character the font does not have" $
       -- Two Japanese characters

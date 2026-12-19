@@ -250,17 +250,17 @@ proseIn style = annotate style . prose
 -- Such a blank is text, and draws blank space inside the lines of the
 -- text, as a space does.
 --
--- Its width is counted in columns of the terminal ('shownWidth'), so that
--- a text in Chinese, two columns a character, breaks before the edge too.
--- The layout of prettyprinter counts characters, so each line goes to it
--- with its width in columns (@columnText@).
+-- Its width is counted in columns of the terminal (@textColumns@), so
+-- that a text in Chinese, two columns a character, breaks before the edge
+-- too. The layout of prettyprinter counts characters, so each line goes
+-- to it with its width in columns (@columnText@).
 outsideText :: Text -> Doc Style -> Doc Style
 outsideText shown offScreen = pageWidth $ \page -> case screenOf page of
   Nothing -> offScreen
   Just screen -> column $ \start ->
     if start + width <= screen then columnText width shown else brokenText screen start width shown
   where
-    width = shownWidth (Text.unpack shown)
+    width = textColumns shown
 
 -- | A text from outside too wide for the room left on its line, on lines
 -- of its own ('outsideText'), on a screen of the width given, from the
@@ -277,7 +277,7 @@ brokenText screen start width shown =
   align (nest (under - start) (concatWith (\above below -> above <> hardline <> below) (zipWith columnText widths rows)))
   where
     rows = textRows (screen - start) (screen - under) shown
-    widths = width : (shownWidth . Text.unpack <$> drop 1 rows)
+    widths = width : (textColumns <$> drop 1 rows)
     -- A text at the left edge goes on two columns in: none of its lines
     -- but the first, which starts with its quote, may start there
     under = max 2 start
@@ -317,9 +317,30 @@ textRows firstRoom otherRoom = fill (max 1 firstRoom) [] . map measured . Text.s
       where
         needed = wide + (if null row then 0 else 1)
     joined = Text.intercalate " " . map (\(Measured cells _) -> Text.concat (fst <$> cells)) . reverse
-    measured word = let cells = [(cell, shownWidth (Text.unpack cell)) | cell <- Text.groupBy (\_ next -> isMark next) word] in Measured cells (sum (snd <$> cells))
-    -- A mark that combines with the character before it. Alone, the
-    -- width of the screen counts it as a character of its own.
+    measured word = let cells = cellsOf word in Measured cells (sum (snd <$> cells))
+
+-- | How many columns of the terminal a text from outside takes: the sum
+-- of its cells (@cellsOf@), each measured alone. A line of such a text is
+-- counted the same way whether it fits whole or is a piece of a text
+-- broken by hw ('outsideText').
+--
+-- The width of the whole text at once ('shownWidth') counts a character
+-- by its neighbours too: an emoji followed by a zero-width joiner
+-- (U+200D) counts nothing, so a chain of emoji joined that way counts as
+-- one emoji. Most terminals draw each character of the chain: they would
+-- break a line that hw counted as fitting, and go on at the left edge.
+-- A terminal that draws the chain as one emoji gets a line broken a
+-- little early.
+textColumns :: Text -> Int
+textColumns = sum . map snd . cellsOf
+
+-- | The cells of a text with the width of each in columns of the
+-- terminal: a cell is a character with the marks that combine with it,
+-- such as an accent. A mark at the start of the text is a cell alone,
+-- which the width of the screen counts as a character of its own.
+cellsOf :: Text -> [(Text, Int)]
+cellsOf text = [(cell, shownWidth (Text.unpack cell)) | cell <- Text.groupBy (\_ next -> isMark next) text]
+  where
     isMark c = generalCategory c `elem` [NonSpacingMark, EnclosingMark]
 
 -- | The first cells of a word that fit in the columns given, one at least,

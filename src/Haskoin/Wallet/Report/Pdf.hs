@@ -86,7 +86,7 @@ import qualified Data.ByteString as BS
 import qualified Data.ByteString.Builder as Builder
 import qualified Data.ByteString.Char8 as BS8
 import qualified Data.ByteString.Lazy as BSL
-import Data.Char (isSpace, ord)
+import Data.Char (GeneralCategory (..), generalCategory, isSpace, ord)
 import qualified Data.IntMap.Strict as IntMap
 import qualified Data.IntSet as IntSet
 import Data.List.Split (chunksOf)
@@ -189,7 +189,42 @@ postScriptName Bold = "LiberationSans-Bold"
 -- space: a mark is one line. A character the font does not have becomes
 -- a question mark, and so does a control character.
 shownText :: Font -> Text -> Text
-shownText font = Text.map (shownChar font) . Normalize.normalize Normalize.NFC
+shownText font = Text.map (shownChar font) . composed
+
+-- | A text in composed form (NFC), put in that form in pieces: a new
+-- piece starts after 30 marks in a row (@streamSafePieces@).
+--
+-- The normalisation sorts a run of combining marks by their class, in a
+-- time that grows with the square of the run: a description of an e and
+-- 16000 accents held hw report for 43 seconds. The Unicode standard
+-- bounds such runs at 30 for the same reason. Its Stream-Safe Text Format
+-- has no run of more than 30 non-starters, and the process that brings a
+-- text to it breaks a longer run with a combining grapheme joiner (UAX
+-- #15, Unicode Normalization Forms, D3 and D4, revision 58). A piece breaks
+-- the run here, and adds no character for the font to draw. A text of a
+-- person has no such run, so its form is that of the whole text.
+composed :: Text -> Text
+composed = Text.concat . map (Normalize.normalize Normalize.NFC) . streamSafePieces
+
+-- | A text in pieces, a new one before each mark that 30 marks come
+-- right before.
+--
+-- A non-starter, a character of a combining class other than 0, is a
+-- mark of the category Mn or Mc (Unicode 16). So a run of non-starters
+-- in a piece has 30 characters at most. A run of marks of class 0, such
+-- as the grapheme joiner U+034F, is cut too, which changes nothing in a
+-- text of a person.
+streamSafePieces :: Text -> [Text]
+streamSafePieces = map Text.pack . go (0 :: Int) [] . Text.unpack
+  where
+    -- The marks in a row at the end of the piece being filled, and its
+    -- characters, the last first
+    go _ piece [] = [reverse piece]
+    go run piece (char : rest)
+      | not (isMark char) = go 0 (char : piece) rest
+      | run == 30 = reverse piece : go 1 [char] rest
+      | otherwise = go (run + 1) (char : piece) rest
+    isMark char = generalCategory char `elem` [NonSpacingMark, SpacingCombiningMark]
 
 -- | A character of a text in composed form as a mark shows it: a space
 -- of any kind as a plain space, and a character the font does not have
@@ -214,7 +249,7 @@ glyphsOf font text = shownGlyph font <$> Text.unpack (shownText font text)
 -- ('measuredWidth'). They are whole numbers, so measures add up exactly:
 -- the measure of two texts with a space between them is the sum of the
 -- three. The layout fills a line, and cuts a long word, by adding up
--- measures, and never measures the same text twice
+-- measures, and never measures a line again for each word it takes
 -- ('Haskoin.Wallet.Report.Layout.wrapText').
 data TextMeasure = TextMeasure !Int !Int
   deriving (Eq, Show)
@@ -239,7 +274,7 @@ textMeasure font = foldl' (\measure glyph -> measure <> glyphMeasure font glyph)
 -- A word is cut into parts in this form, in one pass over it.
 composedMeasures :: Font -> Text -> [(Char, TextMeasure)]
 composedMeasures font text =
-  [(char, glyphMeasure font (shownGlyph font (shownChar font char))) | char <- Text.unpack (Normalize.normalize Normalize.NFC text)]
+  [(char, glyphMeasure font (shownGlyph font (shownChar font char))) | char <- Text.unpack (composed text)]
 
 -- | The width in points of a text of the measure given, in a font at a
 -- size, with the spacing added after each of its glyphs

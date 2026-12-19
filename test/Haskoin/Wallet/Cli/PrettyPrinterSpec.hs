@@ -1112,6 +1112,34 @@ walletFileSpec =
       renderedLines (walletFileDoc (fileOf [] [(AccountLeftAside "xpub6CHK45s4QJWp" "The record names no network", [])]))
         `shouldBe` ["xpub6CHK45s4QJWp", "  importwallet leaves it aside: The record names no network", "", "Labels set: none"]
 
+    -- U+2800 is a blank that is not a space. The reference starts at
+    -- column 4, and its x and 75 blanks fill a line of 80 columns
+    -- (4 + 1 + 75 = 80). The terminal would put SECOND at the left edge
+    -- of the next line, where a line of the view starts.
+    it "goes on with the reference of a record under its start on a screen, never at its left edge" $
+      let ref = "x" <> Text.replicate 75 "\x2800" <> "SECOND"
+          shown = (fileOf [] []) {shownOthers = [FileRecord (record AddrRecord ref) {recordLabel = Just "L1"} [] FateNotInWallet]}
+       in [line | line <- linesOnScreen 80 (walletFileDoc shown), "SECOND" `isInfixOf` line]
+            `shouldBe` ["    SECOND  \"L1\"  not in the wallet yet"]
+
+    -- The network of the contact starts at column 2, and its x and 77
+    -- blanks fill a line of 80 columns (2 + 1 + 77 = 80)
+    it "goes on with the network of a contact under its start on a screen, never at its left edge" $
+      let network = "x" <> Text.replicate 77 "\x2800" <> "SECOND"
+          contact = (record AddrRecord "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU") {recordLabel = Just "Landlord", recordNetwork = Just network, recordContact = Just True}
+          shown = (fileOf [] []) {shownOthers = [FileRecord contact [] FateSet]}
+       in [line | line <- linesOnScreen 80 (walletFileDoc shown), "SECOND" `isInfixOf` line]
+            `shouldBe` ["  SECOND  1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  \"Landlord\""]
+
+    -- importwallet quotes the network a key record names in the reason.
+    -- The network does not fit after "Unknown network" and goes on two
+    -- columns in, under the start of the reason, where its x and 77
+    -- blanks fill a line of 80 columns (2 + 1 + 77 = 80).
+    it "goes on with a word of the file in the reason a key is left aside under its start on a screen, never at its left edge" $
+      let why = "Unknown network x" <> Text.replicate 77 "\x2800" <> "SECOND"
+       in [line | line <- linesOnScreen 80 (walletFileDoc (fileOf [] [(AccountLeftAside "xpub6CHK45s4QJWp" why, [])])), "SECOND" `isInfixOf` line]
+            `shouldBe` ["  SECOND"]
+
     it "says a coin the file says is spendable is unlocked" $
       renderedLines (walletFileDoc (fileOf [] [(AccountHeld mainAccountRef, [(record OutputRecord (fileTxid <> ":1")) {recordSpendable = Just True}])]))
         `shouldBe` [ "portfolio0  btc  bip44",

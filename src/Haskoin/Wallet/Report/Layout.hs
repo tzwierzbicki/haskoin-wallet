@@ -324,11 +324,14 @@ wrapText font size = wrapSpacedText font size 0
 -- | 'wrapText' for a text written with room between its characters, as
 -- the titles of the columns are: the room counts in the width of a line.
 --
--- Each word is measured once, and a line or a piece of a word is
+-- Each word is measured once, and a word wider than a line once more,
+-- character by character, as it is cut. A line or a piece of a word is
 -- measured by adding up the measures of what it holds ('TextMeasure').
--- So the time grows with the length of the text. Measuring the whole
--- line again for each word, and the whole rest of a long word for each
--- piece cut from it, made it grow with the square of a long word.
+-- Measuring the whole line again for each word, and the whole rest of a
+-- long word for each piece cut from it, made the time grow with the
+-- square of a long word. The composed form of a word, which a measure
+-- takes, is made in pieces, so that a long run of accents costs no more
+-- ('shownText'). So the time grows with the length of the text.
 wrapSpacedText :: Font -> Double -> Double -> Double -> Text -> [Text]
 wrapSpacedText font size spacing width = reverse . finish . foldl' place ([], Nothing) . concatMap pieces . Text.words
   where
@@ -630,7 +633,8 @@ footerMarks left right =
 -- starts a new page when it does not (@startHeight@).
 --
 -- The layout keeps the room that the headings just placed would take on
--- a new page: the start of what they head is measured below them.
+-- a new page (@headingsAbove@): the start of what they head is measured
+-- below them.
 placeBlocks :: [Block] -> Layout -> Layout
 placeBlocks = go 0
   where
@@ -639,7 +643,7 @@ placeBlocks = go 0
       let room = ensureRoom (startHeight above blocks) layout
        in case placingOf block of
             HeadingPlacing gap headingLines ->
-              go (above + gap + linesHeight headingLines) following (placeItems id [headingItem (above + gap) headingLines following] (gapAbove gap room))
+              go (headingsAbove (above + gap) headingLines) following (placeItems id [headingItem (above + gap) headingLines following] (gapAbove gap room))
             ItemsPlacing continued items below ->
               go 0 following (moveDown below (placeItems continued items (continued room)))
 
@@ -695,7 +699,20 @@ placingOf block = case block of
 -- page. The room given is what the headings above it take on a new
 -- page, with the room above this one.
 headingItem :: Double -> [ItemLine] -> [Block] -> Item
-headingItem above headingLines following = Item headingLines (const []) (startHeight (above + linesHeight headingLines) following)
+headingItem above headingLines following = Item headingLines (const []) (startHeight (headingsAbove above headingLines) following)
+
+-- | The room that headings take on a new page above what they head: the
+-- room given, which the headings above the last one take, then the lines
+-- of the last one. A heading higher than a page is cut (@placeLines@),
+-- and what it heads then needs only its last line above it: that line
+-- moves to a new page with the start of what it heads when that start
+-- does not fit below it. Counting the whole heading would make the
+-- start of what it heads look higher than a page, and cut a row that
+-- fits on one.
+headingsAbove :: Double -> [ItemLine] -> Double
+headingsAbove above headingLines
+  | fitsNewPage above id (linesHeight headingLines) = above + linesHeight headingLines
+  | otherwise = linesHeight (drop (length headingLines - 1) headingLines)
 
 -- | The room above the heading of a section, and how high the heading
 -- is with the room below it

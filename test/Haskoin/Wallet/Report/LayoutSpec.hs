@@ -338,6 +338,18 @@ spec = do
       [filter (`elem` ["portfolio0", "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj"]) (textsOf page) | page <- reportPages (reportOf [GroupBlock "portfolio0" "", tallRow])]
         `shouldBe` [["portfolio0", "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj"], [], []]
 
+    -- The remark goes below the title, 17 words a line, and each line is
+    -- 12 points high, so a remark of 142 to 201 lines ends at each of the
+    -- heights a line of the remark takes on a page. The identifier of the
+    -- row takes three lines (see above): the row is 18 + 3 x 9.5 = 46.5
+    -- points high, and fits on a page below the last line of the remark
+    -- and the titles of the columns.
+    it "of a group, cut over pages, stays with the whole first row of its table when the row fits on a page" $
+      let account = TableBlock (Table [Column "Description" 1 AlignLeft, Column "Amount" 3 AlignRight] [Row BodyRow [remarkCell "Payment received" (Text.replicate 64 "0"), plainCell "0.00050000"]])
+          isRowText text = text `elem` ["Payment received", "0.00050000"] || (not (Text.null text) && Text.all (== '0') text)
+          pagesWithRow lineCount = length [page | page <- reportPages (reportOf [GroupBlock "portfolio0" (Text.unwords (labelWords (17 * lineCount))), account]), any isRowText (textsOf page)]
+       in [lineCount | lineCount <- [142 .. 201], pagesWithRow lineCount /= 1] `shouldBe` []
+
     -- The remark goes below the title, on lines 481.88 points wide. At 8.5
     -- points a word of the label is 25.05 points wide and a space 2.36,
     -- so 17 words fit on a line: 17 x 25.05 + 16 x 2.36 = 463.6. The 2400

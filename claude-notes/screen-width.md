@@ -47,6 +47,10 @@ a sentence, a table row, the pager, and the tests at a width. The memory
   `outsideText` (`Layout.hs`) keeps it whole when it fits, else breaks it under
   its start, in columns (`Internal.Text` with its width). Its first line claims
   the whole width, so a break before it outside its group (`field`) is taken.
+- Count a text from outside with `textColumns`, cell by cell, never with
+  `shownWidth` of the whole: doclayout counts an emoji before U+200D as 0,
+  so a chain of joined emoji counts 2, and a terminal breaks it at column 0.
+  A text of a wallet file that is not a label: `fileText` (`PrettyPrinter/WalletFile.hs`).
 - A label in a table stays whole: `tableLine` lays a row out with no screen
   (`oneLine`). doclayout counts a lone combining mark as 1 column.
 - The help caps its sentences at 80 columns through `sentence`. Below 60

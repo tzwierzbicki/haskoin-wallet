@@ -21,6 +21,11 @@ placed; the mnemonic sheet has its own note.
 
 - `textWidth` is a sum of integer glyph advances of the NFC form
   (`TextMeasure`, `Pdf.hs`). Measures add up exactly, so `wrapSpacedText`
-  adds them and never measures a text twice; a long word is cut in NFC form.
+  adds them: a word is measured whole, and a long one again character by
+  character as it is cut, in NFC form.
+- NFC sorts a run of combining marks in a time that grows with the square
+  of the run (unicode-transforms): `composed` normalises in pieces of 30
+  marks in a row at most, the bound of UAX #15 (Stream-Safe Text Format).
+  Time a change of the measure with `e` and 16000 U+0301 in `--holder`.
 - Glyph numbers and widths of a test come from a Python script over the
   tables of `fonts/*.ttf`, never from memory.

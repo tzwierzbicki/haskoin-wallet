@@ -121,11 +121,13 @@ coinAddressDoc paths net coin =
 -- what tells a coin apart is the address that holds it, which another
 -- wallet or a block explorer shows, more than its path. The label of the
 -- address stays, since a user may sort coins by the labels of their
--- addresses. It stays on the line of the address too, so that every coin
--- takes two lines: the one exception to the rule that puts the label of
--- an address in full on the line below it ('withNotesBelow'). A label
--- ends the line, so a long one pushes nothing, and it is whole, as on a
--- row of a table. The label of the transaction that paid the coin says
+-- addresses. It stays on the line of the address too, so that a coin
+-- takes two lines when the label fits there: the one exception to the
+-- rule that puts the label of an address in full on the line below it
+-- ('withNotesBelow'). A label ends the line, so a long one pushes
+-- nothing. On a screen, a label that does not fit goes on the next line,
+-- and one wider than that line breaks under its start, as every label
+-- does ('labelWord'). The label of the transaction that paid the coin says
 -- less of the coin, and only the verbose view gives it. The path is
 -- written as the paths of the view are (the type t'PathNaming'): it names its
 -- portfolio in a report on the coins of another portfolio than the active

@@ -71,9 +71,10 @@ the screen would go on at the left edge of the next line, where the rows of
 the view start: a run of blanks could push the rest of the label there, as a
 row that the transaction does not have. So on a screen, `hw` breaks a label
 wider than its line itself, and every next line of the label starts where the
-label starts. It counts the width of a label as the terminal shows it, so a
-label in Chinese or Japanese, two columns a character, breaks before the edge
-too.
+label starts. It counts the width of a label as the terminal shows it, each
+character on its own, so a label in Chinese or Japanese, two columns a
+character, breaks before the edge too, and so does a chain of emoji joined by
+U+200D.
 
 The file names each key by the fingerprint of the mnemonic and by the full
 path of the key. A hardware wallet needs both to find its own keys. `hw`
