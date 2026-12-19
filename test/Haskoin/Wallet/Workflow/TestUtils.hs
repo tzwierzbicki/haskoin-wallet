@@ -56,6 +56,7 @@ module Haskoin.Wallet.Workflow.TestUtils
     paidWith,
     paidAllWith,
     sweptWith,
+    pendingTxsOf,
     onePendingTx,
     latestTx,
     onePendingState,
@@ -489,12 +490,21 @@ sweptWith WithThreeCommands home keys options typed = do
   txid <- txidOf =<< txOf =<< answer home ["signsweep", nosig, "--key-file", keys] []
   txOf =<< answer home ["broadcast", txid, "--yes"] []
 
+-- | The pending transactions of a home, in its active portfolio, as
+-- pendingtxs lists them
+pendingTxsOf :: FilePath -> IO [TxInfo]
+pendingTxsOf home = do
+  listed <- hwJson home ["pendingtxs"] []
+  case listed of
+    ResponsePendingTxs _ held -> return (snd <$> held)
+    other -> fail $ "Not the pending transactions: " <> show other
+
 -- | The one pending transaction of a home, in its active portfolio
 onePendingTx :: FilePath -> IO TxInfo
 onePendingTx home = do
-  listed <- hwJson home ["pendingtxs"] []
-  case listed of
-    ResponsePendingTxs _ [(_, info)] -> return info
+  held <- pendingTxsOf home
+  case held of
+    [info] -> return info
     other -> fail $ "Not one pending transaction: " <> show other
 
 -- | The latest transaction of the history of a home, in its active

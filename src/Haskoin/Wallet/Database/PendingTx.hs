@@ -291,6 +291,24 @@ heldStatus p (Pending status) =
       }
 heldStatus _ onChain = onChain
 
+-- | A transaction of a pool that was read from a file, with the status
+-- the wallet holds it with when it holds it as pending in that pool
+-- ('heldStatus'): the time the wallet created it, as pendingtxs shows it,
+-- and whether it was sent or is in conflict. One that the wallet does not
+-- hold is left as it is, and its view says "from a file" where the time
+-- goes.
+--
+-- Every command that shows the transaction of a file goes through here,
+-- so that "from a file" means the same in each: show, signtx and
+-- signsweep. broadcast sends a transaction that the wallet holds as the
+-- pending transaction it is ('pendingSummary').
+asHeldIn :: (MonadUnliftIO m) => Pool -> TxSignData -> TxInfo -> ExceptT String (DB m) TxInfo
+asHeldIn pool tsd info = do
+  heldM <- lookupPendingTx (nosigHash (txSignDataTx tsd))
+  return $ case heldM of
+    Just held | held.pendingTxPool == pool -> info {txInfoStatus = heldStatus held info.txInfoStatus}
+    _ -> info
+
 -- | The coins a pending transaction spends. It locks them
 -- ('pendingHolds'), whatever their portfolio, exactly as long as it is
 -- pending: nothing else records the lock. The transaction of one

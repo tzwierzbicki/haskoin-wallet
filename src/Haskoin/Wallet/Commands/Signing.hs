@@ -218,10 +218,7 @@ showToSign cfg choice signing net poolM txFile = do
             else fillAddresses pool (labelsFromFile txFile parsed)
       -- A transaction the pool holds is shown with what the database
       -- knows of it, the time it was created first, as pendingtxs shows it
-      heldM <- lookupPendingTx (nosigHash (txSignDataTx tsd))
-      let info = case heldM of
-            Just held | held.pendingTxPool == pool -> filled {txInfoStatus = heldStatus held filled.txInfoStatus}
-            _ -> filled
+      info <- asHeldIn pool tsd filled
       seen <- seenFromPlace =<< poolPlace pool
       -- With what a recovery would miss of it, and the pending
       -- transactions that hold a coin it spends, which the user reads

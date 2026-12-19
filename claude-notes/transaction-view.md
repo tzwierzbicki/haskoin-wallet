@@ -65,8 +65,8 @@ What `hw` prints for one transaction (first line, fields, `To`, `Change`,
   addresses of the portfolio alone, and an input of another wallet has no
   amount.
 - "from a file" in place of the time: a `Pending` status whose
-  `pendingCreated` is `Nothing`. preparesweep sets the time by hand for a
-  sweep the wallet does not hold.
+  `pendingCreated` is `Nothing`. `asHeldIn` (`Database/PendingTx.hs`) gives a
+  held file its time; preparesweep sets one by hand for a sweep not held.
 - The contacts of the addresses shown: `shownCounterparts` and `fillContacts`
   in `Database/TxInfo.hs`.
 - The `Warning` field (`warningField`) has three sources. A relative lock is

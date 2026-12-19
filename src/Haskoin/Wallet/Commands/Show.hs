@@ -237,6 +237,9 @@ shownDatabaseFile target fileScope file = do
 -- database holds is named so, and so is one of the address book
 -- ('fillAddresses'): no file carries that. A pending transaction of the
 -- wallet that holds a coin the file spends is named too ('fillRivals').
+-- A transaction that the wallet holds as pending has the time the wallet
+-- created it, as signtx shows it ('asHeldIn'): "from a file" stands where
+-- the time goes for a transaction that the wallet does not hold.
 shownTxFile :: Config -> Target -> FilePath -> BS.ByteString -> ExceptT String (DB IO) Response
 shownTxFile cfg target file bytes = do
   TxFileRead txFile@(TxFile netM tsd _ _) _ <- txFileOfBytes (commandNetwork cfg target.network) file bytes
@@ -247,7 +250,7 @@ shownTxFile cfg target file bytes = do
     Just pool -> do
       keys <- lift $ poolKeys pool
       info <- liftEither (parseTxFile pool.poolNetwork keys txFile {txFileData = completed})
-      txAnswer cfg pool =<< fillRivals pool.poolNetwork poolM tsd =<< lift (fillAddresses pool info)
+      txAnswer cfg pool =<< fillRivals pool.poolNetwork poolM tsd =<< asHeldIn pool tsd =<< lift (fillAddresses pool info)
     Nothing -> do
       let net = commandNetwork cfg named
       ResponseOutsideTx net <$> (fillRivals net Nothing tsd =<< lift . fillContacts net =<< liftEither (parseOutsideTxSignData net tsd))

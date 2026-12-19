@@ -519,6 +519,7 @@ test-suite spec
       Haskoin.Wallet.Workflow.PaymentSpec
       Haskoin.Wallet.Workflow.PortfolioSpec
       Haskoin.Wallet.Workflow.SendAllSpec
+      Haskoin.Wallet.Workflow.SendingRulesSpec
       Haskoin.Wallet.Workflow.SendSpec
       Haskoin.Wallet.Workflow.SetConfigSpec
       Haskoin.Wallet.Workflow.SetupSpec

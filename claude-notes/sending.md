@@ -51,6 +51,14 @@ Building the payment: `payments.md`. A file: `transaction-files.md`.
 
 ## Tests
 
+- The rules that every command which signs or sends keeps, each tested over
+  every path: the header of `Workflow/SendingRulesSpec.hs`. A new path (a
+  command, a way in) is one new row of a table there. The usual fault is a
+  rule that one path keeps and its sibling does not.
+- A sending that fails with no ten-second wait: `withChainAwayOnceItTook`
+  (`HwTestUtils.hs`), whose store took the transaction; `withChainLosingAnswer`
+  lists it after. A command stopped in the middle: `hwInterruptedOnce` with
+  `withChainAskedToTake` or `withChainAskedToList`.
 - A test of a payment sent and still pending needs that sync to fail:
   `withChainAwayAfterSending` of `HwTestUtils.hs` in a workflow test,
   `payUnseen` of `RegtestUtils.hs` on a live chain. With `withChain`, the

@@ -200,10 +200,10 @@ deletetx 8d9d52e5 deletes it and frees its coins
 > - **If you interrupt `send` after the mnemonic, the transaction stays
 >   pending.** Once you have typed the mnemonic, `send` signs the transaction
 >   and keeps it. If you stop `send` while it waits for the server,
->   [`pendingtxs`](transactions.md#hw-pendingtxs) shows the transaction as signed. When the
->   network took it, the next `sync` finds it and removes it from the pending
->   transactions. Otherwise send it with `broadcast`, or delete it with
->   `deletetx`.
+>   [`pendingtxs`](transactions.md#hw-pendingtxs) shows the transaction as signed, or as
+>   sent once the server took it. When the network took it, the next `sync`
+>   finds it and removes it from the pending transactions. Otherwise send it
+>   with `broadcast`, or delete it with `deletetx`.
 > - **`send` syncs the portfolios of the payment alone.** It does not look
 >   at the other networks or at the portfolios that the payment does not
 >   touch, so it stays fast. On a terminal, the status line of

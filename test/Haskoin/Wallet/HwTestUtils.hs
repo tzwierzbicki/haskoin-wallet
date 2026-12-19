@@ -48,6 +48,7 @@ module Haskoin.Wallet.HwTestUtils
     hwThenShellErrorsIn,
     whileHwWaitsAt,
     hwSignalledAt,
+    hwInterruptedOnce,
     hwSignalledTwiceInPaste,
     hwStoppedAt,
     hwStoppedThenInBackground,
@@ -72,6 +73,7 @@ module Haskoin.Wallet.HwTestUtils
     withChainMissing,
     withChainOnTwoServers,
     useStoreOf,
+    serverOf,
     storeAddress,
     withChainFailingOn,
     failingAfterHealth,
@@ -80,6 +82,10 @@ module Haskoin.Wallet.HwTestUtils
     withChainReporting,
     withChainWithoutWitnesses,
     withChainNotListing,
+    withChainAskedToTake,
+    withChainAskedToList,
+    withChainLosingAnswer,
+    withChainAwayOnceItTook,
     withChainNotPublishing,
     withChainNotPublishingAgain,
     withChainNotPublishingAtFirst,
@@ -101,6 +107,7 @@ where
 
 import Control.Concurrent (newEmptyMVar, putMVar, readMVar, threadDelay, tryPutMVar)
 import Control.Concurrent.Chan (newChan, readChan, writeChan)
+import Control.Concurrent.MVar (takeMVar)
 import Control.Exception (IOException, finally, onException, try)
 import Control.Monad (filterM, forM_, forever, join, unless, void, when)
 import Control.Monad.Except (ExceptT, runExceptT, throwError, withExceptT)
@@ -138,14 +145,14 @@ import qualified System.IO as IO
 import System.Posix.Files (setFileMode)
 import System.Posix.IO (closeFd, dup, fdToHandle)
 import System.Posix.IO.ByteString (fdWrite)
-import System.Posix.Signals (Signal, sigCONT, sigKILL, sigTSTP, signalProcess)
+import System.Posix.Signals (Signal, sigCONT, sigINT, sigKILL, sigTSTP, signalProcess)
 import System.Posix.Terminal (TerminalMode (EnableEcho, ProcessInput), getTerminalAttributes, openPseudoTerminal, terminalMode)
 import System.Posix.Types (Fd, ProcessID)
 import qualified System.Process as Process
 import System.Process.Typed (Process, ProcessConfig, byteStringInput, byteStringOutput, closed, createPipe, getStderr, getStdout, nullStream, proc, readProcess, readProcessStderr, readProcessStdout, runProcess_, setCreateGroup, setEnv, setNewSession, setStderr, setStdin, setStdout, setWorkingDir, unsafeProcessHandle, useHandleClose, useHandleOpen, waitExitCode, waitExitCodeSTM, withProcessTerm, withProcessWait)
 import System.Timeout (timeout)
 import qualified Toml
-import UnliftIO.Async (wait, withAsync)
+import UnliftIO.Async (race, wait, withAsync)
 import UnliftIO.Temporary (withSystemTempDirectory)
 
 {- Running hw -}
@@ -286,6 +293,12 @@ setShownNetworks home names = do
 -- out of the data directory, so hw never reads it.
 storeUrlFile :: FilePath -> FilePath
 storeUrlFile home = home </> "store-url"
+
+-- | The address of the server of a home, as 'useStore' was given it:
+-- http:\/\/127.0.0.1:1\/ for a server on the port 1. Its port differs from
+-- run to run, and a message of hw that names a store has it.
+serverOf :: FilePath -> IO Text
+serverOf home = Text.pack <$> readFile (storeUrlFile home)
 
 -- | The configuration file of a home
 configOf :: FilePath -> FilePath
@@ -801,6 +814,24 @@ hwSignalledAt signal home args prompt =
     signalProcess signal waiting.waitingProcess
     code <- waiting.hwEnd
     (,,) code echoedAtPrompt <$> waiting.modeOn EnableEcho
+
+-- | Run hw as 'hw' does, and interrupt it once the action given returns,
+-- as Ctrl-C does: a command that the user ends in the middle of its
+-- work. A test gives the moment with a fake store that tells what it
+-- was asked ('withChainAskedToTake', 'withChainAskedToList'). What hw wrote is
+-- not read. An hw
+-- that ends by itself before that moment fails the test, and so does one
+-- that the interrupt does not end within a minute.
+hwInterruptedOnce :: IO () -> FilePath -> [String] -> [Text] -> IO ()
+hwInterruptedOnce moment home args typed = do
+  process <- setStdout nullStream . setStderr nullStream <$> hwProcess [] home args typed
+  withinAMinute args . withHwRunning process $ \running -> do
+    first <- race (waitExitCode running) moment
+    case first of
+      Left code -> fail $ "hw " <> unwords args <> " ended by itself before it was interrupted: " <> show code
+      Right () -> do
+        mapM_ (signalProcess sigINT) =<< Process.getPid (unsafeProcessHandle running)
+        void (waitExitCode running)
 
 -- | Run hw as 'hwSignalledAt' does, and send it the signal twice, half a
 -- second apart, while it waits for the end of a paste as it ends: how hw
@@ -1381,6 +1412,88 @@ withChainWithoutWitnesses = withChainStore (\store -> store {storeRawTransaction
 -- transaction.
 withChainNotListing :: Chain -> (FilePath -> IORef Chain -> IO a) -> IO a
 withChainNotListing = withChainStore (\store -> store {storePublish = \_ -> return ()}) [] 180
+
+-- | 'withChain', for a test that ends hw while the store holds a
+-- transaction it was handed, with no answer: the store neither takes it
+-- nor refuses it. The test gets an action that returns once the store was
+-- handed a transaction. hw then waits for the answer until the test ends
+-- it ('hwInterruptedOnce').
+withChainAskedToTake :: Chain -> (FilePath -> IORef Chain -> IO () -> IO a) -> IO a
+withChainAskedToTake = withChainHolding $ \hold store -> store {storePublish = \_ -> liftIO hold}
+
+-- | 'withChain', for a test that ends hw while it waits for the store to
+-- list a transaction. The store takes each transaction it is handed. The
+-- test gets an action that returns once the store is then asked whether
+-- it lists a transaction: hw has handed the transaction over, and waits.
+-- The store keeps that question without an answer, so that hw stays there
+-- until the test ends it ('hwInterruptedOnce').
+withChainAskedToList :: Chain -> (FilePath -> IORef Chain -> IO () -> IO a) -> IO a
+withChainAskedToList chain test = do
+  took <- newIORef False
+  let listing hold store =
+        store
+          { storePublish = \tx -> storePublish store tx <* liftIO (writeIORef took True),
+            storeTransactions = \tids -> do
+              handed <- liftIO (readIORef took)
+              if handed then liftIO hold >> return [] else storeTransactions store tids
+          }
+  withChainHolding listing chain test
+
+-- | 'withChain', with a store that the function alters. The function is
+-- given an action that never returns: a question of the store that runs
+-- it gets no answer. The test gets an action that returns once the store
+-- ran it.
+withChainHolding :: (IO () -> Store -> Store) -> Chain -> (FilePath -> IORef Chain -> IO () -> IO a) -> IO a
+withChainHolding alter chain test = do
+  asked <- newEmptyMVar
+  let hold = tryPutMVar asked () >> forever (threadDelay 1000000)
+  withChainStore (alter hold) [] 180 chain $ \home ref -> test home ref (takeMVar asked)
+
+-- | 'withChain', with a store whose answer to a transaction is lost: the
+-- store takes each transaction it is handed, which joins its mempool, and
+-- hw gets the error page of a proxy in the place of the answer
+-- ('answerLost'). The store answers every other question, so it lists
+-- the transaction when hw asks next.
+withChainLosingAnswer :: Chain -> (FilePath -> IORef Chain -> IO a) -> IO a
+withChainLosingAnswer = withChainThrough (answerLost False)
+
+-- | 'withChainLosingAnswer', with a store that is away from then on, for
+-- the rest of the command: it took the transaction, and every question
+-- after that gets the same error page, so hw cannot learn whether the
+-- store lists the transaction, and does not wait ten seconds for it. The
+-- store is back for the next command.
+withChainAwayOnceItTook :: Chain -> (FilePath -> IORef Chain -> IO a) -> IO a
+withChainAwayOnceItTook = withChainThrough (answerLost True)
+
+-- | 'withChain', with the server altered by the function, which is given
+-- a flag of its own, down at first
+withChainThrough :: (IORef Bool -> Application -> Application) -> Chain -> (FilePath -> IORef Chain -> IO a) -> IO a
+withChainThrough alter chain test = do
+  ref <- newIORef chain
+  flag <- newIORef False
+  bestTime <- subtract 180 . floor <$> getPOSIXTime
+  testWithApplication (return (alter flag (storeApp (chainStore ref bestTime)))) $ \port ->
+    withHome $ \home -> do
+      useStore home ("http://127.0.0.1:" <> show port <> "/")
+      test home ref
+
+-- | The server, with the answer to each transaction it is handed lost on
+-- its way: the store behind it takes the transaction, and the request
+-- gets the error page of 'downOn'. When the server then goes away, it
+-- sets the flag, and every question gets that page while the flag is up.
+-- The health check takes the flag down: hw checks the health of a store
+-- once in a run, first, so the server is away for the rest of the command
+-- that sent the transaction, and back for the next one.
+answerLost :: Bool -> IORef Bool -> Application -> Application
+answerLost thenAway away app req respond
+  | (requestMethod req, drop 1 (pathInfo req)) == ("POST", ["transactions"]) =
+      app req $ \_ -> writeIORef away thenAway >> respond badGateway
+  | drop 1 (pathInfo req) == ["health"] = writeIORef away False >> app req respond
+  | otherwise = do
+      isAway <- readIORef away
+      if isAway then respond badGateway else app req respond
+  where
+    badGateway = responseLBS status502 [] "<html><body><h1>502 Bad Gateway</h1></body></html>"
 
 -- | 'withChain', with a store that publishes no transaction it is handed,
 -- and fails the way given ('storeApp'). One that says why
