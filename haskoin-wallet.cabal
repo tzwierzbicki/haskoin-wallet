@@ -335,6 +335,8 @@ executable hw
   hs-source-dirs:
       app
   ghc-options: -Wall -threaded -rtsopts=ignoreAll -optl-Wl,-z,relro,-z,now
+  c-sources:
+      app/standard-streams.c
   build-depends:
       Decimal >=0.5.1
     , aeson >=1.4.6.0

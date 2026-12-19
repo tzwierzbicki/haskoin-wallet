@@ -32,6 +32,8 @@ module Haskoin.Wallet.HwTestUtils
     hw,
     hwBinary,
     hwWithEnv,
+    ClosedStream (..),
+    hwWithClosed,
     hwOnTerminal,
     hwOnTerminalOfRows,
     hwOnScreen,
@@ -110,7 +112,7 @@ import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import qualified Data.Text.IO as Text.IO
 import Data.Time.Clock.POSIX (getPOSIXTime)
 import Data.Word (Word32)
-import GHC.Conc (atomically)
+import GHC.Conc (STM, atomically)
 import Haskoin
 import qualified Haskoin.Store.Data as Store
 import Haskoin.Store.WebCommon (HeightsParam (..), LimitParam (..), Param (..))
@@ -133,7 +135,7 @@ import System.Posix.Signals (Signal, sigKILL, signalProcess)
 import System.Posix.Terminal (TerminalMode (EnableEcho), getTerminalAttributes, openPseudoTerminal, terminalMode)
 import System.Posix.Types (Fd, ProcessID)
 import qualified System.Process as Process
-import System.Process.Typed (Process, ProcessConfig, byteStringInput, byteStringOutput, createPipe, getStderr, getStdout, nullStream, proc, readProcess, readProcessStderr, readProcessStdout, runProcess_, setEnv, setStderr, setStdin, setStdout, setWorkingDir, unsafeProcessHandle, useHandleClose, useHandleOpen, waitExitCode, waitExitCodeSTM, withProcessTerm, withProcessWait)
+import System.Process.Typed (Process, ProcessConfig, byteStringInput, byteStringOutput, closed, createPipe, getStderr, getStdout, nullStream, proc, readProcess, readProcessStderr, readProcessStdout, runProcess_, setEnv, setStderr, setStdin, setStdout, setWorkingDir, unsafeProcessHandle, useHandleClose, useHandleOpen, waitExitCode, waitExitCodeSTM, withProcessTerm, withProcessWait)
 import System.Timeout (timeout)
 import qualified Toml
 import UnliftIO.Async (wait, withAsync)
@@ -390,16 +392,50 @@ hw = hwWithEnv []
 -- TZ, for instance, to show the times on a clock the test knows
 hwWithEnv :: [(String, String)] -> FilePath -> [String] -> [Text] -> IO Run
 hwWithEnv extra home args typed = do
+  process <- hwProcess extra home args typed
+  withinAMinute args $ do
+    (code, out, err) <- readProcess process
+    return $ Run code (textOf out) (textOf err)
+
+-- | A standard stream of hw that the program that starts it closed, as a
+-- shell does with @\<&-@, @>&-@ or @2>&-@
+data ClosedStream = ClosedInput | ClosedOutput | ClosedErrorOutput
+
+-- | Run hw as 'hw' does, with nothing typed, but with one of its three
+-- standard streams closed. The 'Run' holds what hw wrote to the open
+-- outputs, and an empty text for a closed one. An hw that never ends is
+-- killed after a minute: with its output closed, a kill (SIGTERM) did
+-- not end it.
+hwWithClosed :: ClosedStream -> FilePath -> [String] -> IO Run
+hwWithClosed stream home args = do
+  process <- setStdout byteStringOutput . setStderr byteStringOutput <$> hwProcess [] home args []
+  withinAMinute args $ case stream of
+    ClosedInput -> runOrKill (setStdin closed process) $ \running ->
+      Run <$> waitExitCodeSTM running <*> (textOf <$> getStdout running) <*> (textOf <$> getStderr running)
+    ClosedOutput -> runOrKill (setStdout closed process) $ \running ->
+      Run <$> waitExitCodeSTM running <*> pure "" <*> (textOf <$> getStderr running)
+    ClosedErrorOutput -> runOrKill (setStderr closed process) $ \running ->
+      Run <$> waitExitCodeSTM running <*> (textOf <$> getStdout running) <*> pure ""
+
+-- | The process of a run of 'hwWithEnv', with the lines typed on its input
+hwProcess :: [(String, String)] -> FilePath -> [String] -> [Text] -> IO (ProcessConfig () () ())
+hwProcess extra home args typed = do
   binary <- hwRunIn home args
-  let process =
-        setStdin (byteStringInput (BL.fromStrict (encodeUtf8 (Text.unlines typed))))
-          . setEnv (("HOME", home) : extra)
-          . setWorkingDir home
-          $ proc binary args
-  done <- timeout 60000000 (readProcess process)
-  case done of
-    Nothing -> fail $ "hw " <> unwords args <> " did not finish within a minute"
-    Just (code, out, err) -> return $ Run code (decodeUtf8 (BL.toStrict out)) (decodeUtf8 (BL.toStrict err))
+  return
+    . setStdin (byteStringInput (BL.fromStrict (encodeUtf8 (Text.unlines typed))))
+    . setEnv (("HOME", home) : extra)
+    . setWorkingDir home
+    $ proc binary args
+
+-- | Fail the test when a run of hw with these arguments takes more than a
+-- minute
+withinAMinute :: [String] -> IO a -> IO a
+withinAMinute args run =
+  timeout 60000000 run >>= maybe (fail $ "hw " <> unwords args <> " did not finish within a minute") return
+
+-- | What a program wrote, as text
+textOf :: BL.ByteString -> Text
+textOf = decodeUtf8 . BL.toStrict
 
 -- | Run hw as 'hw' does, with its error output on a terminal, as a user
 -- has it, and these variables added to its environment. 'runErr' is all
@@ -554,24 +590,25 @@ atKeyboardTyping rowsM extra home program args steps = do
         keys <- readChan toType
         try (typeOn keyboard keys) :: IO (Either IOException ())
   done <- timeout 60000000 $ withAsync typing $ \_ -> withAsync (pressing BS.empty 0 steps) $ \shown -> do
-    (code, out) <- readStdoutOrKill process
+    (code, out) <- runOrKill (setStdout byteStringOutput process) $ \running ->
+      (,) <$> waitExitCodeSTM running <*> getStdout running
     (,,) code out <$> wait shown
   closeFd keyboard
   case done of
     Nothing -> fail $ program <> " " <> unwords args <> " did not finish within a minute"
     Just (code, out, shown) -> return $ Run code (decodeUtf8 (BL.toStrict out)) (decodeUtf8 shown)
 
--- | Run a program to its end: its exit code and what it wrote on its
--- standard output, as @readProcessStdout@ gives them. When the caller
--- gives up on it, as after a minute, the program is killed, and those
--- that it started before it: an hw that waits for a key would keep the
--- test waiting with it, for good. The library that runs the program
--- cannot do it: it first stops its own wait for the program, which did
--- not stop in a run of the tests.
-readStdoutOrKill :: ProcessConfig stdin stdout stderr -> IO (ExitCode, BL.ByteString)
-readStdoutOrKill process =
-  withProcessWait (setStdout byteStringOutput process) $ \running ->
-    atomically ((,) <$> waitExitCodeSTM running <*> getStdout running) `onException` killed running
+-- | Run a program to its end, and read what the caller takes of it once
+-- it ended: its exit code, and what it wrote. When the caller gives up on
+-- it, as after a minute, the program is killed, and those that it started
+-- before it: an hw that waits for a key would keep the test waiting with
+-- it, for good. The library that runs the program cannot do it: it first
+-- stops its own wait for the program, which did not stop in a run of the
+-- tests.
+runOrKill :: ProcessConfig stdin stdout stderr -> (Process stdin stdout stderr -> STM a) -> IO a
+runOrKill process readEnd =
+  withProcessWait process $ \running ->
+    atomically (readEnd running) `onException` killed running
   where
     killed running = do
       pidM <- Process.getPid (unsafeProcessHandle running)

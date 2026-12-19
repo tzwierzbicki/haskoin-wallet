@@ -57,6 +57,9 @@ are in the working notes of `CLAUDE.md`.
   podman keeps the pulled images under the real `HOME`. Take `haskell-dev test --match`.
 - A test fails on CI alone: the temporary directory has a longer name there,
   so a path may be wider than 80 columns. Run it that way with a long `TMPDIR`.
+- A run of `hw` that may never end: read it through `runOrKill` (`HwTestUtils.hs`),
+  as `hwWithClosed` does. A `timeout` around `readProcess` stops it with one
+  SIGTERM, which a stuck `hw` can outlive (with its output closed): the test waits for good.
 - "waitForProcess: does not exist (No child processes)", now and then: a process
   of `withProcessTerm` ended while its cleanup ran. End it and wait for it with
   `waitExitCode` in a `finally` of the test, as `withHwRunning` and `holdingLock` do.

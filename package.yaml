@@ -160,6 +160,10 @@ executables:
     # ships its own libraries compiled without -fPIC, so such a link fails,
     # and the heap of GHC has the same address in every run anyway.
     ghc-options: -Wall -threaded -rtsopts=ignoreAll -optl-Wl,-z,relro,-z,now
+    # Opens /dev/null on a standard stream that the program starting hw
+    # closed, before the runtime of GHC takes its number. On the program
+    # and not on the library: the file says why.
+    c-sources: app/standard-streams.c
     dependencies:
       - haskoin-wallet
     # A directory that holds the static archives alone, first on the search

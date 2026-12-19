@@ -8,9 +8,15 @@ This page is part of the [manual of `hw`](README.md).
   the truth. Without the mnemonic, the funds are lost.
 - **The mnemonic is in memory while a command runs.** `hw` cannot wipe it from
   there, so it protects its memory as a whole. It writes no core file when it
-  crashes. On Linux, no other program of yours can read its memory or attach to
-  it as a debugger. The administrator of the computer still can. Type a
-  mnemonic on an offline computer if you can.
+  crashes. On Linux, once `hw` has started, no other program of yours can read
+  its memory or attach to it as a debugger. A program that runs already and
+  watches for `hw`, such as a script that starts it, can still open its memory
+  in the first milliseconds and read it later. The administrator of the
+  computer can at any time. Type a mnemonic on an offline computer if you can.
+- **The memory of `hw` can reach the disk.** A computer short of memory moves
+  a part of it to its swap, where it stays after the command. A computer that
+  hibernates writes all of it there. `hw` cannot keep its memory out of the
+  swap. Where you type a mnemonic, use an encrypted swap, or none.
 - **A secret is not shown, to its last line.** The terminal shows nothing
   that you type or paste from the first secret that `hw` asks for, until `hw`
   asks a question whose answer you must see, or ends. A long list of private

@@ -487,6 +487,29 @@ commandLineSpec = do
         _ <- hwWithEnv [("GHCRTS", "-l -ol" <> eventLog)] home ["--version"] []
         doesFileExist eventLog `shouldReturn` False
 
+  -- A shell closes a stream with <&-, >&- or 2>&-. The runtime of GHC then
+  -- took its number for a file of its own, and hw never ended.
+  describe "A standard stream that the program starting hw closed" $ do
+    it "is no output: the command ends with success, and nothing goes to the error output" $
+      withHome $ \home -> do
+        run <- hwWithClosed ClosedOutput home ["portfolios"]
+        runExit run `shouldBe` ExitSuccess
+        runErr run `shouldBe` ""
+
+    it "is an input that ended: a question ends the command, as with an empty input" $
+      withHome $ \home -> do
+        run <- hwWithClosed ClosedInput home ["newportfolio", "--existing"]
+        runExit run `shouldBe` ExitFailure 1
+        runOut run `shouldBe` "Error: Cancelled: the input ended before the answer\n"
+
+    it "is no error output: a warning goes nowhere, and the command still gives its answer" $
+      withHome $ \home -> do
+        -- Every command warns while others may open ~/.hw
+        setFileMode (home </> ".hw") 0o755
+        run <- hwWithClosed ClosedErrorOutput home ["portfolios"]
+        runExit run `shouldBe` ExitSuccess
+        runOut run `shouldBe` "There are no portfolios to display\n"
+
   describe "A command line hw cannot parse" $ do
     it "names --verbose and --tabular in txs as two options that cannot go together, since the two are a choice" $
       withHome $ \home -> do
