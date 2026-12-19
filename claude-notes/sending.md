@@ -1,0 +1,52 @@
+# Sending a transaction
+
+Handing a transaction to the store (send, sendall, sweep, broadcast, the
+resending of sync), what a failure leaves, and the sync after a sending.
+Building the payment: `payments.md`. A file: `transaction-files.md`.
+
+## A transaction handed to the store
+
+- A transaction the store took is sent from then: `sendPending`
+  (`Database/PendingTx.hs`) marks it and saves, then waits for the store to
+  list it (`listingOf` in `Store.hs`, ten seconds). `NotListed` of `Listing`
+  is data down there, and a failure in `sendTxRead` alone. `syncPending` too.
+- A request that went with no readable answer is sent too: `publishFailure`
+  (`Store.hs`) sorts each failure of the client into the three cases of
+  `PublishFailure`, and `handOver` turns `MaybePublished` into `MaybeTaken`.
+  A server error of the store is one: its node may have the transaction.
+- haskoin-store answers 202 to a transaction a node took by RPC and to one
+  it only handed to peers (`Web.hs` of the store): hw cannot tell which.
+- In a unit test, the fake store of `TestUtils.hs` takes a transaction and
+  never lists it, without a pause: sent and `NotListed`, then
+  `syncResNotListed`. `takingPublished` lists what it took. For the `hw` of
+  the build: `withChainNotListing` (`HwTestUtils.hs`), ten seconds a test.
+- A fake store that fails to publish: `failingToPublish` and
+  `maybePublishing` (`TestUtils.hs`). `withChainNotPublishing` answers 400
+  for `NotPublished`, 429 for `PublishFailed`, 500 for `MaybePublished`.
+- What a command that ends during the wait leaves: `endingAtListing`
+  (`Database/PendingTxSpec.hs`) undoes the unsaved work at the listing.
+- What a failed sending says the wallet keeps: `whatIsLeft` and
+  `mayStillConfirm` of `sendTxRead`. `BeforeSending` (`Database/PendingTx.hs`)
+  returns what a failure after the agreement adds; `Agreement` says who agreed.
+
+## A payment sent, and the sync that follows
+
+- `sendTxRead` in `Commands/Send.hs` ends every sending (send, sendall, sweep,
+  broadcast) with `syncAfterSending`. It syncs `touchedPools` of
+  `Database/Coin.hs`, and its failure is data (`SyncAfter` in `Sync.hs`),
+  never an error. The answers: `ResponseSentPending`, `ResponseSentTx`.
+- When that sync failed, the payment stays pending, with `pendingTxOnline`,
+  until a sync finds it (`retirePendingTx`). The wallet then lists the coins
+  it spent and not its change: `sentHolds` in `Database/PendingTx.hs` gives
+  those coins, and `notSpendableNow` in `Database/Coin.hs` their total.
+- A payment that a sync saw and that the store stops listing: `resumeDropped`
+  (`Sync.hs`) makes it pending again through `pendingAgain`, from the raw
+  transaction its summary keeps (`rawToKeep`, `DBTxInfo.rawTx`), and deletes
+  the summary. One received, confirmed or replaced is marked dead.
+
+## Tests
+
+- A test of a payment sent and still pending needs that sync to fail:
+  `withChainAwayAfterSending` of `HwTestUtils.hs` in a workflow test,
+  `payUnseen` of `RegtestUtils.hs` on a live chain. With `withChain`, the
+  payment is in the history: `latestTx` of `Workflow/TestUtils.hs` reads it.

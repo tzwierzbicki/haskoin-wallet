@@ -34,7 +34,11 @@ identifier `hw`. Other software ignores these fields. They hold:
 - For a replacement, the transactions that it replaces. `hw` checks them
   against the coins that the transaction spends:
   [`importtx`](transactions.md#hw-importtx) refuses a file that names a
-  transaction it does not replace.
+  transaction it does not replace. `importtx` is the command that checks
+  this field, on a computer that holds the payment. `show`,
+  `signtx --input` and `broadcast --input` do not: their `Replaces` line
+  shows what the file says it replaces. A file that names a payment and
+  spends none of its coins replaces nothing, and both can be confirmed.
 - The label of the transaction.
 - The labels of the addresses of the portfolio that the transaction spends
   from or pays.
@@ -253,8 +257,13 @@ transaction and its `portfolio`, or `null` for the portfolio of the view, its
 `hold` (`spends` or `replaces`), and whether it was `sent`.
 
 The file of the pending transaction itself has no such line, and neither has
-a replacement for the transaction that it names on its `Replaces` line. A
-pending transaction in conflict is not named: it can no longer be sent.
+a replacement for the transaction that it names on its `Replaces` line. The
+file of a payment does not name the pending replacement that
+[`bumpfee`](payments.md#hw-bumpfee) made for it either: the replacement is
+sent after the payment, and takes its place. A pending transaction in
+conflict is not named: it can no longer be sent. When several pending
+transactions spend the coin, as a payment that was sent and a replacement
+that waits, each has its line.
 
 Once the server took the file, `hw` marks the pending transaction that spends
 the same coin as [conflicted](transactions.md#hw-pendingtxs), and `broadcast`

@@ -1322,8 +1322,10 @@ data Resending = Resending
 -- ('NotPublished'): the fee no longer passes, for instance. That is the
 -- fate of one transaction and no failure of the store, so the sync goes
 -- on and keeps what it read. The transaction stays pending, and the user
--- is told what the store said. A store that does not answer has failed,
--- as on any other question.
+-- is told what the store said. A store that gives no such answer has
+-- failed, as on any other question, whether it can have taken the
+-- transaction or not ('PublishFailure'): the transaction is marked as
+-- sent already, and the next sync looks for it.
 --
 -- A store that took a transaction lists it a moment later, once it
 -- has heard of it from its node. So a transaction counts as sent again
@@ -1368,7 +1370,7 @@ syncPending store plainStore pool seen = do
       case answer of
         Right () -> return (Right (txHash tx))
         Left (NotPublished why) -> return (Left (txHash tx, why))
-        Left (PublishFailed why) -> throwError why
+        Left failure -> throwError (publishFailureMessage failure)
 
 -- | Ask the store where the pending transactions stand: about the
 -- transactions their coins come from, and, when another transaction spends

@@ -47,6 +47,8 @@ import qualified Data.Aeson as Json
 import qualified Data.ByteString as BS
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.List (find, nub, sort)
+import Data.List.NonEmpty (NonEmpty)
+import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.Map.Strict as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe, mapMaybe)
 import qualified Data.Serialize as S
@@ -368,25 +370,42 @@ sentHolds net = do
     return (p, Set.fromList (pendingInputs p) <> replaced)
 
 -- | The coins the pending transactions of the wallet hold on a network,
--- each with the transaction that holds it and how: the coins a pending
--- transaction spends ('pendingInputs'), and those of the payments it
--- replaces ('replacedOutpoints'). A coin that one transaction spends and
--- that another would remove is held by the one that spends it, as the
--- lock of a coin says first that a transaction spends it.
---
--- The network keeps the chains apart: a transaction from before the
--- Bitcoin Cash fork has the same id on both, and spending its coin on one
--- chain leaves it free on the other.
+-- each with the transaction that holds it and how: the one holder that
+-- an answer about the coin names, among those of 'pendingHolders'. Of a
+-- payment and the replacement that spends its coins, it is the
+-- replacement, the later of the two.
 --
 -- The answers about a coin read the holder here, to name it: "locked by
 -- a pending transaction" alone left the user to read every pending
 -- transaction for the one to sign, send or delete. The pending
 -- transactions are read once for all the coins of a listing.
 pendingHolds :: (MonadUnliftIO m) => Network -> ExceptT String (DB m) (Map.Map OutPoint (CoinHold, PendingTx))
-pendingHolds net = do
+pendingHolds net = Map.map named <$> pendingHolders net
+  where
+    named holders = case NonEmpty.head holders of
+      (SpendsCoin, _) -> NonEmpty.last holders
+      first -> first
+
+-- | The coins the pending transactions of the wallet hold on a network,
+-- each with every transaction that holds it and how, in the order the
+-- transactions became pending: those that spend the coin
+-- ('pendingInputs') or, when none does, those that replace its payment
+-- ('replacedOutpoints'). A coin that one transaction spends and that
+-- another would remove is held by the one that spends it, as the lock of
+-- a coin says first that a transaction spends it.
+--
+-- Several transactions spend one coin when one replaces the other: a
+-- payment that was sent, and the replacement that bumpfee left pending.
+--
+-- The network keeps the chains apart: a transaction from before the
+-- Bitcoin Cash fork has the same id on both, and spending its coin on one
+-- chain leaves it free on the other.
+pendingHolders :: (MonadUnliftIO m) => Network -> ExceptT String (DB m) (Map.Map OutPoint (NonEmpty (CoinHold, PendingTx)))
+pendingHolders net = do
   held <- pendingOn net
-  replaced <- forM held $ \p -> Map.fromSet (const (ReplacesItsPayment, p)) <$> replacedCoins net [p]
-  return $ Map.fromList [(outpoint, (SpendsCoin, p)) | p <- held, outpoint <- pendingInputs p] <> Map.unions replaced
+  replaced <- forM held $ \p -> Map.fromSet (const (pure (ReplacesItsPayment, p))) <$> replacedCoins net [p]
+  let spent = Map.fromListWith (flip (<>)) [(outpoint, pure (SpendsCoin, p)) | p <- held, outpoint <- pendingInputs p]
+  return $ spent <> Map.unionsWith (<>) replaced
 
 -- | The pending replacement that holds a coin on a network, if there is
 -- one: the one that replaces the transaction the coin comes from
@@ -1491,10 +1510,15 @@ type BeforeSending m = Network -> Maybe (Pool, Place) -> TxInfo -> ExceptT Strin
 -- its coins without a question to the store, and a second payment from
 -- other coins could pay the recipient twice.
 --
+-- The same goes for a request that went and got no answer hw can read
+-- ('MaybeTaken'): the store may have taken the transaction, and an
+-- answer that is lost says nothing of it.
+--
 -- The mark is saved at once, before the wait for the listing, which
 -- lasts seconds: a command that is interrupted there has handed the
--- transaction over all the same. Only a store that did not take the
--- transaction fails the sending, and nothing is recorded then.
+-- transaction over all the same. Only a store that cannot have the
+-- transaction fails the sending ('handOver'), and nothing is recorded
+-- then.
 sendPending :: (MonadUnliftIO m) => (Network -> Store) -> BeforeSending m -> TxHash -> ExceptT String (DB m) (Place, TxInfo, Listing)
 sendPending storeOn beforeSending named = do
   held <- requirePendingTx named
@@ -1514,20 +1538,13 @@ sendPending storeOn beforeSending named = do
   when held.pendingTxConflicted $ throwError (conflictRefusal (shortHashText (txHash signedTx)))
   afterAgreement <- beforeSending net (Just (pool, place)) =<< pendingSummary held
   -- The summary as it will read once sent, made before anything leaves
-  summary <- withExceptT afterAgreement $ do
+  (summary, handed) <- withExceptT afterAgreement $ do
     summary <- pendingSummary held {pendingTxOnline = True}
-    fromStore $ checkHealth store
-    fromStore . withExceptT publishFailureMessage $ storePublish store signedTx
-    return summary
+    (summary,) <$> fromStore (handOver store signedTx)
   lift $ markSent signedTx
-  -- The pending transactions it replaces are gone from the network once it
-  -- spreads, and the sync would send them again. Their labels stay with
-  -- their ids, for the history to show them dead. Their raw transactions
-  -- go with them, unless a coin of the wallet comes from one after all.
-  lift $ forM_ replaced.replacedRows $ \p -> retirePendingTx p (txHash (txSignDataTx p.pendingTxData))
-  void $ lift $ dropRawTxsWithoutCoins [txHash (txSignDataTx p.pendingTxData) | p <- replaced.replacedRows]
+  lift $ retireReplaced replaced
   lift transactionSave
-  (place,summary,) <$> listingOf store signedTx
+  (place,summary,) <$> liftIO (listingOf store handed signedTx)
 
 -- | Mark a pending transaction of the wallet as sent, and store its raw
 -- transaction: what the wallet records once a store took it
@@ -1536,14 +1553,15 @@ markSent signedTx = do
   _ <- setPendingTxOnline (nosigHash signedTx)
   insertRawTx signedTx
 
--- | Whether the store lists a transaction it just took, once the wait
--- for it is over ('listedSoon'). A store that fails meanwhile has not
--- listed it: the transaction was handed over, so this is no failure of
--- the sending.
-listingOf :: (MonadUnliftIO m) => Store -> Tx -> ExceptT String (DB m) Listing
-listingOf store tx = liftIO $ either (NotListed . listingUnknown) listing <$> runExceptT (listedSoon store [txHash tx])
-  where
-    listing listed = if null listed then NotListed notAccepted else Listed
+-- | Retire the pending transactions that a transaction just sent
+-- replaces. They are gone from the network once it spreads, and the sync
+-- would send them again. Their labels stay with their ids, for the
+-- history to show them dead. Their raw transactions go with them, unless
+-- a coin of the wallet comes from one after all.
+retireReplaced :: (MonadUnliftIO m) => Replaced -> DB m ()
+retireReplaced replaced = do
+  forM_ replaced.replacedRows $ \p -> retirePendingTx p (txHash (txSignDataTx p.pendingTxData))
+  void $ dropRawTxsWithoutCoins [txHash (txSignDataTx p.pendingTxData) | p <- replaced.replacedRows]
 
 -- | The refusal to send a pending transaction in conflict, named by its
 -- short id: a coin it spends was spent by another transaction, as the
@@ -1755,8 +1773,8 @@ data Sent
   = -- | A pending transaction of the wallet, marked as sent: the summary
     -- says so
     SentPending Place TxInfo
-  | -- | Nothing: a transaction the wallet does not hold was handed to the
-    -- store of the network
+  | -- | Nothing, once the sync after the sending is done: a transaction
+    -- the wallet did not hold was handed to the store of the network
     SentOutside Network TxHash
   deriving (Eq, Show)
 
@@ -1781,15 +1799,22 @@ data Sent
 -- wallet, and goes on the network the file names, or on the default
 -- network of the configuration when it names none.
 --
--- Nothing in the wallet is updated for a transaction it does not hold,
--- with two exceptions. A pending transaction that spends one of its
--- coins is marked as in conflict, from the moment the store took it
--- ('conflictWith'). And once the store lists the transaction, the sync
--- after the sending brings it into the history. When the store took it
--- and does not list it, the network may have it, and the wallet would
--- have no trace of it: its coins free for the next payment, which could
--- pay a second time. So one of a portfolio then becomes a pending
--- transaction, marked as sent (@keptAsSent@).
+-- A transaction the wallet does not hold is recorded from the moment
+-- the store took it, or may have ('handOver'), in two ways. A pending
+-- transaction that spends one of its coins is marked as in conflict
+-- ('conflictWith'). And one of a portfolio becomes a pending
+-- transaction, marked as sent ('keptAsSent'): the network may have it,
+-- and the wallet would have no trace of it, its coins free for the next
+-- payment, which could pay a second time. Both are saved before the wait
+-- for the listing, which lasts seconds: a command that ends there has
+-- handed the transaction over all the same.
+--
+-- Once the store lists the transaction, the sync after the sending
+-- retires that pending transaction and brings it into the history. The
+-- sending then answers as for a transaction the wallet does not hold
+-- ('SentOutside'), which is what the wallet is left with. When that
+-- sync fails, the transaction stays pending as sent until a sync finds
+-- it. One of no portfolio is never kept.
 sendSigned :: (MonadUnliftIO m) => Config -> (Network -> Store) -> BeforeSending m -> Maybe DBPortfolioId -> Maybe Network -> TxSignData -> ExceptT String (DB m) (Sent, Listing)
 sendSigned cfg storeOn beforeSending activeM netM tsd = do
   let signedTx = txSignDataTx tsd
@@ -1818,26 +1843,28 @@ sendSigned cfg storeOn beforeSending activeM netM tsd = do
           place <- poolPlace pool
           beforeSending net (Just (pool, place)) =<< txInfoOf pool completed
         Nothing -> beforeSending net Nothing =<< liftEither (parseOutsideTxSignData net tsd)
-      listing <- withExceptT afterAgreement $ do
-        fromStore $ checkHealth (storeOn net)
-        fromStore $ broadcast (storeOn net) signedTx
+      handed <- withExceptT afterAgreement . fromStore $ handOver (storeOn net) signedTx
       conflictWith net signedTx
-      case (listing, poolM) of
-        (NotListed _, Just pool) -> (,listing) . fromMaybe outside <$> keptAsSent pool completed
-        _ -> return (outside, listing)
+      kept <- join <$> mapM (`keptAsSent` completed) poolM
+      lift transactionSave
+      listing <- liftIO $ listingOf (storeOn net) handed signedTx
+      return $ case listing of
+        Listed -> (outside, listing)
+        NotListed _ -> (fromMaybe outside kept, listing)
 
 -- | Mark as in conflict the pending transactions of the wallet, on a
--- network, that spend a coin of a transaction which a store just took
--- and which the wallet does not hold: the network has a rival of each,
--- as far as the wallet knows.
+-- network, that spend a coin of a transaction which a store just took,
+-- or may have taken, and which the wallet does not hold: the network has
+-- a rival of each, as far as the wallet knows.
 --
 -- The sync that follows a sending marks them from what the store
 -- reports, and every later sync checks the mark again
 -- (@recordStanding@ of "Haskoin.Wallet.Sync"). When that first sync
--- fails, or when the store does not list the transaction, nothing else
--- marks them: a payment that the file took the coin of stayed "signed,
--- not sent", and broadcast then sent it as a rival of the file, with no
--- word that the two spend one coin.
+-- fails, when the store does not list the transaction, or when the
+-- command ends before it, nothing else marks them: a payment that the
+-- file took the coin of stayed "signed, not sent", and broadcast then
+-- sent it as a rival of the file, with no word that the two spend one
+-- coin.
 conflictWith :: (MonadUnliftIO m) => Network -> Tx -> ExceptT String (DB m) ()
 conflictWith net tx = do
   held <- pendingOn net
@@ -1848,17 +1875,22 @@ conflictWith net tx = do
 
 -- | Keep a signed transaction of a pool, which the wallet does not hold
 -- and which a store took, as a pending transaction marked as sent: what
--- importtx then a sending by its hash leave. Nothing when the
--- transaction cannot become pending, as when the wallet has not seen a
--- coin it spends, or when another pending transaction holds one. The
--- transaction left all the same, so that refusal is not the answer of
--- the sending. The addresses it pays may be generated by then, which a
--- refusal leaves: they are addresses of the portfolio, and the
--- transaction may confirm.
+-- importtx then a sending by its hash leave. So the pending
+-- transactions that it replaces are retired, as 'sendPending' retires
+-- them: left pending, the sync sent them again, against the replacement
+-- that the user chose.
+--
+-- Nothing when the transaction cannot become pending, as when the wallet
+-- has not seen a coin it spends, or when another pending transaction
+-- holds one. The transaction left all the same, so that refusal is not
+-- the answer of the sending. The addresses it pays may be generated by
+-- then, which a refusal leaves: they are addresses of the portfolio, and
+-- the transaction may confirm.
 --
 -- A file may name a transaction that its own does not replace, which
 -- importtx refuses ('replacedBy'). Its transaction left too, and spends
--- coins of the portfolio: it is kept without what it says it replaces.
+-- coins of the portfolio: it is kept without what it says it replaces,
+-- and retires nothing.
 keptAsSent :: (MonadUnliftIO m) => Pool -> TxSignData -> ExceptT String (DB m) (Maybe Sent)
 keptAsSent pool tsd = do
   imported <- lift . runExceptT $ importPendingTx pool tsd `catchError` withoutClaim
@@ -1866,8 +1898,11 @@ keptAsSent pool tsd = do
     Left _ -> return Nothing
     Right pendingHash -> do
       lift $ markSent (txSignDataTx tsd)
+      -- What the transaction kept says it replaces passed the import
+      kept <- requirePendingTx pendingHash
+      lift . retireReplaced =<< replacedBy pool kept.pendingTxData
       place <- poolPlace pool
-      Just . SentPending place <$> (pendingSummary =<< requirePendingTx pendingHash)
+      Just . SentPending place <$> pendingSummary kept
   where
     withoutClaim refusal
       | null tsd.txSignDataReplaces = throwError refusal

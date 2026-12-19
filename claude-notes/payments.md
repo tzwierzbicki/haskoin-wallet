@@ -1,7 +1,8 @@
 # Payments and pending transactions
 
 Building a payment (preparetx, send, sendall, bumpfee), keeping it as a
-pending transaction, its change address and the coins it holds.
+pending transaction, its change address and the coins it holds. Sending it:
+`sending.md`.
 
 ## The change address
 
@@ -20,8 +21,8 @@ pending transaction, its change address and the coins it holds.
 
 - The coins, in `Database/PendingTx.hs`: `pendingHolds` gives each with its
   holder, the transaction that spends it or that replaces its payment
-  (`replacedOutpoints`). `Spending` of `Database/Coin.hs` keeps that map: a
-  view or a message that names the holder of a coin reads `holderOf` there.
+  (`replacedOutpoints`), `pendingHolders` with every holder. `Spending` of
+  `Database/Coin.hs` keeps the map: a view reads `holderOf` there.
 - A new pending transaction that spends such a coin: `heldCoinRefusal`, from
   `insertPendingTx`. A pending transaction is named by `pendingShortId`: the
   start of its nosigHash, and of its txid once it is signed. A test that
@@ -66,22 +67,6 @@ pending transaction, its change address and the coins it holds.
   among the pending ones and writes the `--output` file. `keepPreparedLeaving`
   and `cmdPrepareSweep` go through it.
 
-## A transaction handed to the store
-
-- A transaction the store took is sent from then: `sendPending`
-  (`Database/PendingTx.hs`) marks it and saves, then waits for the store to
-  list it (`listedSoon` in `Store.hs`, ten seconds). `NotListed` of `Listing`
-  is data down there, and a failure in `sendTxRead` alone. `syncPending` too.
-- haskoin-store answers 202 to a transaction a node took by RPC and to one
-  it only handed to peers (`Web.hs` of the store): hw cannot tell which.
-- In a unit test, the fake store of `TestUtils.hs` takes a transaction and
-  never lists it, without a pause: sent and `NotListed`, then
-  `syncResNotListed`. `takingPublished` lists what it took. For the `hw` of
-  the build: `withChainNotListing` (`HwTestUtils.hs`), ten seconds a test.
-- What a failed sending says the wallet keeps: `whatIsLeft` and
-  `mayStillConfirm` of `sendTxRead`. `BeforeSending` (`Database/PendingTx.hs`)
-  returns what a failure after the agreement adds; `Agreement` says who agreed.
-
 ## The coins a transaction leaves
 
 - A reason is a `LeftReason` (`Database/Coin.hs`): `heldReason` gives it,
@@ -89,30 +74,11 @@ pending transaction, its change address and the coins it holds.
   line or lists it. The heading comes from the command (`coinsListedOf`,
   `Cli/Command.hs`), not from the response: its JSON stays as it is.
 
-## A payment sent, and the sync that follows
-
-- `sendTxRead` in `Commands/Send.hs` ends every sending (send, sendall, sweep,
-  broadcast) with `syncAfterSending`. It syncs `touchedPools` of
-  `Database/Coin.hs`, and its failure is data (`SyncAfter` in `Sync.hs`),
-  never an error. The answers: `ResponseSentPending`, `ResponseSentTx`.
-- When that sync failed, the payment stays pending, with `pendingTxOnline`,
-  until a sync finds it (`retirePendingTx`). The wallet then lists the coins
-  it spent and not its change: `sentHolds` in `Database/PendingTx.hs` gives
-  those coins, and `notSpendableNow` in `Database/Coin.hs` their total.
-- A payment that a sync saw and that the store stops listing: `resumeDropped`
-  (`Sync.hs`) makes it pending again through `pendingAgain`, from the raw
-  transaction its summary keeps (`rawToKeep`, `DBTxInfo.rawTx`), and deletes
-  the summary. One received, confirmed or replaced is marked dead.
-
 ## Tests
 
 - A test that pays on bch writes the address with `cashTextOf` or
   `cashFixedTo` of `Workflow/TestUtils.hs`, and a regtest with `outsideAddress
   CHAIN`. A line with `--unit bch` and no `--network` pays on btc: `textOf`.
-- A test of a payment sent and still pending needs that sync to fail:
-  `withChainAwayAfterSending` of `HwTestUtils.hs` in a workflow test,
-  `payUnseen` of `RegtestUtils.hs` on a live chain. With `withChain`, the
-  payment is in the history: `latestTx` of `Workflow/TestUtils.hs` reads it.
 - A payment sent that a sync found in conflict and that still holds a coin:
   spend two coins, then `takingTx` a rival that spends one of them, as
   `beforeSyncSpec` in `Workflow/PaymentSpec.hs` does.

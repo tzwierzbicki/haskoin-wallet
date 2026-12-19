@@ -899,6 +899,33 @@ inputFileSpec = do
         syncedAfterOf sent `shouldBe` Right ([(mainPortfolioRef, 0)], Nothing)
         (coinsShown <$> hwJson home ["coins"] []) `shouldReturn` Right []
 
+    -- The wallet keeps the payment as pending and sent before the store
+    -- lists it, and the sync that follows the sending retires it
+    it "leaves no pending transaction once the store lists a transaction of a file, which the wallet did not hold" $
+      withChain paidChain $ \home _ -> do
+        synced home
+        writeOtherWalletTxFile (home </> "payment.psbt") signedPayment
+        _ <- hwJson home ["broadcast", "--input", home </> "payment.psbt", "--yes"] []
+        (txsOf <$> hwJson home ["pendingtxs"] []) `shouldReturn` Right []
+
+    -- The latest transaction of the history is the one of the file
+    it "has such a transaction in the history after the sending" $
+      withChain paidChain $ \home _ -> do
+        synced home
+        writeOtherWalletTxFile (home </> "payment.psbt") signedPayment
+        _ <- hwJson home ["broadcast", "--input", home </> "payment.psbt", "--yes"] []
+        (txidOf =<< latestTx home) `shouldReturn` Text.unpack (txHashToHex (txHash (txSignDataTx signedPayment)))
+
+    -- The store lists the payment, and no sync has seen it: before, the
+    -- wallet had no trace of it, and its coin was free for a second
+    -- payment
+    it "keeps such a transaction pending as sent when the sync after the sending fails" $
+      withChainAwayAfterSending paidChain $ \home _ -> do
+        synced home
+        writeOtherWalletTxFile (home </> "payment.psbt") signedPayment
+        _ <- hwJson home ["broadcast", "--input", home </> "payment.psbt", "--yes"] []
+        onePendingState home `shouldReturn` Just (True, True)
+
     -- The home has no portfolio
     it "syncs nothing after a transaction of a file that touches no portfolio" $
       withChain paidChain $ \home _ -> do
@@ -1529,8 +1556,9 @@ confirmationSpec =
 
 -- | What broadcast does with a transaction the store does not publish, and
 -- with one that needs no sending. A haskoin-store says why when it can
--- tell that no node will take the transaction, and answers a server error
--- when it has no node to hand the transaction to.
+-- tell that no node will take the transaction, refuses a request when it
+-- is too busy, and answers a server error when its node gave no answer:
+-- the node may then have the transaction.
 notPublishedSpec :: Spec
 notPublishedSpec = do
   -- What broadcast adds to the failure of a sending the user agreed to:
@@ -1634,19 +1662,58 @@ notPublishedSpec = do
         _ <- hwJson home ["broadcast", nosig, "--yes"] []
         onePendingState home `shouldReturn` Just (True, False)
 
-  describe "broadcast of a transaction that the store has no node to hand to" $ do
-    it "fails, and says that the store could not hand it to a node, then what the wallet keeps" $
-      withChainNotPublishing (PublishFailed "the store has no node") paidChain $ \home _ -> do
+  describe "broadcast of a transaction that a store too busy did not take" $ do
+    it "fails, and says that the store is busy, then what the wallet keeps" $
+      withChainNotPublishing (PublishFailed "the store is busy") paidChain $ \home _ -> do
         nosig <- paymentSigned home
         failure <- errorOf <$> hwJson home ["broadcast", nosig, "--yes"] []
         txid <- txidOf =<< onePendingTx home
-        failure `shouldSatisfy` either (const False) (Text.isSuffixOf (" could not hand the transaction to a node" <> keptNote txid))
+        failure `shouldSatisfy` either (const False) (Text.isSuffixOf (" is busy: wait, then try again" <> keptNote txid))
 
     it "leaves the transaction signed, and not marked as sent" $
-      withChainNotPublishing (PublishFailed "the store has no node") paidChain $ \home _ -> do
+      withChainNotPublishing (PublishFailed "the store is busy") paidChain $ \home _ -> do
         nosig <- paymentSigned home
         _ <- hwJson home ["broadcast", nosig, "--yes"] []
         onePendingState home `shouldReturn` Just (True, False)
+
+  -- The request went, and the store answers a server error: its node
+  -- gave it no answer, and may have the payment. A user who read "not
+  -- sent" there paid again from another coin, or deleted the payment.
+  describe "broadcast of a transaction that the store may have taken, with no answer that says so" $ do
+    let unanswered = withChainNotPublishing (MaybePublished "the node gave no answer") paidChain
+        mayBeHanded = " failed while it handed the transaction to its node. The transaction may have been handed to the network all the same"
+        mayConfirm = ". It may still be confirmed, so do not pay again"
+        sentNote txid = ". The transaction stays pending as sent: sync looks for it and sends it again, and deletetx " <> Text.pack (shortOf txid) <> " gives it up"
+
+    it "fails with what the store answered, says that the payment may still be confirmed and not to pay again, and that it stays pending as sent" $
+      unanswered $ \home _ -> do
+        nosig <- paymentSigned home
+        txid <- txidOf =<< onePendingTx home
+        failure <- errorOf <$> hwJson home ["broadcast", nosig, "--yes"] []
+        failure `shouldSatisfy` either (const False) (Text.isSuffixOf (mayBeHanded <> mayConfirm <> sentNote txid))
+
+    -- 20000 paid and 2260 of fee
+    it "leaves a payment that pendingtxs lists as sent" $
+      unanswered $ \home _ -> do
+        nosig <- paymentSigned home
+        _ <- hwJson home ["broadcast", nosig, "--yes"] []
+        run <- hw home ["pendingtxs"] []
+        run `shouldSatisfy` printed "-0.00022260 btc  sent, 10 sat/vB"
+
+    -- The payment of a file that another computer of the wallet prepared
+    it "keeps as pending and sent a payment of the wallet read from a file, which the wallet did not hold" $
+      unanswered $ \home _ -> do
+        synced home
+        writeOtherWalletTxFile (home </> "payment.psbt") signedPayment
+        _ <- hwJson home ["broadcast", "--input", home </> "payment.psbt", "--yes"] []
+        onePendingState home `shouldReturn` Just (True, True)
+
+    -- The home has no portfolio: the transaction is of nobody here
+    it "says of a file of no portfolio that the transaction may still be confirmed, and that the wallet does not hold it" $
+      unanswered $ \home _ -> do
+        writeOtherWalletTxFile (home </> "payment.psbt") signedPayment
+        failure <- errorOf <$> hwJson home ["broadcast", "--input", home </> "payment.psbt", "--yes"] []
+        failure `shouldSatisfy` either (const False) (Text.isSuffixOf (mayBeHanded <> mayConfirm <> ". The wallet does not hold this transaction, and its file is not changed: broadcast --input sends it again"))
 
   -- The home is synced and holds the payment, then its configuration
   -- names a store that refuses every connection. Nothing is lost: the

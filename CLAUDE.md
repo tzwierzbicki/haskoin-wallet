@@ -98,6 +98,7 @@ Read a file before any work on what its line names.
 - `claude-notes/tags.md`: tags, change tags, tag locks, `--tag` filters.
 - `claude-notes/address-book.md`: contacts and their commands.
 - `claude-notes/payments.md`: building a payment, pending transactions, change.
+- `claude-notes/sending.md`: handing a transaction to the store, a sending that fails.
 - `claude-notes/transaction-view.md`: how a transaction is shown, before signing too.
 - `claude-notes/transaction-files.md`: reading, signing, sending a transaction file.
 - `claude-notes/sweeps.md`: `sweep`, `preparesweep`, `signsweep`.

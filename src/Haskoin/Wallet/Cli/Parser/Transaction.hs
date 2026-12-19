@@ -202,8 +202,9 @@ preparesweep made, or that importtx added, and that the network does not list
 yet. It is not signed, signed and not sent, or sent. A sent transaction leaves
 this list once a sync finds it on the network. The command that sends it runs
 that sync, so a sent transaction stays here only when that sync failed, or
-when the server took the transaction and does not list it. `sync` takes it
-off once the network lists it. `show` HASH shows one pending transaction in full.
+when the server took the transaction, or may have, and does not list it.
+`sync` takes it off once the network lists it. `show` HASH shows one pending
+transaction in full.
 
 pendingtxs lists the pending transactions of every portfolio of every wallet,
 not those of the active portfolio alone. Each one waits for you to sign, send

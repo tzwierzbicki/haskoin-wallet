@@ -2655,6 +2655,13 @@ Next, delete the pending transaction that was not sent again, to free its coins:
   hw deletetx 3f2a9c1e
 ```
 
+That holds only for a server that says that it did not publish the
+transaction. A server that fails in another way may have taken it, as one that
+gives no answer, or that failed while it handed the transaction to its node.
+`sync` then fails for that network, as when the server fails on any other
+question, and names no transaction to delete. The transaction stays pending as
+sent, and the next `sync` looks for it.
+
 The server may also take the transaction and then not list it. The server
 may be late: the network may have the transaction. So `sync` waits up to ten
 seconds for the server to list what it sent again, and counts as sent again

@@ -1209,20 +1209,38 @@ notSentSpec =
                   <> " gives it up"
               )
 
-    describe (one.oneName <> " of a transaction that the store has no node to hand to") $ do
-      let silent = withChainNotPublishing (PublishFailed "the store has no node") paidChain
-      it "fails as broadcast does, then with what to do with the signed transaction" $
-        silent $ \home _ -> do
+    -- The request went, and the store answers a server error: its node
+    -- gave it no answer, and may have the payment
+    describe (one.oneName <> " of a transaction that the store may have taken, with no answer that says so") $
+      it "fails with what the store answered, says that the payment may still be confirmed and not to pay again, and that it stays pending as sent" $
+        withChainNotPublishing (MaybePublished "the node gave no answer") paidChain $ \home _ -> do
           synced home
           failure <- errorOf <$> hwJson home plain seedOnce
           txid <- txidOf =<< onePendingTx home
           failure
             `shouldSatisfy` either
               (const False)
-              (Text.isSuffixOf (" could not hand the transaction to a node" <> keptNote txid))
+              ( Text.isSuffixOf
+                  ( " failed while it handed the transaction to its node. The transaction may have been handed to the network all the same. It may still be confirmed, so do not pay again. The transaction stays pending as sent: sync looks for it and sends it again, and deletetx "
+                      <> Text.pack (shortOf txid)
+                      <> " gives it up"
+                  )
+              )
+
+    describe (one.oneName <> " of a transaction that a store too busy did not take") $ do
+      let busy = withChainNotPublishing (PublishFailed "the store is busy") paidChain
+      it "fails as broadcast does, then with what to do with the signed transaction" $
+        busy $ \home _ -> do
+          synced home
+          failure <- errorOf <$> hwJson home plain seedOnce
+          txid <- txidOf =<< onePendingTx home
+          failure
+            `shouldSatisfy` either
+              (const False)
+              (Text.isSuffixOf (" is busy: wait, then try again" <> keptNote txid))
 
       it "keeps the transaction signed and not sent" $
-        silent $ \home _ -> do
+        busy $ \home _ -> do
           synced home
           _ <- hwJson home plain seedOnce
           onePendingState home `shouldReturn` Just (True, False)
@@ -1231,7 +1249,7 @@ notSentSpec =
     -- takes it the second time. broadcast names the transaction by the
     -- short id of its txid, as the failure of the command names it.
     describe ("A transaction " <> one.oneName <> " signed and could not send") $ do
-      let awayAtFirst = withChainNotPublishingAtFirst (PublishFailed "the store has no node") paidChain
+      let awayAtFirst = withChainNotPublishingAtFirst (PublishFailed "the store is busy") paidChain
       it "is sent by broadcast once the store takes it" $
         awayAtFirst $ \home chain -> do
           synced home

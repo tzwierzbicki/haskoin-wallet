@@ -71,7 +71,9 @@ hw verifymsg --message-file "$FILE" -- "$ADDRESS" "$SIGNATURE"
 
 **A sending that fails may have left the computer.** `send`, `sendall`,
 `sweep` and `broadcast` exit with 1 when the server took the transaction and
-does not list it within ten seconds. The payment may still be confirmed. So a
+does not list it within ten seconds. They do the same when the request went
+and no answer that `hw` can read came back, as from a server that is too
+slow. The payment may still be confirmed. So a
 script must not pay again on a 1. It reads `hw pendingtxs --json`: a payment
 that was handed to the server has `"online": true` there. `hw sync` then
 looks for it and sends it again. See [`broadcast`](payments.md#hw-broadcast).

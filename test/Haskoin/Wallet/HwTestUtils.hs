@@ -120,7 +120,7 @@ import Haskoin.Wallet.Cli.Response (Response)
 import Haskoin.Wallet.Keys (portfolioNetworks)
 import Haskoin.Wallet.Store (PublishFailure (..), Store (..), checkHealth, transactionsOf)
 import Haskoin.Wallet.TestUtils (addressScript, blockMinedAt, otherAddr, wellReport)
-import Network.HTTP.Types (Status, hContentType, hLocation, status200, status202, status400, status404, status500, status502)
+import Network.HTTP.Types (Status, hContentType, hLocation, status200, status202, status400, status404, status429, status500, status502)
 import Network.Wai (Application, pathInfo, queryString, rawPathInfo, rawQueryString, requestMethod, responseLBS, strictRequestBody)
 import Network.Wai.Handler.Warp (defaultSettings, setOnOpen, testWithApplication, testWithApplicationSettings)
 import System.Directory (createDirectoryIfMissing, doesFileExist)
@@ -1210,10 +1210,12 @@ withChainNotListing :: Chain -> (FilePath -> IORef Chain -> IO a) -> IO a
 withChainNotListing = withChainStore (\store -> store {storePublish = \_ -> return ()}) [] 180
 
 -- | 'withChain', with a store that publishes no transaction it is handed,
--- and fails the way given. One that says why ('NotPublished') answers 400
--- with the reason, as haskoin-store does for a transaction it can tell no
--- node will take. Any other answers the 500 of a store that has no node
--- to hand the transaction to.
+-- and fails the way given ('storeApp'). One that says why
+-- ('NotPublished') answers 400 with the reason, as haskoin-store does for
+-- a transaction it can tell no node will take. One that did not take the
+-- request ('PublishFailed') answers the 429 of a store that is too busy.
+-- One that may have taken the transaction ('MaybePublished') answers the
+-- 500 of a store whose node gave no answer.
 withChainNotPublishing :: PublishFailure -> Chain -> (FilePath -> IORef Chain -> IO a) -> IO a
 withChainNotPublishing failure = withChainStore (\store -> store {storePublish = \_ -> throwError failure}) [] 180
 
@@ -1365,8 +1367,10 @@ data Refusal
 --
 -- A transaction is answered as haskoin-store 3 answers it: 202 with its
 -- id when it was published, 400 with the reason when it was refused
--- ('NotPublished'), and the 500 of a store whose node gave no answer for
--- any other failure ('PublishFailed').
+-- ('NotPublished'), the 429 of a store too busy to take the request when
+-- nothing was handed to a node ('PublishFailed'), and the 500 of a store
+-- whose node gave no answer when the node may have the transaction
+-- ('MaybePublished').
 storeApp :: Store -> Application
 storeApp store req respond = do
   answer <- runExceptT route
@@ -1374,7 +1378,8 @@ storeApp store req respond = do
     Right (status, body) -> responseLBS status [(hContentType, "application/json")] body
     Left (Unanswered err) -> responseLBS status404 [] (BL.fromStrict (encodeUtf8 (Text.pack err)))
     Left (Unpublished (NotPublished why)) -> responseLBS status400 [(hContentType, "application/json")] (Json.encode (Store.UserError why))
-    Left (Unpublished (PublishFailed _)) -> responseLBS status500 [(hContentType, "application/json")] (Json.encode Store.ServerError)
+    Left (Unpublished (PublishFailed _)) -> responseLBS status429 [(hContentType, "application/json")] (Json.encode (Json.object ["error" Json..= ("server-busy" :: Text)]))
+    Left (Unpublished (MaybePublished _)) -> responseLBS status500 [(hContentType, "application/json")] (Json.encode Store.ServerError)
   where
     route :: ExceptT Refusal IO (Status, BL.ByteString)
     route = withExceptT Unanswered ((,) status200 <$> answered) `orPublished` published

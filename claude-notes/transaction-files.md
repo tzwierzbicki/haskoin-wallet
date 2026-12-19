@@ -65,8 +65,9 @@ Reading, signing and sending a transaction file (`show FILE`, `signtx
 
 - `sendTxRead` in `Commands/Send.hs`, then `sendSigned`. A transaction held as
   pending goes on the network of its pool and is marked sent. One not held
-  goes through `transactionPool`, and nothing in the wallet is updated, but
-  when the store took it and does not list it: `keptAsSent` imports it, sent.
+  goes through `transactionPool`. Once the store took it, `keptAsSent` imports
+  one of a portfolio as sent, before the wait for the listing: the sync after
+  the sending retires it. The answer is `SentOutside` when the store lists it.
 - A file not held that spends the coin of a pending transaction is sent, and
   `conflictWith` (in `sendSigned`) marks that transaction conflicted. A test of
   the warning before it: `withRivalFile` in `Workflow/SigningSpec.hs`.

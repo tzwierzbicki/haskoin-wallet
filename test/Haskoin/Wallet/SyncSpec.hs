@@ -764,6 +764,18 @@ spec = do
           dbShouldFailWith "The store at https://api.haskoin.com/ could not be reached: the connection failed" $
             sync cfg (failingToPublish "The store at https://api.haskoin.com/ could not be reached: the connection failed" $ toStore $ paymentStore) pool Incremental noQuestion
 
+    -- The transaction is marked as sent already, and the store gave no
+    -- answer about it: that is a failure of the store too
+    it "fails when the store may have taken a transaction sent again and gave no answer that says so" $
+      inDatabaseE $ do
+        pool <- account
+        _ <- syncWith paymentStore pool
+        pendingHash <- importPendingTx pool signedSpend
+        lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
+        lift $
+          dbShouldFailWith "The store at https://api.haskoin.com/ could not be reached: it did not answer in time" $
+            sync cfg (maybePublishing "The store at https://api.haskoin.com/ could not be reached: it did not answer in time" $ toStore $ paymentStore) pool Incremental noQuestion
+
     it "leaves alone a signed transaction the user has not sent" $
       inDatabaseE $ do
         pool <- account

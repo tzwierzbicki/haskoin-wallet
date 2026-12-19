@@ -113,7 +113,8 @@ depends on whether the sweep was signed, and on what it pays.
   commands keep such a sweep in files, and `sweep` writes none. You have the
   keys, so run `sweep` again.
 - **Handed to the server and not listed: the sweep may still be confirmed.**
-  The server took the sweep and does not list it within ten seconds, so
+  The server took the sweep and does not list it within ten seconds, or the
+  request went and no answer that `hw` can read came back. So
   `sweep` fails and says so. A sweep to a portfolio stays pending as sent,
   and [`sync`](wallets-and-portfolios.md#hw-sync) looks for it and sends it again. A sweep to no
   portfolio is not kept. Run `sweep` again: the new sweep takes the same

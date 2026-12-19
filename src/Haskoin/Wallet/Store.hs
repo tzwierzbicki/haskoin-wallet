@@ -21,7 +21,7 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.Default (def)
 import Data.Foldable (toList)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
-import Data.List (find, intercalate)
+import Data.List (dropWhileEnd, find, intercalate)
 import Data.List.Split (chunksOf)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
@@ -95,9 +95,10 @@ data Store = Store
     -- | Hand a signed transaction to the network. A haskoin-store 3
     -- hands it to its node over RPC, and answers 202 when the node took
     -- it, 200 when the transaction is in a block already, and an error
-    -- with the reason of the node when it refused it ('PublishFailure').
-    -- The store lists the transaction a moment later; hw waits for that
-    -- before it tells the user that the network has it ('listedSoon').
+    -- with the reason of the node when it refused it. The failure says
+    -- whether the node can have the transaction ('PublishFailure'). The
+    -- store lists the transaction a moment later; hw waits for that
+    -- before it tells the user that the network has it ('listingOf').
     storePublish :: Tx -> ExceptT PublishFailure IO (),
     -- | The longest pause between two asks whether the store lists a
     -- transaction it was handed, in microseconds ('listedSoon'): a second
@@ -396,46 +397,108 @@ noNetworkStore host =
 
 {- Publishing -}
 
--- | Why the store did not publish a transaction it was handed. The two
--- cases are told apart because 'Haskoin.Wallet.Sync.sync' sends again the
--- transactions the user sent that the store has lost, at the end of its
--- work on a network.
+-- | Why hw has no answer of the store that it took a transaction it was
+-- handed. The three cases are told apart because two readers ask two
+-- questions of a failure.
 --
--- A store that says it did not publish one has answered: it is well, and
--- what the sync read from it stands. The transaction stays pending, and
--- the user is told why the network does not have it. A store that gave no
--- such answer has failed, as on any other question, and the sync of its
--- network fails with it.
+-- A sending asks whether the network can have the transaction
+-- ('handOver'). It cannot after 'NotPublished' and 'PublishFailed': the
+-- transaction stays as it was, signed and not sent. It can after
+-- 'MaybePublished': the request went, so the wallet records the
+-- transaction as sent, as for one the store took. Recorded as not sent,
+-- its coins were free at the next deletetx, and a second payment could
+-- pay the recipient twice.
+--
+-- 'Haskoin.Wallet.Sync.sync' sends again the transactions the user sent
+-- that the store has lost, at the end of its work on a network, and asks
+-- whether the store failed. A store that says it did not publish one
+-- ('NotPublished') has answered: it is well, and what the sync read from
+-- it stands. The transaction stays pending, and the user is told why the
+-- network does not have it. In the two other cases the store gave no
+-- such answer: it has failed, as on any other question, and the sync of
+-- its network fails with it.
 --
 -- Taking each refusal for a failure of the store would make a sync fail
 -- for good on one transaction that no node takes any more: one whose coin
 -- a reorganisation removed, or whose fee the network no longer relays.
 data PublishFailure
-  = -- | The store answered that it did not publish the transaction. The
-    -- message names the store and says why ('notPublished').
+  = -- | The store answered that it did not publish the transaction: its
+    -- node refused it, or the store refused the request. The message
+    -- names the store and says why ('notPublished').
     NotPublished !String
-  | -- | The store did not answer, or gave an answer hw could not read, or
-    -- named another transaction than the one it was handed. The message
-    -- says which.
+  | -- | The transaction did not get to the node of the store: hw sent no
+    -- request, or a server answered that it did not pass the request on.
+    -- The message says which.
     PublishFailed !String
+  | -- | The request went, and no answer says what came of it: the store
+    -- may have taken the transaction. The message says what hw got
+    -- instead of an answer.
+    MaybePublished !String
   deriving (Eq, Show)
 
--- | The message of a transaction that was not published
+-- | The message of a transaction that the store did not say it took
 publishFailureMessage :: PublishFailure -> String
 publishFailureMessage failure = case failure of
   NotPublished message -> message
   PublishFailed message -> message
+  MaybePublished message -> message
+
+-- | The failure of the request that hands a transaction to the store at
+-- the host, from what the client said of it ("Warpy.Error"), by whether
+-- the node of the store can have the transaction.
+--
+-- It cannot when hw sent nothing: a host not reached, an address that is
+-- none, a request hw could not write. Nor when a server answered that it
+-- did not pass the request on: a redirect, which hw does not follow, a
+-- status 4xx that is no error of the store, as a proxy answers, and the
+-- two errors that a store answers before it reads the transaction (too
+-- busy, a method it does not take).
+--
+-- An error of a store with a status 4xx is its refusal: the reason of
+-- its node, or its own ('notPublished').
+--
+-- In every other case the request went, and the node may have the
+-- transaction. No answer came, or one hw cannot read, or one too large:
+-- a haskoin-store answers after its node took the transaction, so the
+-- answer alone was lost. A status 5xx is what a proxy answers when the
+-- store behind it was too slow. A haskoin-store itself answers a server
+-- error when its node gave no answer in 30 seconds, as a busy node that
+-- takes the transaction later, and when the request failed after its
+-- node was asked. It answers that it is behind its fleet when the block
+-- it answers from kept moving while it answered, which can be after its
+-- node took the transaction too.
+publishFailure :: Text -> Either Text StoreFailure -> PublishFailure
+publishFailure host failure = case failure of
+  Right (Warpy.Refused _ (ApiExcept Store.ServerError)) -> MaybePublished (nodeUnheard host)
+  Right (Warpy.Refused _ WalletFailed) -> MaybePublished (nodeUnheard host)
+  Right (Warpy.Refused _ (ApiExcept err))
+    | err `elem` [Store.ServerTimeout, Store.BehindFleet] -> MaybePublished (storeError host err)
+    | otherwise -> NotPublished (notPublished host err)
+  Right (Warpy.Unanswered _) -> MaybePublished message
+  Right (Warpy.Undecodable _ _) -> MaybePublished message
+  Right (Warpy.AnswerTooLarge _) -> MaybePublished message
+  Right (Warpy.Unexpected status _)
+    | statusCode status < 400 || statusCode status >= 500 -> MaybePublished (unreadableStatus host (statusCode status))
+  _ -> PublishFailed message
+  where
+    message = callFailureMessage host (askFailure host failure)
 
 -- | What the store answered when it did not publish a transaction, as a
 -- message for the user. The store answers 400 with the reason of its
 -- node when the node refuses the transaction, or with its own when it
--- cannot read it. A store whose node gave no answer answers a server
--- error, which hw puts in words here.
+-- cannot read it.
 notPublished :: Text -> Store.Except -> String
 notPublished host err = case err of
   Store.UserError why -> "The store at " <> cs host <> " refused the transaction: " <> storeWords (cs why)
-  Store.ServerError -> "The store at " <> cs host <> " could not hand the transaction to a node"
   other -> storeError host other
+
+-- | The message of a store that answered a server error to a transaction
+-- it was handed. A haskoin-store answers it when its node gave no answer
+-- about the transaction, or one it could not read, and when the request
+-- failed inside the store. The node may have the transaction
+-- ('publishFailure'), so the message does not say that it has not.
+nodeUnheard :: Text -> String
+nodeUnheard host = "The store at " <> cs host <> " failed while it handed the transaction to its node"
 
 -- | The message of an address that has no store: the server there
 -- answered the health check with 404, Not Found. It is what an address
@@ -762,12 +825,19 @@ storeWordsLimit = 300
 -- and 429 for a limit on the requests. The body is a page written for a
 -- browser, which would only fill the screen, so hw does not show it.
 unreadableError :: Text -> Int -> String
-unreadableError host status = "The store at " <> cs host <> " answered with an error hw could not read: HTTP " <> show status <> wayOn
+unreadableError host status = unreadableStatus host status <> wayOn
   where
     wayOn
       | status `elem` [502, 503, 504] = ". The server behind this address is down or too busy: try again later."
       | status == 429 = ". The server limits the number of requests: wait, then try again."
       | otherwise = ""
+
+-- | The message of an error hw could not read, with its HTTP status
+-- alone ('unreadableError'). A transaction handed to the store gets it
+-- without the advice to try again: the store may have taken the
+-- transaction ('publishFailure'), and the user must not pay again.
+unreadableStatus :: Text -> Int -> String
+unreadableStatus host status = "The store at " <> cs host <> " answered with an error hw could not read: HTTP " <> show status
 
 -- | The message of a store hw could not reach, at the address given, with
 -- why ('unreachedReason'). The address of the indexer of hw is one where
@@ -943,14 +1013,12 @@ webStore connections net host =
       storeRawTransactions =
         batched (callFailureMessage host) $ askList (getTxsRaw net) . GetTxsRaw,
       storePublish = \tx -> do
-        answer <- liftIO $ ask (postTx net) (PostTx tx)
-        published <- case answer of
-          Right published -> return published
-          Left (Right (Warpy.Refused _ (ApiExcept err))) -> throwError (NotPublished (notPublished host err))
-          Left failure -> throwError (PublishFailed (callFailureMessage host (askFailure host failure)))
+        published <- withExceptT (publishFailure host) (ExceptT (ask (postTx net) (PostTx tx)))
+        -- The store took a transaction, and hw cannot tell that it is not
+        -- the one it handed over
         unless (published.txid == txHash tx) $
           throwError $
-            PublishFailed ("The store returned the wrong transaction id: " <> cs (txHashToHex published.txid)),
+            MaybePublished ("The store returned the wrong transaction id: " <> cs (txHashToHex published.txid)),
       storeListingPause = 1000000,
       storeFailed = const (return ())
     }
@@ -1023,12 +1091,12 @@ notingFailures noted store =
       storeUnspents = noted' . storeUnspents store,
       storeRawTransactions = noted' . storeRawTransactions store,
       -- A store that says it did not publish a transaction has not
-      -- failed: only the other case is noted ('PublishFailure')
+      -- failed: only the other cases are noted ('PublishFailure')
       storePublish = \tx ->
         storePublish store tx `catchError` \failure -> do
           case failure of
-            PublishFailed message -> liftIO (note message)
             NotPublished _ -> return ()
+            _ -> liftIO (note (publishFailureMessage failure))
           throwError failure,
       storeFailed = \failure -> storeFailed store failure >> note failure
     }
@@ -1230,42 +1298,76 @@ reachableBest host best
 acceptanceWait :: Int
 acceptanceWait = 10
 
--- | Whether the network has a transaction that the store took, as far as
--- hw can tell
+-- | Whether the network has a transaction that hw handed to the store, as
+-- far as hw can tell
 data Listing
   = -- | The store lists the transaction: the network has it
     Listed
   | -- | The store does not list it, with why hw cannot tell more, in a
-    -- sentence without its full stop: the wait ended ('notAccepted'), or
-    -- the store failed while hw waited ('listingUnknown'). The network
-    -- may have the transaction all the same.
+    -- sentence without its full stop: the wait ended ('notAccepted'),
+    -- the store failed while hw waited ('listingUnknown'), or no answer
+    -- said that the store took the transaction ('maybeHandedOver'). The
+    -- network may have the transaction all the same.
     NotListed !String
   deriving (Eq, Show)
 
--- | Hand a signed transaction to the network, and wait for the store to
--- list it, the only sign that the network accepted it ('listedSoon').
---
--- It fails only when the store did not take the transaction: the store
--- said so, or did not answer. Once the store took it, hw can no longer
--- say that the transaction was not sent. A store hands it to its node,
--- which may keep it, and answers the same when it only passed it to its
--- peers. So what follows is an answer and no failure: the store lists the
--- transaction, or it does not, and the transaction may then have been
--- refused, for a fee below what the nodes relay for instance, or may just
--- be slow to come back.
-broadcast :: Store -> Tx -> ExceptT String IO Listing
-broadcast store = broadcastWith (storeListingPause store) (acceptanceWait * 1000000) store
+-- | What came of handing a transaction to a store, when the network may
+-- have the transaction from then on
+data Handed
+  = -- | The store answered that it took the transaction
+    Taken
+  | -- | The request went, and no answer says that the store took the
+    -- transaction, with what hw got instead ('MaybePublished')
+    MaybeTaken !String
+  deriving (Eq, Show)
 
--- | 'broadcast' with the longest pause between two asks and the whole
--- wait, both in microseconds ('listedWithin')
-broadcastWith :: Int -> Int -> Store -> Tx -> ExceptT String IO Listing
-broadcastWith longest wait store tx = do
-  withExceptT publishFailureMessage (storePublish store tx)
-  listing <$> liftIO (runExceptT (listedWithin longest wait store [txHash tx]))
+-- | Hand a signed transaction to a store that is well, for the network.
+--
+-- It fails only when the node of the store cannot have the transaction:
+-- the store fails its health check, hw sent no request, or the store
+-- said that it did not publish the transaction ('publishFailure').
+-- Nothing is recorded then, and the transaction stays signed and not
+-- sent.
+--
+-- In every other case hw can no longer say that the transaction was not
+-- sent, and the caller records it as sent before anything else. A store
+-- that took it hands it to its node, which may keep it, and answers the
+-- same when it only passed it to its peers. A request that got no
+-- answer hw can read may have been taken too ('MaybeTaken'). What
+-- follows is then an answer and no failure ('listingOf'): the store
+-- lists the transaction, or it does not, and the transaction may then
+-- have been refused, for a fee below what the nodes relay for instance,
+-- or may just be slow to come back.
+handOver :: Store -> Tx -> ExceptT String IO Handed
+handOver store tx = do
+  checkHealth store
+  ExceptT $ handed <$> runExceptT (storePublish store tx)
   where
-    listing (Right (_ : _)) = Listed
-    listing (Right []) = NotListed notAccepted
-    listing (Left failure) = NotListed (listingUnknown failure)
+    handed answer = case answer of
+      Right () -> Right Taken
+      Left (MaybePublished failure) -> Right (MaybeTaken failure)
+      Left failure -> Left (publishFailureMessage failure)
+
+-- | Whether the store lists a transaction that hw handed to it
+-- ('handOver'), once the wait for it is over ('listedSoon'): the only
+-- sign that the network accepted it. A store that fails meanwhile has
+-- not listed it: the transaction was handed over, so this is no failure
+-- of the sending. The caller records the sending before it asks: the
+-- wait lasts seconds, and a command that ends there has handed the
+-- transaction over all the same.
+listingOf :: Store -> Handed -> Tx -> IO Listing
+listingOf store = listingWithin (storeListingPause store) (acceptanceWait * 1000000) store
+
+-- | 'listingOf' with the longest pause between two asks and the whole
+-- wait, both in microseconds ('listedWithin')
+listingWithin :: Int -> Int -> Store -> Handed -> Tx -> IO Listing
+listingWithin longest wait store handed tx = listing <$> runExceptT (listedWithin longest wait store [txHash tx])
+  where
+    listing asked = case (asked, handed) of
+      (Right (_ : _), _) -> Listed
+      (_, MaybeTaken failure) -> NotListed (maybeHandedOver failure)
+      (Right [], Taken) -> NotListed notAccepted
+      (Left failure, Taken) -> NotListed (listingUnknown failure)
 
 -- | Which of the transactions handed to the store it lists, in a block or
 -- in its mempool, within the time hw waits: asked at once, then again
@@ -1273,8 +1375,8 @@ broadcastWith longest wait store tx = do
 -- 'acceptanceWait' seconds with a haskoin-store.
 --
 -- A store that took a transaction has not said that the network keeps it
--- ('storePublish'). broadcast asks this of the transaction it sent, and
--- sync of those it sent again.
+-- ('storePublish'). A sending asks this of the transaction it handed
+-- over ('listingOf'), and sync of those it sent again.
 listedSoon :: Store -> [TxHash] -> ExceptT String IO [TxHash]
 listedSoon store = listedWithin (storeListingPause store) (acceptanceWait * 1000000) store
 
@@ -1329,3 +1431,11 @@ notAccepted =
 listingUnknown :: String -> String
 listingUnknown failure =
   "The transaction was handed to the network, and the store then failed before it said whether it has seen it. " <> failure
+
+-- | What a sending answers when the request went, no answer said that the
+-- store took the transaction, and the store does not list it: the
+-- failure of the request, then that the network may have the transaction
+-- ('MaybeTaken'). Some failures end with a full stop, which is left out.
+maybeHandedOver :: String -> String
+maybeHandedOver failure =
+  dropWhileEnd (== '.') failure <> ". The transaction may have been handed to the network all the same"

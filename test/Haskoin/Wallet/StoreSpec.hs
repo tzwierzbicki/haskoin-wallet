@@ -830,7 +830,9 @@ failureSpec =
         `shouldReturn` (Right (Right 2) :: Either String (Either String Int))
 
 -- | Sending a transaction: only the store listing it afterwards tells that
--- the network took it. The store also says when it did not publish one.
+-- the network took it. The store also says when it did not publish one,
+-- and hw tells apart a request that never got to the node of the store
+-- from one that may have.
 broadcastSpec :: Spec
 broadcastSpec = do
   describe "A transaction the web store did not publish" $ do
@@ -857,54 +859,153 @@ broadcastSpec = do
       notPublished "http://store.test/" (Store.UserError (replicate 350 'a'))
         `shouldBe` ("The store at http://store.test/ refused the transaction: \"" <> replicate 300 'a' <> "\" (50 more characters not shown)")
 
-    it "is told as not handed over when the store reached no node" $
+    -- A haskoin-store answers so when its node gave no answer in time,
+    -- and the node may have taken the transaction by then
+    it "may have been taken when the store answers a server error: its node may have the transaction" $
       withServerRefusing 500 [r|{"error":"server-error","message":"Server error"}|] $ \url ->
-        published url `shouldReturn` Left (NotPublished ("The store at " <> url <> " could not hand the transaction to a node"))
+        published url `shouldReturn` Left (MaybePublished ("The store at " <> url <> " failed while it handed the transaction to its node"))
 
-    -- The error page of a proxy is no answer of the store about the
-    -- transaction
-    it "is a failure of the store when the answer is no error of a store" $
+    -- The error page of a proxy in front of a store that was too slow:
+    -- the proxy passed the request on. The message has no advice to try
+    -- again, which would pay a second time.
+    it "may have been taken when a proxy answers that the store behind it did not answer" $
       withServerRefusing 502 "<html><body><h1>502 Bad Gateway</h1></body></html>" $ \url ->
-        published url `shouldReturn` Left (PublishFailed ("The store at " <> url <> " answered with an error hw could not read: HTTP 502. The server behind this address is down or too busy: try again later."))
+        published url `shouldReturn` Left (MaybePublished ("The store at " <> url <> " answered with an error hw could not read: HTTP 502"))
 
     -- The answer of a store names the transaction it took. Another id
-    -- is no answer about the transaction that hw handed over.
-    it "is a failure of the store when the store answers with the id of another transaction" $
+    -- says that the store took a transaction, and not which.
+    it "may have been taken when the store answers with the id of another transaction" $
       withServerAnswering [r|{"txid":"0000000000000000000000000000000000000000000000000000000000000009"}|] $ \_ url ->
         published url
-          `shouldReturn` Left (PublishFailed "The store returned the wrong transaction id: 0000000000000000000000000000000000000000000000000000000000000009")
+          `shouldReturn` Left (MaybePublished "The store returned the wrong transaction id: 0000000000000000000000000000000000000000000000000000000000000009")
+
+  describe "A request that hands a transaction to the store, when it fails" $ do
+    let failed = publishFailure "http://store.test/" . Right
+
+    it "sent nothing when hw could not reach the store" $
+      failed (Warpy.Unreachable refusedByHost)
+        `shouldBe` PublishFailed "The store at http://store.test/ could not be reached: the connection failed"
+
+    it "sent nothing when the address of the store is not valid" $
+      publishFailure "store.test" (Left "no scheme")
+        `shouldBe` PublishFailed "The store at store.test could not be reached: the address store.test is not valid: no scheme"
+
+    it "sent nothing when hw could not write the request" $
+      failed (Warpy.Unwritable "body" "not a transaction")
+        `shouldBe` PublishFailed "hw cannot ask the store at http://store.test/ this question: not a transaction"
+
+    -- hw follows no redirect, so the server it names got nothing
+    it "left no transaction with a server that answers a redirect" $
+      failed (Warpy.Redirected (toEnum 307) "https://other.test/")
+        `shouldBe` PublishFailed "The store at http://store.test/ sent hw to \"https://other.test/\" (HTTP 307). hw follows no redirect: if the store is there, give that address in the configuration"
+
+    -- A proxy that limits the requests did not pass this one on
+    it "left no transaction with a proxy that answers a status 4xx" $
+      failed (Warpy.Unexpected (toEnum 429) "")
+        `shouldBe` PublishFailed "The store at http://store.test/ answered with an error hw could not read: HTTP 429. The server limits the number of requests: wait, then try again."
+
+    -- A haskoin-store refuses a request when it is too busy, before it
+    -- reads the transaction
+    it "left no transaction with a store that answers that it is too busy" $
+      failed (Warpy.Refused (toEnum 429) (ServerBusy Nothing))
+        `shouldBe` PublishFailed "The store at http://store.test/ is busy: wait, then try again"
+
+    it "may have left the transaction with a store that did not answer in time" $
+      failed (Warpy.Unanswered "ResponseTimeout")
+        `shouldBe` MaybePublished "The store at http://store.test/ could not be reached: it did not answer in time"
+
+    it "may have left the transaction with a store that closed the connection without an answer" $
+      failed (Warpy.Unanswered "NoResponseDataReceived")
+        `shouldBe` MaybePublished "The store at http://store.test/ could not be reached: it closed the connection without an answer"
+
+    it "may have left the transaction when the connection was lost after the request" $
+      failed (Warpy.Unanswered resetByPeer)
+        `shouldBe` MaybePublished "The store at http://store.test/ could not be reached: the connection was lost (Connection reset by peer)"
+
+    -- A success that does not decode is still a success of the store
+    it "may have left the transaction with a store whose answer hw cannot read" $
+      failed (Warpy.Undecodable status200 "expected an object")
+        `shouldBe` MaybePublished "The store at http://store.test/ gave an answer hw could not read: \"expected an object\""
+
+    -- 67108864 bytes are 64 MiB
+    it "may have left the transaction with a store whose answer is too large" $
+      failed (Warpy.AnswerTooLarge 67108864)
+        `shouldBe` MaybePublished "The store at http://store.test/ sent an answer of more than 64 MiB, which hw does not read"
+
+    it "may have left the transaction with a store behind a proxy that answers a status 5xx" $
+      failed (Warpy.Unexpected (toEnum 504) "<html>")
+        `shouldBe` MaybePublished "The store at http://store.test/ answered with an error hw could not read: HTTP 504"
+
+    -- A haskoin-store answers so when the block it answers from moved
+    -- while it answered, which can be after its node took the transaction
+    it "may have left the transaction with a store that answers that it is behind its fleet" $
+      failed (Warpy.Refused (toEnum 503) (ApiExcept Store.BehindFleet))
+        `shouldBe` MaybePublished "The store at http://store.test/ answered with an error: BehindFleet"
+
+  describe "A transaction handed to a store" $ do
+    let tx = spendingTx [(fakeTxHash 1, 0)] [(otherAddr 0, 20000)]
+        failing failure = (toStore emptyStore) {storePublish = \_ -> throwError failure}
+    it "is taken when the store took it" $
+      runExceptT (handOver (toStore emptyStore) tx) `shouldReturn` Right Taken
+    it "may be taken, with what hw got instead of an answer, when the request went and no answer says that the store took it" $
+      runExceptT (handOver (failing (MaybePublished "The store at http://store.test/ could not be reached: it did not answer in time")) tx)
+        `shouldReturn` Right (MaybeTaken "The store at http://store.test/ could not be reached: it did not answer in time")
+    it "fails when the store says that it did not publish the transaction" $
+      runExceptT (handOver (failing (NotPublished "The store at http://store.test/ refused the transaction: The fee is too low")) tx)
+        `shouldReturn` Left "The store at http://store.test/ refused the transaction: The fee is too low"
+    it "fails when the transaction did not get to the store" $
+      runExceptT (handOver (failing (PublishFailed "The store at http://store.test/ could not be reached: the connection failed")) tx)
+        `shouldReturn` Left "The store at http://store.test/ could not be reached: the connection failed"
+    it "fails, and hands nothing over, when the store fails its health check" $ do
+      handed <- newIORef (0 :: Int)
+      runExceptT (handOver (unhealthy (toStore emptyStore)) {storePublish = \_ -> liftIO (modifyIORef handed (+ 1))} tx)
+        `shouldReturn` Left "The store is down"
+      readIORef handed `shouldReturn` 0
 
   describe "A transaction handed to the network" $ do
     let tx = spendingTx [(fakeTxHash 1, 0)] [(otherAddr 0, 20000)]
         -- A store that lists the transactions given, whatever it is asked
         listing listed = (toStore emptyStore) {storeTransactions = \_ -> return listed}
+        unanswered = MaybeTaken "The store at http://store.test/ could not be reached: it did not answer in time"
     it "is listed once the store lists it" $
-      runExceptT (broadcastWith 0 0 (listing [storeTx (txHash tx) (Store.MemRef 0) [] [] 0]) tx) `shouldReturn` Right Listed
+      listingWithin 0 0 (listing [storeTx (txHash tx) (Store.MemRef 0) [] [] 0]) Taken tx `shouldReturn` Listed
     -- A transaction replaced or dropped stays in the store, marked deleted
     it "is not listed while the store lists it as deleted, which is an answer and no failure" $
-      runExceptT (broadcastWith 0 0 (listing [replaced (storeTx (txHash tx) (Store.MemRef 0) [] [] 0)]) tx)
-        `shouldReturn` Right (NotListed "The transaction was handed to the network but the store has not seen it after 10 seconds")
+      listingWithin 0 0 (listing [replaced (storeTx (txHash tx) (Store.MemRef 0) [] [] 0)]) Taken tx
+        `shouldReturn` NotListed "The transaction was handed to the network but the store has not seen it after 10 seconds"
     -- The pauses grow to an hour, and the test allows a second: a pause
     -- before the first ask would outlast it
     it "is listed at once when the store lists it at once, before any pause" $
-      timeout 1000000 (runExceptT (broadcastWith 3600000000 7200000000 (listing [storeTx (txHash tx) (Store.MemRef 0) [] [] 0]) tx))
-        `shouldReturn` Just (Right Listed)
+      timeout 1000000 (listingWithin 3600000000 7200000000 (listing [storeTx (txHash tx) (Store.MemRef 0) [] [] 0]) Taken tx)
+        `shouldReturn` Just Listed
     -- The store never lists it. Pauses of 20 ms at most, for 40 ms in
     -- all, are two pauses of 20 ms.
     it "is asked for again only after a pause: a wait of 40 ms takes 40 ms at least" $ do
       started <- getCurrentTime
-      runExceptT (broadcastWith 20000 40000 (listing []) tx)
-        `shouldReturn` Right (NotListed "The transaction was handed to the network but the store has not seen it after 10 seconds")
+      listingWithin 20000 40000 (listing []) Taken tx
+        `shouldReturn` NotListed "The transaction was handed to the network but the store has not seen it after 10 seconds"
       ended <- getCurrentTime
       (diffUTCTime ended started >= 0.04) `shouldBe` True
     -- The store took the transaction, so the network may have it: a
     -- store that fails afterwards does not make the sending a failure
     it "is not listed, with the failure of the store, when the store fails after it took the transaction" $
-      runExceptT (broadcastWith 0 0 ((toStore emptyStore) {storeTransactions = \_ -> throwError (TxsFailed "The store at http://store.test/ could not be reached: the connection failed")}) tx)
-        `shouldReturn` Right (NotListed "The transaction was handed to the network, and the store then failed before it said whether it has seen it. The store at http://store.test/ could not be reached: the connection failed")
-    it "fails when the store did not take the transaction" $
-      runExceptT (broadcastWith 0 0 ((toStore emptyStore) {storePublish = \_ -> throwError (NotPublished "The store at http://store.test/ refused the transaction: The fee is too low")}) tx)
-        `shouldReturn` Left "The store at http://store.test/ refused the transaction: The fee is too low"
+      listingWithin 0 0 ((toStore emptyStore) {storeTransactions = \_ -> throwError (TxsFailed "The store at http://store.test/ could not be reached: the connection failed")}) Taken tx
+        `shouldReturn` NotListed "The transaction was handed to the network, and the store then failed before it said whether it has seen it. The store at http://store.test/ could not be reached: the connection failed"
+    -- The answer alone was lost
+    it "is listed once the store lists it, when no answer said that the store took it" $
+      listingWithin 0 0 (listing [storeTx (txHash tx) (Store.MemRef 0) [] [] 0]) unanswered tx `shouldReturn` Listed
+    it "is not listed, with what hw got instead of an answer and that the network may have it, when no answer said that the store took it" $
+      listingWithin 0 0 (listing []) unanswered tx
+        `shouldReturn` NotListed "The store at http://store.test/ could not be reached: it did not answer in time. The transaction may have been handed to the network all the same"
+    -- The first failure is the one of the sending
+    it "is not listed, with what hw got instead of an answer, when no answer said that the store took it and the store fails again" $
+      listingWithin 0 0 ((toStore emptyStore) {storeTransactions = \_ -> throwError (TxsFailed "The store at http://store.test/ could not be reached: the connection failed")}) unanswered tx
+        `shouldReturn` NotListed "The store at http://store.test/ could not be reached: it did not answer in time. The transaction may have been handed to the network all the same"
+    -- The advice of a failure ends with a full stop, which the sentence
+    -- after it replaces
+    it "is not listed, in sentences with one full stop between them, when the failure ends with one" $
+      listingWithin 0 0 (listing []) (MaybeTaken "The store at http://store.test/ answered with an error: try again later.") tx
+        `shouldReturn` NotListed "The store at http://store.test/ answered with an error: try again later. The transaction may have been handed to the network all the same"
 
   describe "The pauses between the asks whether the store lists a transaction" $ do
     it "start at 50 ms and double up to a second, and add up to the ten seconds hw waits" $

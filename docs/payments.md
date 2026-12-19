@@ -167,7 +167,8 @@ depends on whether the transaction was signed.
   again, and [`deletetx`](transactions.md#hw-deletetx) deletes it and frees its coins.
 - **Handed to the server and not listed: the transaction stays pending as
   sent.** The server took the payment and does not list it within ten
-  seconds. The network may have it, so `send` fails and says that the payment
+  seconds. Or the request went, and no answer that `hw` can read came back.
+  The network may have it, so `send` fails and says that the payment
   may still be confirmed. Do not pay again: a second payment spends other
   coins, and the recipient may be paid twice. [`sync`](wallets-and-portfolios.md#hw-sync)
   looks for the payment and sends it again. See [`broadcast`](#hw-broadcast).
@@ -1163,9 +1164,10 @@ transaction is signed and stays pending: broadcast 3f2a9c1e sends it again, and
 deletetx 3f2a9c1e deletes it and frees its coins
 ```
 
-Every sending that fails after you agreed to it ends that way: a server that
-cannot be reached, a server that answers with an error, a node that refuses.
-Nothing is lost, and the same `broadcast` works once the server is back:
+Every sending that cannot have left the computer ends that way, after you
+agreed to it: a server that cannot be reached, a server that is too busy to
+take the request, a node that refuses. Nothing is lost, and the same
+`broadcast` works once the server is back:
 
 ```console
 $ hw broadcast 3f2a9c1e --yes
@@ -1183,7 +1185,8 @@ answer no, or when `broadcast` refuses the transaction before it asks, the
 wallet keeps what it held. A file of a transaction that the wallet does not
 hold changes nothing in the wallet: the failure then says that the file is
 not changed, and that `broadcast --input` sends it again. The one exception
-is a transaction that the server took and does not list, below.
+is a transaction that the server took, or may have taken, and does not list,
+below.
 
 When a node refuses the transaction and says why, the server passes the
 reason on, as for a fee under what the network relays:
@@ -1211,7 +1214,27 @@ deletetx 3f2a9c1e gives it up
 `hw` cannot tell then whether the network has the transaction. The node of
 the server took it, so the server may only be late, and the payment may
 still be confirmed. So the transaction stays pending, marked as sent, and
-`hw` does not call it "not sent":
+`hw` does not call it "not sent".
+
+The same goes when the request went and `hw` got no answer that says what
+came of the transaction: the server did not answer in time, the connection
+closed, the answer cannot be read, or the server failed while it handed the
+transaction to its node. The server may have taken the transaction. So `hw`
+marks it as sent, and waits for the server to list it, as above. When the
+server lists it, the transaction is sent, and `broadcast` answers as for any
+other. When it does not, `broadcast` fails with what it got in place of an
+answer:
+
+```console
+$ hw broadcast 3f2a9c1e --yes
+Error: The store at https://api.haskoin.com/ could not be reached: it did not
+answer in time. The transaction may have been handed to the network all the
+same. It may still be confirmed, so do not pay again. The transaction stays
+pending as sent: sync looks for it and sends it again, and deletetx 3f2a9c1e
+gives it up
+```
+
+After either failure:
 
 - **Do not pay again.** The pending transaction holds its coins, so a new
   payment spends other coins. If both are confirmed, the recipient is paid
@@ -1224,13 +1247,15 @@ still be confirmed. So the transaction stays pending, marked as sent, and
 - [`deletetx`](transactions.md#hw-deletetx) gives the transaction up. It asks first, and says
   what a new payment then risks.
 
-With `--input`, this is the one case where a file of a transaction that the
-wallet did not hold changes the wallet. A transaction of one of your
-portfolios becomes a pending transaction, marked as sent, so that it holds
-its coins. `hw` keeps nothing of a transaction of no portfolio, or of one
-that cannot become pending, as when another pending transaction holds one of
-its coins. The failure then says that the wallet does not hold the
-transaction.
+With `--input`, a file of a transaction that the wallet did not hold changes
+the wallet once the server took the transaction, or may have taken it. A
+transaction of one of your portfolios becomes a pending transaction, marked
+as sent, so that it holds its coins until a sync finds it on the network. It
+replaces the pending transactions that its file says it replaces, as a
+[`bumpfee`](#hw-bumpfee) replacement does when it is sent. `hw` keeps nothing
+of a transaction of no portfolio, or of one that cannot become pending, as
+when another pending transaction holds one of its coins. The failure then
+says that the wallet does not hold the transaction.
 
 > **Good to know**
 >

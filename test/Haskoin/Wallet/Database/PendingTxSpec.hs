@@ -20,12 +20,13 @@ import Control.Monad.Except
 import Control.Monad.Trans (lift)
 import qualified Data.ByteString as BS
 import Data.Either (isLeft)
-import Data.IORef (IORef, modifyIORef, newIORef, readIORef)
+import Data.IORef (IORef, modifyIORef, newIORef, readIORef, writeIORef)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import qualified Database.Persist as P
+import Database.Persist.Sql (transactionSave, transactionUndo)
 import Haskoin
 import qualified Haskoin.Store.Data as Store
 import Haskoin.Wallet.Config
@@ -55,6 +56,7 @@ import Haskoin.Wallet.Util (liftMaybe)
 import Numeric.Natural (Natural)
 import System.Random (mkStdGen)
 import Test.Hspec
+import UnliftIO (askRunInIO)
 
 spec :: Spec
 spec = do
@@ -128,6 +130,30 @@ funding = spendingTx [(fakeTxHash 1, 0)] [(externalAddr 0, 20000)]
 -- account, in the tests that need two
 secondFunding :: Tx
 secondFunding = spendingTx [(fakeTxHash 2, 0)] [(externalAddr 1, 10000)]
+
+-- | A transaction that spends the coin of 'funding' whole: 19000 to
+-- another wallet, and 1000 of fee. With the id of a payment from that
+-- coin as the one it replaces, it is a replacement of that payment.
+replacementOfFunding :: TxSignData
+replacementOfFunding = TxSignData (spendingTx [(txHash funding, 0)] [(otherAddr 3, 19000)]) [funding] [legacyPath (Deriv :/ idx 0 :/ idx 0)] [] Nothing Nothing [] noLabel
+
+-- | A command that ends while it waits for the store to list a
+-- transaction: how the store of the command behaves, and what the end
+-- left pending in the pool of the account, by the flags of each
+-- transaction. The store lists no transaction. Asked whether it lists
+-- one, it first undoes what the command has not saved, as the end of
+-- the command would, and notes what is pending then. What the test
+-- prepared so far is saved here: only the work of the command is undone.
+endingAtListing :: DBAccountId -> ExceptT String (DB IO) (Store -> Store, IO [Maybe (TxHash, Bool, Bool, Bool)])
+endingAtListing accId = do
+  lift transactionSave
+  runInIO <- lift askRunInIO
+  left <- liftIO $ newIORef []
+  let ended = do
+        transactionUndo
+        held <- runExceptT (pendingOf accId Nothing Nothing)
+        liftIO $ writeIORef left (either (const []) (map pendingFlags) held)
+  return (\store -> store {storeTransactions = \_ -> liftIO (runInIO ended) >> return []}, readIORef left)
 
 -- | The pool an account is a part of: what its portfolio holds on its
 -- network
@@ -1115,6 +1141,46 @@ sendingSpec =
             sendPending (const (refusingToPublish "The store at https://api.haskoin.com/ refused the transaction: The fee is too low" (toStore emptyStore))) withoutAsking pendingHash
         ((pendingFlags <$>) <$> pendingOf accId Nothing Nothing)
           `dbShouldBeE` [Just ((pendingHash, True, False, False))]
+    it "records nothing when the transaction did not get to the store" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        (pendingHash, _) <- signedPending cfg accId
+        lift $
+          dbShouldFailWith "The store at https://api.haskoin.com/ could not be reached: the connection failed" $
+            sendPending (const (failingToPublish "The store at https://api.haskoin.com/ could not be reached: the connection failed" (toStore emptyStore))) withoutAsking pendingHash
+        ((pendingFlags <$>) <$> pendingOf accId Nothing Nothing)
+          `dbShouldBeE` [Just ((pendingHash, True, False, False))]
+    -- The request went, and the answer was lost: the store may have
+    -- taken the transaction, so the wallet cannot call it not sent
+    it "marks it online when the request went and no answer says that the store took it, and stores its raw transaction" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        (pendingHash, signed) <- signedPending cfg accId
+        _ <- sendPending (const (maybePublishing "The store at https://api.haskoin.com/ could not be reached: it did not answer in time" (toStore emptyStore))) withoutAsking pendingHash
+        ((pendingFlags <$>) <$> pendingOf accId Nothing Nothing)
+          `dbShouldBeE` [Just ((pendingHash, True, True, False))]
+        lift (hasRawTx (txHash (txSignDataTx signed))) `dbShouldBeE` True
+    it "says that the store does not list it, with what hw got instead of an answer, when no answer says that the store took it" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        (pendingHash, _) <- signedPending cfg accId
+        (_, _, listing) <- sendPending (const (maybePublishing "The store at https://api.haskoin.com/ could not be reached: it did not answer in time" (toStore emptyStore))) withoutAsking pendingHash
+        liftIO $ listing `shouldBe` NotListed "The store at https://api.haskoin.com/ could not be reached: it did not answer in time. The transaction may have been handed to the network all the same"
+    -- The answer alone was lost
+    it "says that the store lists it, when no answer says that the store took it and the store lists it" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        (pendingHash, signed) <- signedPending cfg accId
+        (_, _, listing) <- sendPending (const (maybePublishing "The store at https://api.haskoin.com/ could not be reached: it did not answer in time" (toStore (storeKnowing signed)))) withoutAsking pendingHash
+        liftIO $ listing `shouldBe` Listed
+    -- The wait lasts seconds, and the transaction has left by then
+    it "has saved that the transaction was sent before it waits for the store to list it" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        (pendingHash, _) <- signedPending cfg accId
+        (ending, leftPending) <- endingAtListing accId
+        _ <- sendPending (const (ending (toStore emptyStore))) withoutAsking pendingHash
+        liftIO $ leftPending `shouldReturn` [Just (pendingHash, True, True, False)]
     it "sends nothing when the store is not healthy" $
       inDatabaseE $ do
         (accId, _) <- testNewAcc
@@ -1177,14 +1243,14 @@ sendingSpec =
     it "gives up after the asks it is allowed" $ do
       asks <- newIORef 0
       let tx = spendingTx [(fakeTxHash 1, 0)] [(otherAddr 0, 8000)]
-      runExceptT (broadcastWith 1000 2000 (countingAsks asks (toStore emptyStore)) tx)
-        `shouldReturn` Right (NotListed "The transaction was handed to the network but the store has not seen it after 10 seconds")
+      listingWithin 1000 2000 (countingAsks asks (toStore emptyStore)) Taken tx
+        `shouldReturn` NotListed "The transaction was handed to the network but the store has not seen it after 10 seconds"
       readIORef asks `shouldReturn` 3
     it "sees the transaction on the first ask" $ do
       asks <- newIORef 0
       let tsd = TxSignData (spendingTx [(fakeTxHash 1, 0)] [(otherAddr 0, 8000)]) [] [] [] Nothing Nothing [] noLabel
-      runExceptT (broadcastWith 1000 2000 (countingAsks asks (toStore (storeKnowing tsd))) (txSignDataTx tsd))
-        `shouldReturn` Right Listed
+      listingWithin 1000 2000 (countingAsks asks (toStore (storeKnowing tsd))) Taken (txSignDataTx tsd)
+        `shouldReturn` Listed
       readIORef asks `shouldReturn` 1
 
 sendingFileSpec :: Spec
@@ -1240,19 +1306,61 @@ sendingFileSpec =
         lift $
           dbShouldFailWith "The transaction is pending on another network" $
             sendSigned cfg (const (toStore emptyStore)) withoutAsking Nothing (Just bch) signed
-    it "hands a transaction the wallet does not hold to the store of the given network, and records nothing" $
+    -- The payment is built but never held, as a file prepared elsewhere
+    -- would be. The sync that follows the sending retires it, which
+    -- brings it into the history.
+    it "hands a transaction the wallet does not hold to the store of the given network, and answers as for one it does not hold when the store lists it" $
       inDatabaseE $ do
         (accId, _) <- testNewAcc
-        -- The payment is built but never held, as a file prepared elsewhere
-        -- would be: the next sync catches up with it
         unsigned <- unsignedPayment cfg accId
         (signed, _) <- liftEither $ signWalletTx btc unsigned [(Bip44, testAccountKey)]
         published <- liftIO $ newIORef []
-        (sent, _) <- sendSigned cfg (const (notingPublished published (toStore (storeKnowing signed)))) withoutAsking Nothing (Just btc) signed
+        (sent, listing) <- sendSigned cfg (const (notingPublished published (toStore (storeKnowing signed)))) withoutAsking Nothing (Just btc) signed
+        liftIO $ listing `shouldBe` Listed
         liftIO $ case sent of
           SentOutside net txid -> (net.name, txid) `shouldBe` ("btc", txHash (txSignDataTx signed))
           SentPending _ _ -> expectationFailure "A transaction the wallet does not hold was sent as pending"
         liftIO $ readIORef published `shouldReturn` [txSignDataTx signed]
+    -- The wait lasts seconds, and the transaction has left by then: a
+    -- command that ends there must not leave its coin free
+    it "has saved a transaction of the wallet that it does not hold as pending and sent before it waits for the store to list it" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        unsigned <- unsignedPayment cfg accId
+        (signed, _) <- liftEither $ signWalletTx btc unsigned [(Bip44, testAccountKey)]
+        (ending, leftPending) <- endingAtListing accId
+        _ <- sendSigned cfg (const (ending (toStore emptyStore))) withoutAsking Nothing (Just btc) signed
+        liftIO $ leftPending `shouldReturn` [Just (nosigHash (txSignDataTx signed), True, True, False)]
+    -- The other payment spends the coin of the file, which holds it
+    -- first: the file cannot become pending beside it
+    it "has saved that the pending payment whose coin the file spends is in conflict before it waits for the store to list the file" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        unsigned <- unsignedPayment cfg accId
+        (signed, _) <- liftEither $ signWalletTx btc unsigned [(Bip44, testAccountKey)]
+        other <- importTo accId =<< payment cfg accId [] (otherAddr 1) 7000
+        (ending, leftPending) <- endingAtListing accId
+        _ <- sendSigned cfg (const (ending (toStore emptyStore))) withoutAsking Nothing (Just btc) signed
+        liftIO $ leftPending `shouldReturn` [Just (other, False, False, True)]
+    -- The request went, and the answer was lost
+    it "keeps as pending and sent a transaction of the wallet that it does not hold, when no answer says that the store took it" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        unsigned <- unsignedPayment cfg accId
+        (signed, _) <- liftEither $ signWalletTx btc unsigned [(Bip44, testAccountKey)]
+        (sent, listing) <- sendSigned cfg (const (maybePublishing "The store at https://api.haskoin.com/ could not be reached: it did not answer in time" (toStore emptyStore))) withoutAsking Nothing (Just btc) signed
+        liftIO $ listing `shouldBe` NotListed "The store at https://api.haskoin.com/ could not be reached: it did not answer in time. The transaction may have been handed to the network all the same"
+        liftIO $ case sent of
+          SentPending _ info -> pendingFlags info `shouldBe` Just ((nosigHash (txSignDataTx signed), True, True, False))
+          SentOutside _ _ -> expectationFailure "A transaction of the wallet that the store may have taken was not kept"
+    it "keeps nothing of a transaction the wallet does not hold when the transaction did not get to the store" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        unsigned <- unsignedPayment cfg accId
+        (signed, _) <- liftEither $ signWalletTx btc unsigned [(Bip44, testAccountKey)]
+        lift $
+          dbShouldFailWith "The store at https://api.haskoin.com/ could not be reached: the connection failed" $
+            sendSigned cfg (const (failingToPublish "The store at https://api.haskoin.com/ could not be reached: the connection failed" (toStore emptyStore))) withoutAsking Nothing (Just btc) signed
         pendingOf accId Nothing Nothing `dbShouldBeE` []
         lift (hasRawTx (txHash (txSignDataTx signed))) `dbShouldBeE` False
     -- The network may have the payment, and the wallet would have no
@@ -1306,6 +1414,19 @@ sendingFileSpec =
         ((.pendingTxData.txSignDataReplaces) <$> requirePendingTx pendingHash) `dbShouldBeE` []
         (pendingFlags <$> (requirePendingTx otherHash >>= pendingSummary))
           `dbShouldBeE` Just (otherHash, False, False, False)
+    -- The pending payment spends the coin of 20000 and was sent. The file
+    -- spends that coin whole, 19000 to another wallet, and names the
+    -- payment as replaced: a replacement made on another computer. Left
+    -- pending, the payment would be sent again by the sync.
+    it "retires the pending payment that such a transaction replaces, as a sending by its hash does" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        (paidHash, paid) <- signedPending cfg accId
+        lift (setPendingTxOnline paidHash) `dbShouldBeE` 1
+        (signed, _) <- liftEither $ signWalletTx btc replacementOfFunding {txSignDataReplaces = [txHash (txSignDataTx paid)]} [(Bip44, testAccountKey)]
+        _ <- sendSigned cfg (const (toStore emptyStore)) withoutAsking Nothing (Just btc) signed
+        ((pendingFlags <$>) <$> pendingOf accId Nothing Nothing)
+          `dbShouldBeE` [Just (nosigHash (txSignDataTx signed), True, True, False)]
     -- The payment is never held, as a file prepared elsewhere: its nosigHash
     -- is that of its transaction
     it "gives the step before sending a transaction the wallet does not hold, on the network of its file" $
@@ -2002,7 +2123,10 @@ rivalsSpec :: Spec
 rivalsSpec =
   describe "The pending transactions that hold a coin of a transaction read from a file" $ do
     let cfg = newConfig
-        ofFile = TxSignData (spendingTx [(txHash funding, 0)] [(otherAddr 3, 19000)]) [funding] [legacyPath (Deriv :/ idx 0 :/ idx 0)] [] Nothing Nothing [] noLabel
+        ofFile = replacementOfFunding
+        -- Another transaction that spends the coin whole: 18000 to
+        -- another wallet
+        thirdOfFunding = replacementOfFunding {txSignDataTx = spendingTx [(txHash funding, 0)] [(otherAddr 4, 18000)]}
         rivalsOf accId tsd = do
           pool <- poolOf accId
           info <- fillRivals btc (Just pool) tsd =<< txInfoOf pool tsd
@@ -2039,6 +2163,27 @@ rivalsSpec =
         (accId, _) <- testNewAcc
         (_, signed) <- signedPending cfg accId
         rivalsOf accId ofFile {txSignDataReplaces = [txHash (txSignDataTx signed)]} `dbShouldBeE` []
+    -- The payment fecdc9bb was sent, and bumpfee left its replacement
+    -- pending: the replacement is sent after the payment, in its place
+    it "leave out a pending transaction that names the transaction of the file as the one it replaces" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        (pendingHash, signed) <- signedPending cfg accId
+        lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
+        _ <- importTo accId ofFile {txSignDataReplaces = [txHash (txSignDataTx signed)]}
+        rivalsOf accId signed `dbShouldBeE` []
+    -- The payment fecdc9bb was sent, and its replacement 56d55883 is
+    -- pending: both spend the coin of the file, a third transaction
+    it "are every pending transaction that spends the coin: a payment that was sent, then its pending replacement" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        (pendingHash, signed) <- signedPending cfg accId
+        lift (setPendingTxOnline pendingHash) `dbShouldBeE` 1
+        _ <- importTo accId ofFile {txSignDataReplaces = [txHash (txSignDataTx signed)]}
+        rivalsOf accId thirdOfFunding
+          `dbShouldBeE` [ (OutPoint (txHash funding) 0, True, "fecdc9bb", Nothing, SpendsCoin, True),
+                          (OutPoint (txHash funding) 0, True, "56d55883", Nothing, SpendsCoin, False)
+                        ]
     -- The sweep is of the second wallet, and the payment of portfolio0 of
     -- the first, which pendingtxs of the second does not list
     it "name the portfolio of a pending transaction of another portfolio than the one of the file" $

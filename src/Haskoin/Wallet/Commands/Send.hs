@@ -125,12 +125,15 @@ data Agreement
 -- the transaction before they asked for the mnemonic, and typing the
 -- mnemonic was the answer.
 --
--- A sending fails in two ways. The store did not take the transaction:
--- it stays as it was, signed and not sent. Or the store took it and does
--- not list it within the wait ('Haskoin.Wallet.Store.NotListed'): the
--- network may have it, so the wallet keeps it marked as sent, and the
--- failure says that it may still be confirmed (@mayStillConfirm@). A
--- user who read \"not sent\" there paid again from other coins.
+-- A sending fails in two ways. The transaction cannot have left: the
+-- store was not reached, or said that it did not publish it
+-- ('Haskoin.Wallet.Store.handOver'). It stays as it was, signed and not
+-- sent. Or the store took it, or may have taken it when the request went
+-- and no answer came back, and does not list it within the wait
+-- ('Haskoin.Wallet.Store.NotListed'): the network may have it, so the
+-- wallet keeps it marked as sent, and the failure says that it may still
+-- be confirmed (@mayStillConfirm@). A user who read \"not sent\" there
+-- paid again from other coins.
 --
 -- Once the user agreed to broadcast, what the wallet holds of the
 -- transaction is saved ('keepSoFar'), and a sending that fails says what
@@ -205,18 +208,18 @@ sendTxRead cfg storeOn choice agreement givenM (TxFileRead (TxFile netM tsd _ _)
     sayingWhatIsLeft held
       | agreement == AgreedBeforeSecret = withExceptT (`followedBy` whatIsLeft held)
       | otherwise = id
-    -- What a sending that the store did not take leaves, after the user
-    -- agreed to it. A transaction the wallet does not hold is of a file,
-    -- but for the sweep of the command sweep, which has none.
+    -- What a sending that cannot have left the computer leaves, after
+    -- the user agreed to it. A transaction the wallet does not hold is of
+    -- a file, but for the sweep of the command sweep, which has none.
     whatIsLeft held
       | held = keptNote signedTx
       | agreement == AgreedBeforeSecret = sweepNotKept
       | otherwise = ". " <> fileUnchanged
-    -- What the user must know of a transaction that the store took and
-    -- does not list, and what the wallet holds of it. One of the wallet
-    -- must not be paid a second time from other coins. One from outside
-    -- spends no coin of the wallet, and a sweep that is built again
-    -- spends the same coins.
+    -- What the user must know of a transaction that the store took, or
+    -- may have taken, and does not list, and what the wallet holds of it.
+    -- One of the wallet must not be paid a second time from other coins.
+    -- One from outside spends no coin of the wallet, and a sweep that is
+    -- built again spends the same coins.
     mayStillConfirm = \case
       SentPending _ _ -> ". It may still be confirmed, so do not pay again" <> sentNote signedTx
       SentOutside _ _
@@ -245,10 +248,11 @@ keptNote signedTx =
   where
     short = shortHashText (txHash signedTx)
 
--- | What a sending adds about a transaction that the store took and does
--- not list, which the wallet holds as pending and sent: the sync follows
--- it from here, and deletetx gives it up, after a question that says what
--- that may cost ('Haskoin.Wallet.Commands.Deletion.deleteTxNotice')
+-- | What a sending adds about a transaction that the store took, or may
+-- have taken, and does not list, which the wallet holds as pending and
+-- sent: the sync follows it from here, and deletetx gives it up, after a
+-- question that says what that may cost
+-- ('Haskoin.Wallet.Commands.Deletion.deleteTxNotice')
 sentNote :: Tx -> String
 sentNote signedTx =
   ". The transaction stays pending as sent: sync looks for it and sends it again, and deletetx "

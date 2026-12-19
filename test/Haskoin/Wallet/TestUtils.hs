@@ -1880,10 +1880,16 @@ unreachableHost store = store {storeHealth = throwError (Unreachable "https://ap
 refusingToPublish :: String -> Store -> Store
 refusingToPublish message store = store {storePublish = \_ -> throwError (NotPublished message)}
 
--- | The store, giving no answer about a transaction handed to it, with the
--- message given: a store that hw could not reach, for instance
+-- | The store, never handed the transaction, with the message given: a
+-- store that hw could not reach, for instance
 failingToPublish :: String -> Store -> Store
 failingToPublish message store = store {storePublish = \_ -> throwError (PublishFailed message)}
+
+-- | The store, which may have taken a transaction handed to it and gave
+-- no answer that says so, with the message given: a store that did not
+-- answer in time, for instance
+maybePublishing :: String -> Store -> Store
+maybePublishing message store = store {storePublish = \_ -> throwError (MaybePublished message)}
 
 -- | The store, noting every transaction handed to it for the network
 notingPublished :: IORef [Tx] -> Store -> Store

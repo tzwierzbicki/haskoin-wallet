@@ -110,7 +110,7 @@ inOneCommandDetails h =
           "Once the transaction is signed, the wallet keeps it as a pending transaction, before anything leaves the computer.",
           "If the sending then fails, for example when no node accepts the transaction, " <> name <> " says why. The transaction stays signed and pending, as it is after signtx.",
           "broadcast sends it again by its txid, and deletetx deletes it and frees its coins.",
-          "When the server took the transaction and does not list it, the network may have it: " <> name <> " fails, the transaction stays pending as sent, and you must not pay again.",
+          "When the server took the transaction, or may have, and does not list it, the network may have it: " <> name <> " fails, the transaction stays pending as sent, and you must not pay again.",
           "The help of broadcast explains what the server answers, and how long it waits."
         ],
       unwords
@@ -190,6 +190,11 @@ may hold it, or the server may be late. So do not pay again. hw marks the
 transaction as sent, and `sync` looks for it and sends it again. With
 --input, a transaction of a portfolio that the wallet did not hold becomes a
 pending transaction then, marked as sent, so that it holds its coins.
+
+The same goes when hw sent the transaction and got no answer that it can
+read, as from a server that is too slow: the server may have taken the
+transaction. broadcast then fails with what it got in place of an answer,
+unless the server lists the transaction after all.
 
 Nothing is lost when the sending fails after you agreed to it: a server that
 cannot be reached, a node that refuses. The failure ends with what the wallet

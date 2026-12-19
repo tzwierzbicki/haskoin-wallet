@@ -679,7 +679,7 @@ notSentSpec = do
   -- takes it the second time
   describe "A sweep into a portfolio that sweep signed and could not send" $
     it "is sent by broadcast once the store takes it" $
-      withChainNotPublishingAtFirst (PublishFailed "the store has no node") oldKeyChain $ \home chain -> do
+      withChainNotPublishingAtFirst (PublishFailed "the store is busy") oldKeyChain $ \home chain -> do
         sweep <- withKeys home
         _ <- hwJson home sweep ["y"]
         txid <- txidOf =<< onePendingTx home
@@ -710,6 +710,19 @@ notSentSpec = do
         sweep <- outside home
         _ <- hwJson home sweep ["y"]
         (txsOf <$> hwJson home ["pendingtxs"] []) `shouldReturn` Right []
+
+    -- The request went, and the store answers a server error: its node
+    -- gave it no answer, and may have the sweep
+    it "says that the sweep may still be confirmed, when the store may have taken it with no answer that says so, then that nothing is kept and to run sweep again" $
+      withChainNotPublishing (MaybePublished "the node gave no answer") oldKeyChain $ \home _ -> do
+        sweep <- outside home
+        failure <- errorOf <$> hwJson home sweep ["y"]
+        failure
+          `shouldSatisfy` either
+            (const False)
+            ( Text.isSuffixOf
+                " failed while it handed the transaction to its node. The transaction may have been handed to the network all the same. It may still be confirmed. The wallet keeps nothing of a sweep that pays none of its portfolios: run sweep again to send it"
+            )
 
     -- The store took the sweep, so the network may have it. A sweep
     -- built again takes the same coins: only one of the two can confirm.

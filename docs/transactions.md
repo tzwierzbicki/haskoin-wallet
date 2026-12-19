@@ -423,7 +423,8 @@ Lists the pending transactions of every portfolio of every wallet. A pending
 transaction is one that you prepared, signed, or sent, and that no sync has
 seen on the network yet. The command that sends a transaction syncs the
 wallet right away, so a sent transaction stays in this list only when that
-sync failed, or when the server took the transaction and does not list it.
+sync failed, or when the server took the transaction, or may have taken it,
+and does not list it.
 A payment of the wallet is in this list again, marked as sent, when the
 server stopped listing it before a block held it:
 [`sync`](wallets-and-portfolios.md#hw-sync) keeps it pending and sends it again.
