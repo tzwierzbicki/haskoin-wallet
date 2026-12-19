@@ -16,11 +16,11 @@ import Data.Aeson.Types (Parser)
 import Data.Bits (shiftR, (.&.))
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Lazy as BL
-import Data.Char (GeneralCategory (..), generalCategory, isAlpha, isAlphaNum, isAscii, isSpace)
+import Data.Char (GeneralCategory (..), generalCategory, isAlpha, isAlphaNum, isAscii, isDigit, isHexDigit, isSpace)
 import Data.Int (Int64)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
-import Data.Maybe (isJust, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Text (Text)
 import qualified Data.Text as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
@@ -173,6 +173,28 @@ escapeOf c = case c of
     code = fromEnum c
     hexDigits width = let digits = showHex code "" in replicate (width - length digits) '0' <> digits
 
+-- | The escape that 'visibleText' writes ('escapeOf') at the start of the
+-- text, if one is there: \n, \r, \t, or \x, \u or \U and 2, 4 or 8
+-- hexadecimal digits. A backslash the user typed followed by such letters
+-- reads as one too.
+escapeAtStart :: Text -> Maybe Text
+escapeAtStart text = case Text.unpack (Text.take 2 text) of
+  ['\\', c]
+    | c `elem` ("nrt" :: String) -> Just (Text.take 2 text)
+    | Just count <- lookup c [('x', 2), ('u', 4), ('U', 8)],
+      let digits = Text.take count (Text.drop 2 text),
+      Text.length digits == count && Text.all isHexDigit digits ->
+        Just (Text.take (2 + count) text)
+  _ -> Nothing
+
+{- Files of the user -}
+
+-- | A text without the byte order mark that some editors of Windows write
+-- at the start of a file of UTF-8. No one sees it, and a reader of the
+-- text would take it for a part of the first word.
+withoutByteOrderMark :: Text -> Text
+withoutByteOrderMark text = fromMaybe text (Text.stripPrefix "\xFEFF" text)
+
 {- Errors -}
 
 -- | The result of an IO action that may fail, as an error of the monad
@@ -242,9 +264,9 @@ isAsciiAlphaNum c = isAscii c && isAlphaNum c
 -- | Whether a word of an error may be a private key, valid or not, which
 -- the error must not show ('hidingSecrets'): a key in WIF or a minikey
 -- ('hasSecKeyForm'), a key in WIF with one character lost or added, or an
--- extended private key with one character mistyped, lost or added. Such a
--- key is the key all the same, found again in moments against its
--- checksum.
+-- extended private key with one character mistyped, lost or added, or a
+-- key that BIP 38 encrypted with a passphrase. Such a key is the key all
+-- the same, found again in moments against its checksum.
 --
 -- An extended private key is the master key that hw takes in place of the
 -- mnemonic and prints with --show-master-key, or the key of an account.
@@ -254,15 +276,21 @@ isAsciiAlphaNum c = isAscii c && isAlphaNum c
 -- Vprv on a test network. No address, hash or path starts so, and an
 -- extended public key starts with pub after its first letter.
 --
+-- BIP 38 writes a key encrypted with a passphrase in 58 characters that
+-- start with 6P, as a paper wallet often holds it. hw does not read it,
+-- so its owner meets a refusal. A passphrase is often weak. No address
+-- starts with a 6, and no hash holds a P.
+--
 -- These longer forms are for the error alone. The refusals that tell a
 -- user what to do with a key ('secKeyNotAddress') know the exact forms of
 -- 'hasSecKeyForm', since their advice is for those keys.
 isSecretWord :: Text -> Bool
-isSecretWord word = Text.all isAsciiAlphaNum word && (hasSecKeyForm word || wif || extended)
+isSecretWord word = Text.all isAsciiAlphaNum word && (hasSecKeyForm word || wif || extended || encrypted)
   where
     wif = (first `elem` ["5", "9"] && near 51) || (first `elem` ["K", "L", "c"] && near 52)
     first = Text.take 1 word
     extended = Text.take 4 word `elem` ["xprv", "tprv", "yprv", "zprv", "Yprv", "Zprv", "uprv", "vprv", "Uprv", "Vprv"] && near 111
+    encrypted = Text.take 2 word == "6P" && near 58
     near len = abs (Text.length word - len) <= 1
 
 -- | Whether a word is one of the words of a mnemonic of BIP39 or of a
@@ -284,23 +312,29 @@ isSeedWord word = lower `Map.member` wordListMap || lower `Map.member` slip39Wor
 --
 -- The words looked at for a key are the runs of letters and digits, so
 -- that a key is found with punctuation against it, as in KEY:0 or in
--- quotes.
+-- quotes. The error has written out the hidden characters of a text it
+-- quotes ('visibleText'), so each escape is a piece of its own
+-- ('secretPieces'): its letters are no part of a key or of a word. A line
+-- of a file saved with a byte order mark starts with \ufeff, and a file
+-- of columns has \t between them.
 --
 -- A mnemonic is 12 words or more in a row, each of the list of BIP39 or
--- of SLIP-39 ('isSeedWord'), with spaces alone between them: 12 words for
--- the smallest mnemonic of BIP39, and 20 or 33 for a share of SLIP-39. The
--- sentences of hw have 6 such words in a row at most, since \"the\", \"a\"
--- and \"is\" are of neither list. A word that is mistyped, or of neither
--- list, cuts the run: a part of fewer than 12 words is shown. A word of the
--- list that hw writes against the mnemonic, with a space alone between
--- them, is taken with it. A looser rule would take more of the sentence.
+-- of SLIP-39 ('isSeedWord'), with a gap between two words that holds
+-- white space or an escape, and at most a comma and the number of the
+-- next word ('seedGap'): 12 words for the smallest mnemonic of BIP39, and
+-- 20 or 33 for a share of SLIP-39. The sentences of hw have 6 such words
+-- in a row at most, since \"the\", \"a\" and \"is\" are of neither list. A
+-- word that is mistyped, or of neither list, cuts the run: a part of fewer
+-- than 12 words is shown. A word of the list that hw writes against the
+-- mnemonic is taken with it. A looser rule would take more of the
+-- sentence.
 hidingSecrets :: Text -> Text
-hidingSecrets = hidingKeys . Text.concat . hidingMnemonics . Text.groupBy (\one other -> isAsciiLetter one == isAsciiLetter other)
+hidingSecrets = hidingKeys . Text.concat . hidingMnemonics . secretPieces isAsciiLetter
   where
-    hidingKeys = Text.concat . map hiddenKey . Text.groupBy (\one other -> isAsciiAlphaNum one == isAsciiAlphaNum other)
-    hiddenKey run
-      | isSecretWord run = "(a private key, not shown)"
-      | otherwise = run
+    hidingKeys = Text.concat . map hiddenKey . secretPieces isAsciiAlphaNum
+    hiddenKey piece
+      | isSecretWord piece = "(a private key, not shown)"
+      | otherwise = piece
     -- The pieces of the text, runs of letters and runs of other
     -- characters, with each mnemonic replaced. A run of fewer than 12
     -- words is passed over by its first word, so a word is looked at 12
@@ -312,9 +346,9 @@ hidingSecrets = hidingKeys . Text.concat . hidingMnemonics . Text.groupBy (\one 
     -- The number of words of the run of seed words at the start of the
     -- pieces, and the pieces after it
     seedRun (word : rest)
-      | isSeedWord word = case rest of
-          gap : more
-            | Text.all isSpace gap,
+      | isSeedWord word = case break (Text.all isAsciiLetter) rest of
+          (gap, more)
+            | seedGap gap,
               (count, after) <- seedRun more,
               count > 0 ->
                 (count + 1, after)
@@ -322,16 +356,44 @@ hidingSecrets = hidingKeys . Text.concat . hidingMnemonics . Text.groupBy (\one 
     seedRun pieces = (0, pieces)
     isAsciiLetter c = isAscii c && isAlpha c
 
+-- | The text of an error in pieces, as 'hidingSecrets' reads it: each
+-- escape that 'visibleText' wrote is a piece of its own
+-- ('escapeAtStart'), and the rest is in runs of characters on the same
+-- side of the test.
+secretPieces :: (Char -> Bool) -> Text -> [Text]
+secretPieces inRun text = case (escapeAtStart text, Text.uncons text) of
+  (Just escape, _) -> escape : secretPieces inRun (Text.drop (Text.length escape) text)
+  (Nothing, Just (c, rest)) ->
+    let (run, after) = Text.span (\d -> d /= '\\' && inRun d == inRun c) rest
+     in Text.cons c run : secretPieces inRun after
+  (Nothing, Nothing) -> []
+
+-- | Whether the pieces between two words of the lists of seed words keep
+-- them in one mnemonic: white space and escapes, with at most a comma and
+-- the number of the next word, one or two digits and a full stop, a
+-- parenthesis or a colon. newportfolio shows a mnemonic so, a number before
+-- each word (1. snow  2. senior), and a list may have commas.
+seedGap :: [Text] -> Bool
+seedGap pieces = not (null pieces) && numberOrNone (fromMaybe marks (Text.stripPrefix "," marks))
+  where
+    marks = Text.filter (not . isSpace) (Text.concat (filter (\piece -> escapeAtStart piece /= Just piece) pieces))
+    numberOrNone mark = Text.null mark || (Text.length number `elem` [1, 2] && Text.all isDigit number && Text.takeEnd 1 mark `elem` [".", ")", ":"])
+      where
+        number = Text.dropEnd 1 mark
+
 -- | The addresses of a text, as an --address-file holds them: every
 -- word that is an address of the network, on any line, as 'wordsOfLines'
--- reads them. A line with no address is named by its number and its text,
--- or by its number alone when it holds a private key ('hasSecKeyForm'),
--- which the error would bring from the file to the screen.
+-- reads them, after a byte order mark ('withoutByteOrderMark'). A line
+-- with no address is named by its number and its text, or by its number
+-- alone when it holds a private key ('hasSecKeyForm'), which the error
+-- would bring from the file to the screen. A key is looked for between
+-- white space and the characters that the error writes as an escape
+-- ('isHidden'), as a space of no width.
 parseAddresses :: Network -> Text -> Either String [Address]
-parseAddresses net = wordsOfLines noAddress (textToAddr net)
+parseAddresses net = wordsOfLines noAddress (textToAddr net) . withoutByteOrderMark
   where
     noAddress number line
-      | any hasSecKeyForm (Text.words line) =
+      | any hasSecKeyForm (Text.split (\c -> isSpace c || isHidden c) line) =
           "Line " <> show number <> " holds a private key, not an address. Give the keys with --key-file, or the address of the key in the --address-file"
       | otherwise = "No address on line " <> show number <> ": " <> Text.unpack (visibleText line)
 

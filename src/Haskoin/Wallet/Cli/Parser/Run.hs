@@ -84,8 +84,9 @@ runProgram program = do
         HelpAsked -> leaveWithHelp args stdout ExitSuccess (helpOf (commandWord (programValueOptions program) args))
         -- The shell asked what completes a word: optparse-applicative
         -- answers, and hw leaves. No command line makes it print a script:
-        -- 'requestOf' finds each script option before the parser sees it,
-        -- and any other place of one is refused by the parser.
+        -- 'requestOf' finds each script option before the parser sees it.
+        -- Anywhere else, one is the value of an option, an argument after
+        -- --, or an option the command does not have, which is refused.
         Completion completion -> do
           answer <- O.execCompletion completion =<< getProgName
           putStr (unlines (map offered (filter completes (offeredOnce (lines answer)))))
@@ -130,7 +131,7 @@ runProgram program = do
     leaveWithHelp :: [String] -> Handle -> ExitCode -> (Output -> Doc Style) -> IO a
     leaveWithHelp args h code doc = do
       output <- outputOf h
-      pager <- pagerCommand h (pagerOff program.noPagerName args)
+      pager <- pagerCommand h (pagerOff program args)
       _ <- withPager (Paged {pagedOn = h, pagedName = "help", pagedSecure = False, pagedAgain = False}) pager (const (return WrappedLines)) (\write -> write (doc output))
       exitWith code
 
@@ -246,30 +247,52 @@ data Request
 -- as the version is, with the name to run hw by as the next word or
 -- typed against the option: --bash-completion-script=hw. After them the
 -- word is an argument: verifymsg -- ADDRESS --bash-completion-script x
--- checks a signature.
+-- checks a signature. A script option that is the value of an option is
+-- that value too: hw --unit --bash-completion-script=x txs names a unit,
+-- which the parser refuses.
 requestOf :: Program cmd opts -> [String] -> Request
 requestOf program args
   | null args = HelpOf Nothing
-  | Just name <- bashScriptName programWords = BashScript name
-  | Just name <- fishScriptName programWords = FishScript name
-  | Just name <- zshScriptName programWords = ZshScript name
-  -- The shell completes the words typed so far, --help among them maybe
-  | any isCompletion args = Parse
+  | Just request <- scriptRequest (splitAtCommand (map fst scriptRequests <> globals) args).optionsBefore = request
+  -- The shell completes the words typed so far, --help among them maybe.
+  -- Its script passes the index of the word first.
+  | any isCompletion options = Parse
   | typed ["-h", "--help"] = HelpOf command
   | typed ["--version"] && isNothing command = Version
   | otherwise = Parse
   where
-    typed names = any (`elem` names) (optionWords program args)
-    command = commandWord (programValueOptions program) args
-    -- The name the script option takes is no command
-    programWords = takeWhile (/= "--") (fst (splitAtCommand (scriptOptions <> programValueOptions program) args))
+    options = optionWords program args
+    typed names = any (`elem` names) options
+    command = commandWord globals args
+    globals = programValueOptions program
 
--- | Whether the arguments turn the pager off: the option of the long name
--- given is among them, before a --. A help is shown before the options
--- are parsed, so it finds the option here. After a --, the word is an
--- argument of the command, as --help is there.
-pagerOff :: String -> [String] -> Bool
-pagerOff longName args = ("--" <> longName) `elem` takeWhile (/= "--") args
+-- | The options that ask for the script of a shell, each with its request
+scriptRequests :: [(String, String -> Request)]
+scriptRequests =
+  [ ("--bash-completion-script", BashScript),
+    ("--fish-completion-script", FishScript),
+    ("--zsh-completion-script", ZshScript)
+  ]
+
+-- | The script of a shell that options ask for, each with the word it
+-- takes for its value: the first script option among them, with the name
+-- after it or typed against it, as in --bash-completion-script=hw. The
+-- parser reads them in this order, and takes the word after the first
+-- for its name, whatever it starts with.
+scriptRequest :: [(String, Maybe String)] -> Maybe Request
+scriptRequest options = listToMaybe [request | (word, taken) <- options, Just request <- [requested word taken]]
+  where
+    requested word taken = case break (== '=') word of
+      (named, '=' : name) -> ($ name) <$> lookup named scriptRequests
+      _ -> lookup word scriptRequests <*> taken
+
+-- | Whether the arguments turn the pager off: the option of the program
+-- that does is among the words the parser may read as options
+-- (@optionWords@). A help is shown before the options are parsed, so it
+-- finds the option here. After a --, the word is an argument of the
+-- command, as --help is there, and so is the value of an option.
+pagerOff :: Program cmd opts -> [String] -> Bool
+pagerOff program args = ("--" <> program.noPagerName) `elem` optionWords program args
 
 -- | Whether the argument is one the completion script of
 -- optparse-applicative passes
@@ -331,19 +354,32 @@ valueNames program command = [name | row <- rows, Just _ <- [row.valueName], nam
 -- option nor the value of one of the options that take one. After --, no
 -- word is an option, so the first one is the command, as for the parser.
 commandWord :: [String] -> [String] -> Maybe String
-commandWord valueOptions = listToMaybe . snd . splitAtCommand valueOptions
+commandWord valueOptions = listToMaybe . (.fromCommand) . splitAtCommand valueOptions
 
--- | The arguments apart at the command named ('commandWord'): the words
--- before it, and the command with the words after it
-splitAtCommand :: [String] -> [String] -> ([String], [String])
+-- | The arguments apart at the command named ('commandWord'), as the
+-- parser reads them
+data AtCommand = AtCommand
+  { -- | The options before the command, each with the word it takes
+    -- for its value when it takes one
+    optionsBefore :: [(String, Maybe String)],
+    -- | Whether the separator -- ends the options. A -- that is the value
+    -- of an option ends nothing.
+    separated :: Bool,
+    -- | The command, and the words after it
+    fromCommand :: [String]
+  }
+
+-- | The arguments apart at the command named, with the options that take
+-- the next word for their value
+splitAtCommand :: [String] -> [String] -> AtCommand
 splitAtCommand valueOptions = go
   where
-    go ("--" : rest) = (["--"], rest)
+    go ("--" : rest) = AtCommand [] True rest
     go (word : rest)
-      | valueNext valueOptions word = before (word : take 1 rest) (go (drop 1 rest))
-      | "-" `isPrefixOf` word = before [word] (go rest)
-    go rest = ([], rest)
-    before words' (others, fromCommand) = (words' <> others, fromCommand)
+      | valueNext valueOptions word = withOption (word, listToMaybe rest) (go (drop 1 rest))
+      | "-" `isPrefixOf` word = withOption (word, Nothing) (go rest)
+    go rest = AtCommand [] False rest
+    withOption typed split = split {optionsBefore = typed : split.optionsBefore}
 
 -- | Whether the word is an option that takes the next word for its value,
 -- as the parser reads it: --unit, -u, or -ju, a switch and -u typed as
@@ -361,15 +397,16 @@ valueNext valueOptions word = case word of
 -- command, the options that take a value are those of the program, and
 -- after it those of the command too.
 optionWords :: Program cmd opts -> [String] -> [String]
-optionWords program args = case splitAtCommand globals args of
-  (before, word : after)
-    | "--" `notElem` before -> optionsIn globals before <> optionsIn (ofCommand word) after
-  (before, _) -> optionsIn globals before
+optionWords program args = map fst split.optionsBefore <> afterCommand
   where
-    globals = programValueOptions program
+    split = splitAtCommand (programValueOptions program) args
+    afterCommand = case split.fromCommand of
+      word : after | not split.separated -> optionsIn (ofCommand word) after
+      _ -> []
     ofCommand word = map nameText (valueNames program (commandNamed program word))
-    optionsIn valueOptions = go . takeWhile (/= "--")
+    optionsIn valueOptions = go
       where
+        go ("--" : _) = []
         go (word : rest) = word : go (if valueNext valueOptions word then drop 1 rest else rest)
         go [] = []
 

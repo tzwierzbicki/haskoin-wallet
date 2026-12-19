@@ -17,14 +17,10 @@
 -- @$(touch x)hw@ ran a command at each Tab.
 module Haskoin.Wallet.Cli.Parser.Completion
   ( bashScript,
-    bashScriptName,
     fishScript,
-    fishScriptName,
     zshScript,
-    zshScriptName,
     nameForBash,
     nameForFish,
-    scriptOptions,
     completionParts,
     keptByBash,
     completionArgs,
@@ -81,11 +77,6 @@ bashScript program name =
   where
     function = "_" <> program
 
--- | The name the arguments ask the script of bash to run the program by,
--- when they ask for the script
-bashScriptName :: [String] -> Maybe String
-bashScriptName = scriptNameAfter "--bash-completion-script"
-
 {- The script of fish -}
 
 -- | The script that has fish complete the program, printed for
@@ -113,11 +104,6 @@ fishScript program name =
   where
     function = "_" <> program
 
--- | The name the arguments ask the script of fish to run the program by,
--- when they ask for the script
-fishScriptName :: [String] -> Maybe String
-fishScriptName = scriptNameAfter "--fish-completion-script"
-
 {- The script of zsh -}
 
 -- | The script that has zsh complete the program, printed for
@@ -128,25 +114,6 @@ fishScriptName = scriptNameAfter "--fish-completion-script"
 -- quotes ('nameForBash': zsh reads them as bash does).
 zshScript :: String -> String -> String
 zshScript programName name = zshCompletionScript (nameForBash name) programName
-
--- | The name the arguments ask the script of zsh to run the program by,
--- when they ask for the script
-zshScriptName :: [String] -> Maybe String
-zshScriptName = scriptNameAfter "--zsh-completion-script"
-
--- | The options that ask for a script that hw writes, each followed by
--- the name to run hw by, or typed against it with an =
-scriptOptions :: [String]
-scriptOptions = ["--bash-completion-script", "--fish-completion-script", "--zsh-completion-script"]
-
--- | The name after the option that asks for a script, when the arguments
--- hold it: @--OPTION NAME@ or @--OPTION=NAME@
-scriptNameAfter :: String -> [String] -> Maybe String
-scriptNameAfter option (word : name : _) | word == option = Just name
-scriptNameAfter option (word : rest)
-  | Just name <- stripPrefix (option <> "=") word = Just name
-  | otherwise = scriptNameAfter option rest
-scriptNameAfter _ [] = Nothing
 
 {- The name of the program in a script -}
 

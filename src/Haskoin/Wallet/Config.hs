@@ -230,6 +230,7 @@ import Haskoin.Wallet.FileIO
 import Haskoin.Wallet.Indexer.Address (indexerAddress, indexerNetworks, runsIndexer)
 import Haskoin.Wallet.Keys (AccountKind (..), kindName, kindNamed, kindNames, networkNamed, portfolioNetworks)
 import Haskoin.Wallet.Tags (Tag, readTag, tagMaxLength, tagText)
+import Haskoin.Wallet.Util (withoutByteOrderMark)
 import qualified Network.HTTP.Client as HTTP
 import Numeric.Natural (Natural)
 import qualified System.Directory as D
@@ -1321,9 +1322,7 @@ readConfig dir = do
 -- takes it for a character out of place at line 1, column 1. A file
 -- that setconfig changes is written back without it.
 readConfigText :: FilePath -> IO (Either String Text)
-readConfigText file = fmap withoutMark <$> readTextFile file
-  where
-    withoutMark text = fromMaybe text (Text.stripPrefix "\xFEFF" text)
+readConfigText file = fmap withoutByteOrderMark <$> readTextFile file
 
 -- | The refusal of a configuration file that does not read, with where
 -- and why, as in "... could not be read, at line 12: the key ..."

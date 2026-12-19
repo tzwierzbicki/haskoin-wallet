@@ -175,8 +175,12 @@ form, even with a typo:
   a character lost or added. It starts with `xprv` or `tprv`, or with
   `yprv`, `zprv`, `Yprv`, `Zprv`, `uprv`, `vprv`, `Uprv` or `Vprv` as other
   wallets write it.
+- A private key that BIP 38 encrypted with a passphrase, as a paper wallet
+  may hold it: 58 characters that start with `6P`.
 - A mnemonic or a share of a backup: 12 words or more in a row, each a
-  word of the list of mnemonics or of shares.
+  word of the list of mnemonics or of shares. Between two words, there may
+  be spaces, tabs, line breaks, a comma, and the number of the next word,
+  as `newportfolio` shows a mnemonic: `1. snow  2. senior`.
 
 Two things are shown. `hw` cannot tell a key in 64 hexadecimal digits from
 the id of a transaction. And a mistyped word cuts a mnemonic in two: a part

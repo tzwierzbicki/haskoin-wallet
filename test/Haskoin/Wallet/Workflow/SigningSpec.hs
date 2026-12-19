@@ -778,6 +778,17 @@ foreignFileSpec =
         published <- inMempool <$> readIORef chain
         (spendsAndPays <$> published) `shouldBe` [paymentSent]
 
+    -- Some editors of Windows write U+FEFF, in UTF-8, at the start of a
+    -- file of text
+    it "in base64 text after a byte order mark is read like its bytes" $
+      withChain paidChain $ \home chain -> do
+        nosig <- paymentSigned home
+        _ <- answer home ["exporttx", nosig, home </> "signed.psbt"] []
+        BS.writeFile (home </> "signed.txt") . ("\xEF\xBB\xBF" <>) . (<> "\r\n") . Base64.encode =<< BS.readFile (home </> "signed.psbt")
+        _ <- answer home ["broadcast", "--input", home </> "signed.txt", "--yes"] []
+        published <- inMempool <$> readIORef chain
+        (spendsAndPays <$> published) `shouldBe` [paymentSent]
+
 {- The files of signtx, signsweep and broadcast -}
 
 -- | A payment of the test wallet to another wallet, unsigned

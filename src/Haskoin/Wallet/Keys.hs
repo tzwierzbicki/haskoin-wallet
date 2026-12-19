@@ -27,7 +27,7 @@ import qualified Data.Text as Text
 import Haskoin
 import Haskoin.Crypto.Keys.Slip39 (EncryptedMasterSecret, decryptMasterSecret)
 import Haskoin.Wallet.Testnet3 (btcTestnet3)
-import Haskoin.Wallet.Util (hasSecKeyForm, lineWords, wordsOfLine)
+import Haskoin.Wallet.Util (hasSecKeyForm, lineWords, withoutByteOrderMark, wordsOfLine)
 import Numeric.Natural (Natural)
 
 {- The kinds of accounts -}
@@ -581,9 +581,10 @@ parseSecKey net word = wif <|> mini <|> hex
     hex = decodeSecKey =<< decodeHex word
 
 -- | The private keys of a text, as a key file or a pipe holds them:
--- every word that is a key, on any line ('parseSecKeysOfLine').
+-- every word that is a key, on any line ('parseSecKeysOfLine'), after a
+-- byte order mark ('withoutByteOrderMark').
 parseSecKeys :: Network -> Text -> Either String [SecKey]
-parseSecKeys net text = concat <$> zipWithM (parseSecKeysOfLine net) [1 ..] (Text.lines text)
+parseSecKeys net text = concat <$> zipWithM (parseSecKeysOfLine net) [1 ..] (Text.lines (withoutByteOrderMark text))
 
 -- | The private keys of one line of such a text, which has this number:
 -- the keys typed on a terminal come a line at a time. The line is read as

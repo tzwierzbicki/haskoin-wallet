@@ -94,7 +94,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime)
 import Data.Word (Word32)
 import Haskoin
-import Haskoin.Wallet.Util (readNatural)
+import Haskoin.Wallet.Util (readNatural, withoutByteOrderMark)
 import Numeric.Natural (Natural)
 
 {- Records -}
@@ -228,11 +228,13 @@ data Line
 -- | The lines of a file that hold anything, each numbered from 1 as a text
 -- editor counts them, without the spaces around them. Blank lines are
 -- passed over, and a line ending in a carriage return is read without it,
--- so that a file edited on Windows reads too. 'parseLine' reads each.
+-- so that a file edited on Windows reads too, and so is a byte order mark
+-- at the start of the file ('withoutByteOrderMark'). 'parseLine' reads
+-- each.
 readLines :: Text -> [(Natural, Text)]
 readLines content =
   [ (number, line)
-  | (number, raw) <- zip [1 ..] (Text.splitOn "\n" content),
+  | (number, raw) <- zip [1 ..] (Text.splitOn "\n" (withoutByteOrderMark content)),
     let line = Text.strip raw,
     not (Text.null line)
   ]

@@ -30,7 +30,7 @@ import qualified Data.Text as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Word (Word8)
 import Haskoin
-import Haskoin.Wallet.Util (isHidden, visibleLines)
+import Haskoin.Wallet.Util (isHidden, visibleLines, withoutByteOrderMark)
 
 {- Signing -}
 
@@ -428,11 +428,6 @@ fileMessage content = maybe text withoutCarriageReturn (Text.stripSuffix "\n" te
   where
     text = withoutByteOrderMark content
     withoutCarriageReturn line = fromMaybe line (Text.stripSuffix "\r" line)
-
--- | A text without the byte order mark that some editors of Windows
--- write at the start of a file
-withoutByteOrderMark :: Text -> Text
-withoutByteOrderMark content = fromMaybe content (Text.stripPrefix "\xFEFF" content)
 
 {- A signed message in a file -}
 

@@ -805,6 +805,9 @@ sweepKeysSpec = do
       parseSecKeys btc (wikiKeyWif <> " " <> miniKey) `shouldBe` Right [wikiKey, miniKeySecret]
     it "reads nothing from an empty text" $
       parseSecKeys btc "" `shouldBe` Right []
+    -- Some editors of Windows write U+FEFF at the start of a file
+    it "takes the key of a file that starts with a byte order mark" $
+      parseSecKeys btc ("\xFEFF" <> wikiKeyWif <> "\n") `shouldBe` Right [wikiKey]
     it "refuses a line with words but no key, naming the line by its number alone" $
       parseSecKeys btc (wikiKeyWif <> "\n\nmy old wallet\n")
         `shouldBe` Left "No private key on line 3"

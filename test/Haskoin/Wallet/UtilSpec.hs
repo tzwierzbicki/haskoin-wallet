@@ -345,6 +345,43 @@ hiddenKeySpec =
       hidingSecrets "\"snow senior nerve virus fabric now fringe clip marble interest analyst\" is not a command of hw"
         `shouldBe` "\"snow senior nerve virus fabric now fringe clip marble interest analyst\" is not a command of hw"
 
+    -- A line of a file, as the error writes it ('visibleText'): a byte
+    -- order mark as \ufeff, and a tab as \t. The letters of the escape
+    -- are not a part of the key.
+    it "has a private key replaced after a character that hw writes as an escape" $ do
+      hidingSecrets "No address on line 1: \\ufeffKwdMAjGmerYanjeui5SHS7JkmpZvVipYvB2LJGU1ZxJwYvP98617"
+        `shouldBe` "No address on line 1: \\ufeff(a private key, not shown)"
+      hidingSecrets ("No address on line 1: master\\t" <> testMasterXPrv)
+        `shouldBe` "No address on line 1: master\\t(a private key, not shown)"
+
+    it "has a mnemonic replaced when the escapes of tabs split its words" $
+      hidingSecrets "No address on line 1: snow\\tsenior\\tnerve\\tvirus\\tfabric\\tnow\\tfringe\\tclip\\tmarble\\tinterest\\tanalyst\\tcan"
+        `shouldBe` "No address on line 1: (a mnemonic, not shown)"
+
+    -- As newportfolio shows a new mnemonic, four words on a line
+    it "has a mnemonic replaced when each word follows its number" $
+      hidingSecrets "\"   1. snow       2. senior     3. nerve      4. virus\n   5. fabric     6. now        7. fringe     8. clip\n   9. marble    10. interest  11. analyst   12. can\" is one argument too many"
+        `shouldBe` "\"   1. (a mnemonic, not shown)\" is one argument too many"
+
+    it "has a mnemonic replaced when each word follows its number and a parenthesis or a colon" $
+      hidingSecrets "1) snow 2) senior 3) nerve 4) virus 5) fabric 6) now 7: fringe 8: clip 9: marble 10: interest 11: analyst 12: can"
+        `shouldBe` "1) (a mnemonic, not shown)"
+
+    it "has a mnemonic replaced when commas split its words" $
+      hidingSecrets "\"snow, senior, nerve, virus, fabric, now, fringe, clip, marble, interest, analyst, can\" is not a command of hw"
+        `shouldBe` "\"(a mnemonic, not shown)\" is not a command of hw"
+
+    -- A number of three digits is no number of a word of a mnemonic
+    it "keeps words of the lists apart by numbers of three digits" $
+      hidingSecrets "snow 100. senior 101. nerve 102. virus 103. fabric 104. now 105. fringe 106. clip 107. marble 108. interest 109. analyst 110. can"
+        `shouldBe` "snow 100. senior 101. nerve 102. virus 103. fabric 104. now 105. fringe 106. clip 107. marble 108. interest 109. analyst 110. can"
+
+    -- The first test vector of BIP 38, which writes a key encrypted with a
+    -- passphrase in 58 characters that start with 6P
+    it "has a private key encrypted by BIP 38 replaced" $
+      hidingSecrets "6PRVWUbkzzsbcVac2qwfssoUJAN1Xhrg6bNk8J7Nzm5H7kxEbn2Nh2ZoGg is not a path, an address, a transaction or a coin"
+        `shouldBe` "(a private key, not shown) is not a path, an address, a transaction or a coin"
+
 -- The file format of --address-file, which is the one of --key-file
 addressFileSpec :: Spec
 addressFileSpec =
@@ -354,6 +391,10 @@ addressFileSpec =
 
     it "are none in an empty file" $
       parseAddresses btc "" `shouldBe` Right []
+
+    -- Some editors of Windows write U+FEFF at the start of a file
+    it "are read in a file that starts with a byte order mark" $
+      parseAddresses btc "\xFEFF\&1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\n" `shouldBe` Right [externalAddr 0]
 
     -- The last letter of the address is wrong
     it "are refused with a line that has words but no address, which is named" $
@@ -367,6 +408,12 @@ addressFileSpec =
     it "are refused with a private key on a line, which is named by its number alone" $
       parseAddresses btc "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\nKwdMAjGmerYanjeui5SHS7JkmpZvVipYvB2LJGU1ZxJwYvP98617 old wallet\n"
         `shouldBe` Left "Line 2 holds a private key, not an address. Give the keys with --key-file, or the address of the key in the --address-file"
+
+    -- U+200B, a space of no width, is no white space: the error would show
+    -- the line, the key in it
+    it "are refused with a private key after a character hw writes as an escape, which is named by its number alone" $
+      parseAddresses btc "\x200B\&KwdMAjGmerYanjeui5SHS7JkmpZvVipYvB2LJGU1ZxJwYvP98617\n"
+        `shouldBe` Left "Line 1 holds a private key, not an address. Give the keys with --key-file, or the address of the key in the --address-file"
   where
     addressFile =
       "# The addresses of the old wallet\n"

@@ -1642,6 +1642,25 @@ commandLineSpec = do
               "complete --no-files --command hw --arguments '(_hw)'"
             ]
 
+    -- --unit takes the next word for its unit, whatever it starts with.
+    -- A script that passed a unit of someone else got a script of bash,
+    -- and an exit code of 0, in place of its command.
+    it "takes a script option after --unit for the unit, which it refuses, and prints no script" $
+      withHome $ \home -> do
+        run <- hw home ["--unit", "--bash-completion-script", "--json", "portfolios"] []
+        runExit run `shouldBe` ExitFailure 1
+        runOut run `shouldBe` ""
+        run `shouldSatisfy` printed "Error: option --unit: --bash-completion-script is not a unit hw knows: btc, bch, bit or sat"
+
+    -- The option takes the next word for the name, whatever it starts
+    -- with: hw printed the script of optparse-applicative, each line
+    -- written as a word to offer
+    it "writes its own script for bash with -- as the name to run hw by" $
+      withHome $ \home -> do
+        run <- hw home ["--bash-completion-script", "--"] []
+        runExit run `shouldBe` ExitSuccess
+        Text.lines (runOut run) `shouldSatisfy` elem "    done < <('--' \"${request[@]}\")"
+
     -- The name to run hw by is the user's to type: no line of the script
     -- is a word to offer
     it "offers nothing for the name after --bash-completion-script" $

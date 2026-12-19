@@ -179,12 +179,18 @@ message may hold a marker line too. After the signature marker come the
 address, then the signature. When text with a signature marker of its own
 follows the block, as a second block does, the signature is not valid for the
 message read that way: hw then checks the message that ends at each earlier
-signature marker, and answers with the first one whose signature is valid.
+signature marker, the nearest first, and answers with the first one whose
+signature is valid. hw checks eight messages at most: those that end at the
+seven markers nearest to the end, and the one that ends at the first marker.
 
 You did not type the message of such a file, so hw shows the message it
-checked, above its answer. The answer is about that message alone. When the
-file holds other text above or below the signed message, hw says that the
-signature does not cover that text.
+checked, above its answer. The answer is about that message alone. hw says
+that the file holds text outside the signed message, which the signature does
+not cover, when the file holds other text above or below the signed message,
+a marker line with other words than those of signmsg and of hw 0.10, or a
+header line beside the address and the signature. Of a JSON file, hw says the same when it holds
+a key other than type, address, message and signature, or a key written
+twice.
 
 A file saved on Windows, or by a mail program, may end each line with a
 carriage return that the signer did not write. When the signature is not

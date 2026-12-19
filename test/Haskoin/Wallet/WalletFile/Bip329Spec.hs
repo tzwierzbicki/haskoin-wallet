@@ -124,6 +124,10 @@ linesSpec =
                      (5, "not a record")
                    ]
 
+    -- Some editors of Windows write U+FEFF at the start of a file
+    it "is read without the byte order mark that starts the file" $
+      readLines "\xFEFF{\"type\": \"tx\", \"ref\": \"a\"}\n" `shouldBe` [(1, "{\"type\": \"tx\", \"ref\": \"a\"}")]
+
 {- Writing -}
 
 writingSpec :: Spec

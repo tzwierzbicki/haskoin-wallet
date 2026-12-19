@@ -50,6 +50,10 @@ a text it did not write. The rulings are in the memories `labels` and
 
 - Every error goes through `hidingSecrets` (`Util.hs`): `errorDoc` for the
   screen, the JSON of `ResponseError`. A new key form goes in `isSecretWord`.
+  The error has already written out hidden characters: `secretPieces` reads
+  each escape alone (`escapeAtStart`), so a new form of `escapeOf` goes there.
+- A file the user writes by hand may start with U+FEFF: each reader drops it
+  with `withoutByteOrderMark` (`Util.hs`), or `fileText` for transaction files.
   `hasSecKeyForm` keeps the exact WIF and minikey forms: the refusals that
   send a key to `--key-file` use it, and their advice is wrong for an `xprv`.
 

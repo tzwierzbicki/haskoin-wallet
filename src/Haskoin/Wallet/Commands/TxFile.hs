@@ -35,7 +35,9 @@ import qualified Data.ByteString.Char8 as C8
 import Data.Char (isHexDigit)
 import Data.Foldable (for_)
 import Data.List (nub)
+import Data.Maybe (fromMaybe)
 import Data.String.Conversions (cs)
+import Data.Text.Encoding (encodeUtf8)
 import Haskoin
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Account
@@ -108,8 +110,9 @@ data TxFileForm
     HexTransaction
 
 -- | The form of a transaction file the bytes are in, if any. The spaces
--- and line breaks around a text do not count. A file of a wallet is in
--- none of these forms: it is JSON, which is not all hexadecimal digits.
+-- and line breaks around a text do not count (@fileText@). A file of a
+-- wallet is in none of these forms: it is JSON, which is not all
+-- hexadecimal digits.
 txFileForm :: BS.ByteString -> Maybe TxFileForm
 txFileForm bytes
   | isPsbt bytes = Just PsbtBytes
@@ -117,10 +120,17 @@ txFileForm bytes
   | isHexText = Just HexTransaction
   | otherwise = Nothing
   where
-    text = C8.strip bytes
+    text = fileText bytes
     -- "psbt" and 0xff in base64: what the text of any PSBT starts with
     base64Magic = "cHNidP"
     isHexText = not (BS.null text) && even (BS.length text) && C8.all isHexDigit text
+
+-- | The text of a transaction file in base64 or in hexadecimal, without
+-- the spaces and line breaks around it, and without the byte order mark
+-- that some editors of Windows write at the start of a file
+-- ('withoutByteOrderMark')
+fileText :: BS.ByteString -> BS.ByteString
+fileText bytes = C8.strip (fromMaybe bytes (BS.stripPrefix (encodeUtf8 "\xFEFF") bytes))
 
 -- | The transaction file of the bytes of a file, read as 'readTxFileIn'
 -- reads it
@@ -128,12 +138,10 @@ txFileOfBytes :: Network -> FilePath -> BS.ByteString -> ExceptT String (DB IO) 
 txFileOfBytes fallback file bytes =
   case txFileForm bytes of
     Just PsbtBytes -> fromPsbt =<< refused (decodePsbt bytes)
-    Just PsbtText -> fromPsbt =<< refused (decodePsbtBase64 stripped)
-    Just HexTransaction -> fromRawTx =<< refused (rawTransaction stripped)
+    Just PsbtText -> fromPsbt =<< refused (decodePsbtBase64 (fileText bytes))
+    Just HexTransaction -> fromRawTx =<< refused (rawTransaction (fileText bytes))
     Nothing -> throwError (couldNotRead file "Not a PSBT, in bytes or in base64 text, nor the hexadecimal of a transaction")
   where
-    -- The text without the spaces and line breaks around it
-    stripped = C8.strip bytes
     refused :: Either String a -> ExceptT String (DB IO) a
     refused = liftEither . first (couldNotRead file)
     fromPsbt psbt = do

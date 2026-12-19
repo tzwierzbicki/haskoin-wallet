@@ -42,6 +42,7 @@ spec = do
   wrongSignerSpec
   unreadKeySpec
   notSweptSpec
+  addressFileSpec
 
 -- | A coin of 20000 satoshis at the first address of the second wallet,
 -- another old wallet
@@ -1264,8 +1265,33 @@ notSweptSpec =
         run <- hw home ["preparesweep", "--address-file", home </> "addresses.txt", "--sweep-to", textOf (otherAddr 0), "--network", "btc", "--output", home </> "sweep.psbt", "--fee-rate", "10"] []
         run `shouldSatisfy` printedSentence refusal
 
+    -- Some editors of Windows write U+FEFF, in UTF-8, at the start of a
+    -- file of text. The refusal of the second line says that the first
+    -- was read.
+    it "is refused in an --address-file that starts with a byte order mark, after the address before it was read" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        BS.writeFile (home </> "addresses.txt") ("\xEF\xBB\xBF" <> encodeUtf8 (Text.pack (textOf wikiAddr <> "\n" <> taproot <> "\n")))
+        run <- hw home ["preparesweep", "--address-file", home </> "addresses.txt", "--sweep-to", textOf (otherAddr 0), "--network", "btc", "--output", home </> "sweep.psbt", "--fee-rate", "10"] []
+        run `shouldSatisfy` printedSentence refusal
+
     it "is refused when it is the address of a SegWit script, which one key does not sign" $
       withHome $ \home -> do
         newTestPortfolio home
         (errorOf <$> hwJson home ["preparesweep", "--sweep-from", "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3", "--sweep-to", textOf (otherAddr 0), "--network", "btc", "--output", home </> "sweep.psbt", "--fee-rate", "10"] [])
           `shouldReturn` Right "hw cannot sweep the address bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3, which is not the address of one key. A sweep takes the coins of legacy, native SegWit and nested SegWit addresses, which one private key signs"
+
+-- The addresses whose coins to sweep, in a file
+addressFileSpec :: Spec
+addressFileSpec =
+  describe "An --address-file" $ do
+    -- A file of columns apart by tabs: the error writes the tab as \t,
+    -- against the key
+    it "that holds a master key after a tab is refused without the key, on the screen and in the JSON" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        writeFile (home </> "addresses.txt") ("master\t" <> Text.unpack testMasterXPrv <> "\n")
+        let args = ["preparesweep", "--address-file", home </> "addresses.txt", "--sweep-to", textOf (otherAddr 0), "--network", "btc", "--output", home </> "sweep.psbt", "--fee-rate", "10"]
+        run <- hw home args []
+        run `shouldSatisfy` printed "Error: No address on line 1: master\\t(a private key, not shown)"
+        (errorOf <$> hwJson home args []) `shouldReturn` Right "No address on line 1: master\\t(a private key, not shown)"

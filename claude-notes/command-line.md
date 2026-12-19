@@ -17,6 +17,7 @@ options of one command are in the note of its feature.
   reads the options of every command too. The suggestions are printed only
   by `hw`: pin them in `Workflow/CommandLineSpec.hs`.
 - The value of an option is never refused as an option or as a command:
-  `typedOptions` skips it. Nor is it a request for help, the version or a
-  script: `valueNext` and `optionWords` of `Run.hs` skip it before the
-  parse. A new way to type a value goes in both readers.
+  `typedOptions` skips it. Nor is it a request for help, the version, a
+  script or the pager off, nor a `--` that ends the options: `valueNext`,
+  `splitAtCommand` and `optionWords` of `Run.hs` skip it before the parse.
+  A new way to type a value goes in both readers.

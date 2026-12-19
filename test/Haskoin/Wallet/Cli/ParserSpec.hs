@@ -1388,20 +1388,35 @@ spec = do
     it "is the help, with both --help and --version" $
       requestOf program ["--version", "--help"] `shouldBe` HelpOf Nothing
 
+    -- The -- is the value of --unit, which the parser refuses as a unit:
+    -- it ends no options
+    it "is the help of the command after an option whose value is --" $
+      requestOf program ["--unit", "--", "txs", "--help"] `shouldBe` HelpOf (Just "txs")
+
+    it "is the help of the command when an argument after -- looks like a word of a shell completion" $
+      requestOf program ["signtx", "-h", "--", "--bash-completion-notes.txt"] `shouldBe` HelpOf (Just "signtx")
+
+    it "is the help of the command when the value of an option looks like a word of a shell completion" $
+      requestOf program ["verifymsg", "--message-file", "my-completion-script", "--help"] `shouldBe` HelpOf (Just "verifymsg")
+
   -- A help is shown before the options are parsed
   describe "The pager of a help" $ do
     it "is turned off by --no-pager after the command" $
-      pagerOff "no-pager" ["preparetx", "--help", "--no-pager"] `shouldBe` True
+      pagerOff program ["preparetx", "--help", "--no-pager"] `shouldBe` True
 
     it "is turned off by --no-pager before the command" $
-      pagerOff "no-pager" ["--no-pager", "preparetx", "--help"] `shouldBe` True
+      pagerOff program ["--no-pager", "preparetx", "--help"] `shouldBe` True
 
     it "stays on without --no-pager" $
-      pagerOff "no-pager" ["preparetx", "--help"] `shouldBe` False
+      pagerOff program ["preparetx", "--help"] `shouldBe` False
 
     -- label takes the word as the label to set
     it "stays on with a --no-pager after --, which is an argument" $
-      pagerOff "no-pager" ["label", "--help", "--", "--no-pager"] `shouldBe` False
+      pagerOff program ["label", "--help", "--", "--no-pager"] `shouldBe` False
+
+    -- verifymsg reads it as the name of the file of the message
+    it "stays on with a --no-pager that is the value of an option" $
+      pagerOff program ["verifymsg", "--message-file", "--no-pager", "--help"] `shouldBe` False
 
   describe "A word as bash inserts it" $ do
     -- bash expands a ~/ that starts a word when the command runs
@@ -1632,6 +1647,19 @@ spec = do
 
     it "leave a script option typed against its name in the words of a completion to the completion" $
       requestOf program (wordsTyped 2 ["hw", "--bash-completion-script=x"]) `shouldBe` Parse
+
+    -- The parser reads the word after --unit as the unit, and refuses it
+    it "leave a script option that is the value of an option to the parser" $ do
+      requestOf program ["--unit", "--bash-completion-script", "--json", "portfolios"] `shouldBe` Parse
+      requestOf program ["--unit", "--bash-completion-script=x", "txs"] `shouldBe` Parse
+      requestOf program ["-ju", "--bash-completion-script=x"] `shouldBe` Parse
+
+    -- The parser reads the second as the name the first takes
+    it "ask for the script of the first script option, when the name it takes is another script option" $
+      requestOf program ["--fish-completion-script", "--bash-completion-script=x"] `shouldBe` FishScript "--bash-completion-script=x"
+
+    it "ask for the script of bash with -- as the name to run hw by, as the option takes it" $
+      requestOf program ["--bash-completion-script", "--"] `shouldBe` BashScript "--"
   where
     usageOf name = case commandNamed program name of
       Just command -> unwords (map renderPlain (usageParts command.args.usage))
