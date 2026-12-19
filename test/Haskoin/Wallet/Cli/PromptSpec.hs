@@ -268,6 +268,9 @@ sharesSpec =
     it "takes the shares in any order" $
       answerOf (reverse testShares) askSeedWords `shouldReturn` Right (BackupShares testSharesBackup)
 
+    it "asks for each share without echo, the first and those after it" $
+      askedWithoutEcho testShares askSeedWords `shouldReturn` [mnemonicPrompt, secondSharePrompt, thirdSharePrompt]
+
     it "asks for no other share when the first is the whole backup" $
       answering ["analysis morning academic academic center intend saver petition romp expand dryer smirk award estate sunlight deny mortgage debut dictate rocky"] askSeedWords
         `shouldReturn` (Right (BackupShares (EncryptedMasterSecret 1234 True 1 (fromJust (decodeHex "8376b0ea5b004f0f7cf83f4af6d32e52")))), [mnemonicPrompt], [])
@@ -466,6 +469,10 @@ newSeedSpec = do
     it "asks for the passphrase of the new wallet, twice, and gives the secret of the words with it" $
       answering [testPassphrase, testPassphrase] (`askNewPassphraseOf` MnemonicWords testWords)
         `shouldReturn` (Right (MnemonicSecret testMnemonic), [newWalletPrompt, againPrompt], [])
+
+    it "asks for the passphrase of the new wallet without echo, both times" $
+      askedWithoutEcho [testPassphrase, testPassphrase] (`askNewPassphraseOf` MnemonicWords testWords)
+        `shouldReturn` [newWalletPrompt, againPrompt]
 
     it "asks once for a passphrase left empty" $
       answering [""] (`askNewPassphraseOf` MnemonicWords testWords)

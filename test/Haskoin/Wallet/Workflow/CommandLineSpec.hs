@@ -77,6 +77,20 @@ typedAheadSpec = do
         left `shouldBe` ""
         runErr run `shouldNotSatisfy` (`showsPartOf` keys)
 
+    -- hw checkmnemonic 2> errors: the prompts go to the file, and the
+    -- secret is still typed on the terminal, which hw asks to mark its
+    -- pastes. The terminal pastes once it is asked: the mnemonic, the
+    -- passphrase, then the private keys of the numbers 1 to 400, as above.
+    it "is not left for the shell when the errors of hw go to a file, which gets nothing meant for the terminal" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        let errors = home </> "errors"
+        (run, left) <-
+          hwThenShellErrorsIn errors home ["checkmnemonic"] [("\ESC[?2004h", MarkedPaste 4095 2000 (encodeUtf8 (Text.unlines (seedOnce <> numberedKeyWifs 400))))]
+        runExit run `shouldBe` ExitSuccess
+        left `shouldBe` ""
+        readFile errors `shouldReturn` "Mnemonic, or a share of a backup: \nPassphrase, or nothing if the seed has none: \n"
+
     -- The terminal puts its two marks around what is pasted. The words
     -- are pasted, and the Enter key is pressed after them.
     it "is read without the marks of the terminal when it is a pasted secret" $
@@ -112,6 +126,15 @@ typedAheadSpec = do
         runExit run `shouldBe` ExitSuccess
         -- The last word of hw on the marks: an h turns them on, an l off
         Text.take 1 (snd (Text.breakOnEnd "\ESC[?2004" (runErr run))) `shouldBe` "l"
+
+    -- A terminal named dumb shows every byte it gets, a request it does
+    -- not know too
+    it "is read with no request for the marks of a paste on a terminal named dumb" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        run <- hwAtKeyboard [("TERM", "dumb")] home ["checkmnemonic"] [("Mnemonic", encodeUtf8 (Text.unlines seedOnce))]
+        runExit run `shouldBe` ExitSuccess
+        runErr run `shouldNotSatisfy` Text.isInfixOf "\ESC[?2004"
 
     -- A user types the next command while hw works
     it "is left for the shell by a command that asked for no secret" $
@@ -157,6 +180,29 @@ typedAheadSpec = do
         newTestPortfolio home
         hwSignalledAt sigHUP home ["signmsg", "bip44/0/0", "hello"] "Mnemonic, or a share of a backup:"
           `shouldReturn` (ExitFailure (-1), False, True)
+
+    -- The terminal started a paste and never marks its end, so hw waits
+    -- two seconds for it as it ends. A second kill in that wait once
+    -- ended hw there, with the terminal as the wait had it: without echo,
+    -- and giving bytes in place of lines. The values after the exit are
+    -- the echo and the lines of the terminal once hw has ended.
+    it "puts the terminal back before hw ends, when hw is killed a second time while it waits for the end of a paste" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        hwSignalledTwiceInPaste sigTERM home ["signmsg", "bip44/0/0", "hello"] "Mnemonic, or a share of a backup:"
+          `shouldReturn` (ExitFailure (-15), True, True)
+
+  -- Ctrl-Z stops hw, and the shell then reads the terminal: it must show
+  -- what is typed there, without the marks of a paste. A shell turns the
+  -- marks off for its own line, so hw asks for them again when it
+  -- continues. Each pair is the echo of the terminal, then whether it
+  -- marks its pastes.
+  describe "hw stopped at the question of the mnemonic, then continued" $
+    it "leaves the terminal with its echo and no marks while it is stopped, and hides the input and asks for the marks again once it continues" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        hwStoppedAt home ["signmsg", "bip44/0/0", "hello"] "Mnemonic, or a share of a backup:"
+          `shouldReturn` ((True, False), (False, True))
 
 commandLineSpec :: Spec
 commandLineSpec = do

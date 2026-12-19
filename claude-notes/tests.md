@@ -12,9 +12,7 @@ are in the working notes of `CLAUDE.md`.
   read through the breaks, which move with the paths. Each prompt ends its line.
 - Not on a run of `hwOnScreen`, whose lines end with `\r\n`: compare the words
   there, `Text.unwords (Text.words (runOut run))`.
-- A secret asked on a terminal: `Cli/HiddenInput.hs` hides the input and drops a
-  paste to its end mark, so `runErr` holds `\ESC[?2004h` and `l` there. `MarkedPaste`,
-  `InPieces` and `hwThenShell` (`HwTestUtils.hs`) play a paste and the shell after `hw`.
+- A secret asked on a terminal, a paste, a signal, a stop: `claude-notes/terminal.md`.
 
 - A `~/.hw` a test makes itself is 755 under the umask 022, and every
   command then warns on stderr that others may open it (`directoryModeWarning`,

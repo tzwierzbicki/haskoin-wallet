@@ -45,8 +45,11 @@ module Haskoin.Wallet.HwTestUtils
     Typed (..),
     hwAtKeyboardTyping,
     hwThenShellTyping,
+    hwThenShellErrorsIn,
     whileHwWaitsAt,
     hwSignalledAt,
+    hwSignalledTwiceInPaste,
+    hwStoppedAt,
     centralEurope,
     hwJson,
     hwJsonValue,
@@ -132,11 +135,11 @@ import qualified System.IO as IO
 import System.Posix.Files (setFileMode)
 import System.Posix.IO (closeFd, dup, fdToHandle)
 import System.Posix.IO.ByteString (fdWrite)
-import System.Posix.Signals (Signal, sigKILL, signalProcess)
-import System.Posix.Terminal (TerminalMode (EnableEcho), getTerminalAttributes, openPseudoTerminal, terminalMode)
+import System.Posix.Signals (Signal, sigCONT, sigKILL, sigTSTP, signalProcess)
+import System.Posix.Terminal (TerminalMode (EnableEcho, ProcessInput), getTerminalAttributes, openPseudoTerminal, terminalMode)
 import System.Posix.Types (Fd, ProcessID)
 import qualified System.Process as Process
-import System.Process.Typed (Process, ProcessConfig, byteStringInput, byteStringOutput, closed, createPipe, getStderr, getStdout, nullStream, proc, readProcess, readProcessStderr, readProcessStdout, runProcess_, setEnv, setStderr, setStdin, setStdout, setWorkingDir, unsafeProcessHandle, useHandleClose, useHandleOpen, waitExitCode, waitExitCodeSTM, withProcessTerm, withProcessWait)
+import System.Process.Typed (Process, ProcessConfig, byteStringInput, byteStringOutput, closed, createPipe, getStderr, getStdout, nullStream, proc, readProcess, readProcessStderr, readProcessStdout, runProcess_, setCreateGroup, setEnv, setStderr, setStdin, setStdout, setWorkingDir, unsafeProcessHandle, useHandleClose, useHandleOpen, waitExitCode, waitExitCodeSTM, withProcessTerm, withProcessWait)
 import System.Timeout (timeout)
 import qualified Toml
 import UnliftIO.Async (wait, withAsync)
@@ -539,12 +542,24 @@ hwAtKeyboardTyping home args steps = do
 
 -- | 'hwThenShell', with a paste that comes in pieces among its steps
 hwThenShellTyping :: FilePath -> [String] -> [(Text, Typed)] -> IO (Run, Text)
-hwThenShellTyping home args steps = do
+hwThenShellTyping = thenShell "" []
+
+-- | 'hwThenShellTyping', with the error output of hw in the file given
+-- and not on the terminal, as hw 2> file has it: the terminal shows no
+-- prompt, and 'runErr' is what hw wrote to the terminal itself
+hwThenShellErrorsIn :: FilePath -> FilePath -> [String] -> [(Text, Typed)] -> IO (Run, Text)
+hwThenShellErrorsIn file = thenShell " 2> \"$HW_ERRORS\"" [("HW_ERRORS", file)]
+
+-- | Run hw at a keyboard from a shell that reads a line of the terminal
+-- once hw has ended, as 'hwThenShell' tells, with the redirection given
+-- after the command of hw and these variables in the environment
+thenShell :: String -> [(String, String)] -> FilePath -> [String] -> [(Text, Typed)] -> IO (Run, Text)
+thenShell redirection extra home args steps = do
   binary <- hwRunIn home args
   -- bash waits half a second for a line, and writes it after the answer
-  let script = "\"$0\" \"$@\"; code=$?; IFS= read -r -t 0.5 line; printf '\\n" <> marker <> "%s' \"$line\"; exit $code"
+  let script = "\"$0\" \"$@\"" <> redirection <> "; code=$?; IFS= read -r -t 0.5 line; printf '\\n" <> marker <> "%s' \"$line\"; exit $code"
       marker = "left on the terminal: "
-  run <- atKeyboardTyping Nothing [] home "bash" ("-c" : script : binary : args) steps
+  run <- atKeyboardTyping Nothing extra home "bash" ("-c" : script : binary : args) steps
   let (out, left) = Text.breakOnEnd (Text.pack marker) (runOut run)
   return (run {runOut = fromMaybe out (Text.stripSuffix (Text.pack ("\n" <> marker)) out)}, left)
 
@@ -570,7 +585,9 @@ atKeyboardTyping rowsM extra home program args steps = do
   let process =
         setStdin (useHandleOpen terminal)
           . setStderr (useHandleClose terminal)
-          . setEnv (("HOME", home) : ("TERM", "xterm") : extra)
+          -- A variable given takes the place of the one set here: a
+          -- program reads the first of two with one name
+          . setEnv (extra <> [variable | variable@(name, _) <- [("HOME", home), ("TERM", "xterm")], name `notElem` map fst extra])
           . setWorkingDir home
           $ proc program args
       found marker seen = encodeUtf8 marker `BS.isInfixOf` seen
@@ -628,11 +645,16 @@ runOrKill process readEnd =
 asTerminalWrites :: BS.ByteString -> Typed -> Typed
 asTerminalWrites seen typed = case typed of
   MarkedPaste size pause bytes
-    | marksOn -> InPieces size pause ("\ESC[200~" <> bytes <> "\ESC[201~")
+    | marksPastes seen -> InPieces size pause ("\ESC[200~" <> bytes <> "\ESC[201~")
     | otherwise -> InPieces size pause bytes
   _ -> typed
+
+-- | Whether a terminal marks its pastes, given all that the program has
+-- written to it: the last word of the program on the marks turned them
+-- on. A terminal marks none before it is asked.
+marksPastes :: BS.ByteString -> Bool
+marksPastes = lastWord False
   where
-    marksOn = lastWord False seen
     -- The program turns the marks on with ESC [ ? 2004 h, and off with
     -- the same and an l: 7 bytes before the letter
     lastWord on shown = case BS.breakSubstring "\ESC[?2004" shown of
@@ -763,26 +785,113 @@ withHwRunning process test =
 -- terminal echoes when it is opened. A prompt that does not show within a
 -- minute fails the test.
 hwSignalledAt :: Signal -> FilePath -> [String] -> Text -> IO (ExitCode, Bool, Bool)
-hwSignalledAt signal home args prompt = do
+hwSignalledAt signal home args prompt =
+  hwWaitingAt home args prompt $ \waiting -> do
+    echoedAtPrompt <- waiting.modeOn EnableEcho
+    signalProcess signal waiting.waitingProcess
+    code <- waiting.hwEnd
+    (,,) code echoedAtPrompt <$> waiting.modeOn EnableEcho
+
+-- | Run hw as 'hwSignalledAt' does, and send it the signal twice, half a
+-- second apart, while it waits for the end of a paste as it ends: how hw
+-- ended, whether the terminal echoes then, and whether it gives its input
+-- by lines then. At the prompt, the terminal starts a paste with a line
+-- that answers nothing, and never marks its end. hw asks again, the first
+-- signal ends it there, and hw waits two seconds for the end of the
+-- paste before it goes.
+hwSignalledTwiceInPaste :: Signal -> FilePath -> [String] -> Text -> IO (ExitCode, Bool, Bool)
+hwSignalledTwiceInPaste signal home args prompt =
+  hwWaitingAt home args prompt $ \waiting -> do
+    typeOn waiting.itsKeyboard (Keys "\ESC[200~a paste with no end\n")
+    asked <- shownUpTo prompt waiting.onScreen
+    unless (prompt `shownIn` asked) $ fail ("hw " <> unwords args <> " did not ask again, after: " <> show asked)
+    signalProcess signal waiting.waitingProcess
+    threadDelay 500000
+    signalProcess signal waiting.waitingProcess
+    code <- waiting.hwEnd
+    (,,) code <$> waiting.modeOn EnableEcho <*> waiting.modeOn ProcessInput
+
+-- | Run hw as 'hwSignalledAt' does, stop it as Ctrl-Z does once it shows
+-- the prompt, then continue it as fg does: whether the terminal echoes
+-- what is typed, and whether it marks its pastes, first while hw is
+-- stopped, then once hw has continued. The terminal marks its pastes
+-- when the last word of hw on them asked so ('marksPastes'). hw has ten
+-- seconds at each step to say its word: to turn the marks off before it
+-- stops, and on once it continues.
+hwStoppedAt :: FilePath -> [String] -> Text -> IO ((Bool, Bool), (Bool, Bool))
+hwStoppedAt home args prompt =
+  hwWaitingAt home args prompt $ \waiting -> do
+    let wordOnMarks word = fromMaybe BS.empty <$> timeout 10000000 (shownUpTo word waiting.onScreen)
+        untilStopped = do
+          stat <- Text.IO.readFile ("/proc/" <> show waiting.waitingProcess <> "/stat")
+          -- The state of the process follows its name, in parentheses: T
+          -- when it is stopped
+          let state = Text.take 1 (Text.stripStart (Text.drop 1 (Text.dropWhile (/= ')') stat)))
+          unless (state == "T") (threadDelay 10000 >> untilStopped)
+    signalProcess sigTSTP waiting.waitingProcess
+    maybe (fail ("hw " <> unwords args <> " did not stop")) return =<< timeout 10000000 untilStopped
+    atStop <- (waiting.shownAtPrompt <>) <$> wordOnMarks "\ESC[?2004l"
+    whileStopped <- (,) <$> waiting.modeOn EnableEcho <*> pure (marksPastes atStop)
+    signalProcess sigCONT waiting.waitingProcess
+    atContinue <- (atStop <>) <$> wordOnMarks "\ESC[?2004h"
+    -- The word on the marks comes after the modes
+    onceContinued <- (,) <$> waiting.modeOn EnableEcho <*> pure (marksPastes atContinue)
+    return (whileStopped, onceContinued)
+
+-- | hw while it waits at a prompt on a terminal of its own
+data Waiting = Waiting
+  { -- | The process of hw
+    waitingProcess :: ProcessID,
+    -- | All the terminal showed up to the prompt
+    shownAtPrompt :: BS.ByteString,
+    -- | Where the test reads what the terminal shows after the prompt
+    onScreen :: IO.Handle,
+    -- | Where the test presses the keys of the terminal
+    itsKeyboard :: Fd,
+    -- | Whether a mode of the terminal is on now
+    modeOn :: TerminalMode -> IO Bool,
+    -- | Wait for hw to end, and give how it ended
+    hwEnd :: IO ExitCode
+  }
+
+-- | Run hw in a home with its input and its error output on a terminal,
+-- as a user has it, and run the test once hw shows the prompt given
+-- there. hw is in a process group of its own, as a shell with job
+-- control starts it: the system stops no program on Ctrl-Z in a group
+-- that no shell watches. A prompt that does not show within a minute
+-- fails the test, and so does a test that takes longer.
+hwWaitingAt :: FilePath -> [String] -> Text -> (Waiting -> IO a) -> IO a
+hwWaitingAt home args prompt test = do
   binary <- hwRunIn home args
   (screenFd, terminalFd) <- openPseudoTerminal
+  keys <- dup screenFd
   screen <- fdToHandle screenFd
   terminal <- fdToHandle terminalFd
-  let process =
+  let command =
         setStdin (useHandleOpen terminal)
           . setStdout nullStream
           . setStderr (useHandleOpen terminal)
           . setEnv [("HOME", home), ("TERM", "xterm")]
           . setWorkingDir home
+          . setCreateGroup True
           $ proc binary args
-  done <- timeout 60000000 $ withHwRunning process $ \running -> do
+  done <- timeout 60000000 $ withHwRunning command $ \running -> do
     seen <- shownUpTo prompt screen
-    unless (prompt `shownIn` seen) $ fail ("hw " <> unwords args <> " ended without asking, after: " <> show seen)
-    echoedAtPrompt <- terminalMode EnableEcho <$> getTerminalAttributes terminalFd
-    mapM_ (signalProcess signal) =<< Process.getPid (unsafeProcessHandle running)
-    code <- waitExitCode running
-    echoes <- terminalMode EnableEcho <$> getTerminalAttributes terminalFd
-    return (code, echoedAtPrompt, echoes)
+    pid <- Process.getPid (unsafeProcessHandle running)
+    case pid of
+      Just waiting
+        | prompt `shownIn` seen ->
+            test
+              Waiting
+                { waitingProcess = waiting,
+                  shownAtPrompt = seen,
+                  onScreen = screen,
+                  itsKeyboard = keys,
+                  modeOn = \mode -> terminalMode mode <$> getTerminalAttributes terminalFd,
+                  hwEnd = waitExitCode running
+                }
+      _ -> fail ("hw " <> unwords args <> " ended without asking, after: " <> show seen)
+  closeFd keys
   IO.hClose screen
   IO.hClose terminal
   maybe (fail $ "hw " <> unwords args <> " did not ask within a minute") return done

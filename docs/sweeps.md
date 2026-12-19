@@ -148,6 +148,10 @@ deletetx b6ddfd44 deletes it and frees its coins
 > - **A yes pasted with the keys answers nothing.** `hw` discards what was
 >   typed ahead once it has read the keys, so the question waits for an
 >   answer that you type after you have read the sweep.
+> - **A line of keys longer than 4095 bytes is refused.** A terminal cuts a
+>   line there, at 77 keys or so, and drops the rest without a sign. `hw`
+>   reads no key of such a line. Paste the list with a key on each line, or
+>   give its file with `--key-file`.
 > - **`sweep` takes the coins of its keys, and no others.** To sweep one coin
 >   of a key and leave the rest, or to sweep an address whose key is
 >   elsewhere, use `preparesweep` with `--coin` or `--sweep-from`.
@@ -386,6 +390,8 @@ A sweep that pays no portfolio of this wallet needs no portfolio here either.
 >   an empty line in its middle stops there, and `hw` forgets the lines after
 >   it. Paste the list without empty lines, or give its file with
 >   `--key-file`, which passes over empty lines and comments.
+> - **A line of keys longer than 4095 bytes is refused**, as
+>   [`sweep`](#hw-sweep) says: a terminal cuts a line there.
 > - **Keys pasted beyond what `signsweep` needs do not reach the shell.**
 >   `signsweep` stops reading once every coin has its key, and `hw` discards
 >   the lines after that, as

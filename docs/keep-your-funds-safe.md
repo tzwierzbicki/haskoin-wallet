@@ -20,7 +20,9 @@ This page is part of the [manual of `hw`](README.md).
 - **A secret is not shown, to its last line.** The terminal shows nothing
   that you type or paste from the first secret that `hw` asks for, until `hw`
   asks a question whose answer you must see, or ends. A long list of private
-  keys pasted at once is hidden whole.
+  keys pasted at once is hidden whole. When you stop `hw` at such a question
+  with Ctrl-Z, the terminal shows what you type to the shell again, and `hw`
+  hides it again when it continues.
 - **A secret pasted with a line too many does not reach the shell.** A
   terminal gives the shell what a program did not read. The shell shows it,
   runs it as a command and keeps it in its history. A line pasted after a
@@ -31,11 +33,20 @@ This page is part of the [manual of `hw`](README.md).
   shell.
 - **A terminal that does not mark its pastes keeps a limit.** To know where
   a paste ends, `hw` asks the terminal to mark it (bracketed paste), as
-  shells and editors do. Nearly every terminal does. One that does not gives
-  no sign of the end, so `hw` discards what has come at that moment. The
-  end of a long paste that comes later is then shown, and it answers the
-  next question or reaches the shell. On such a terminal, give a long list
-  of private keys in a file, with `--key-file`.
+  shells and editors do. It asks the terminal that you type the secret on,
+  also when its errors go to a file or to another program, as in
+  `hw sweep 2>&1 | tee log`. Nearly every terminal marks its pastes. One that
+  does not gives no sign of the end, so `hw` discards what has come at that
+  moment. The end of a long paste that comes later is then shown, and it
+  answers the next question or reaches the shell. `hw` does not ask a
+  terminal that the variable `TERM` names `dumb` or does not name: such a
+  terminal would show the request, and it has the same limit. On such a
+  terminal, give a long list of private keys in a file, with `--key-file`.
+- **A terminal cuts a line at 4095 bytes.** It drops what you type or paste
+  after them, up to the end of the line, and it does not say so. `hw` refuses
+  a secret on a line that long, and reads nothing of it: 100 private keys
+  pasted on one line would count as the first 77. Paste a list with a key on
+  each line, or give its file with `--key-file`.
 - **`send` and `sendall` ask for the mnemonic on the online computer.** They
   need the server, so they cannot run offline. A computer that was tampered
   with can steal a mnemonic typed on it. For funds in cold storage, pay in

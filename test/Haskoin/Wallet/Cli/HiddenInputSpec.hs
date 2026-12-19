@@ -1,11 +1,13 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | The marks that a terminal puts around a paste, taken off the lines
--- that hw reads. What hw does on a terminal with them is played out at a
--- keyboard in "Haskoin.Wallet.Workflow.CommandLineSpec" and
+-- that hw reads, and the line that a terminal cut. What hw does on a
+-- terminal with them is played out at a keyboard in
+-- "Haskoin.Wallet.Workflow.CommandLineSpec" and
 -- "Haskoin.Wallet.Workflow.SweepSpec".
 module Haskoin.Wallet.Cli.HiddenInputSpec (spec) where
 
+import qualified Data.ByteString as BS
 import Haskoin.Wallet.Cli.HiddenInput
 import Test.Hspec
 
@@ -46,3 +48,12 @@ spec = do
     -- A function key sends an Escape and other characters
     it "keeps an Escape that starts no mark" $
       withoutPasteMarks False "a\ESC[20~b\ESC[2" `shouldBe` ("a\ESC[20~b\ESC[2", False)
+
+  -- A terminal gives 4095 bytes of a line and drops what comes after
+  -- them, so a line of that length may have lost its end. 97 is an a.
+  describe "A line read from a terminal" $ do
+    it "counts as cut by the terminal when it has 4095 bytes" $
+      cutByTerminal (BS.replicate 4095 97) `shouldBe` True
+
+    it "is whole when it has 4094 bytes" $
+      cutByTerminal (BS.replicate 4094 97) `shouldBe` False

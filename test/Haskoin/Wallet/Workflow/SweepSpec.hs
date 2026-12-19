@@ -1068,6 +1068,24 @@ typedKeysSpec =
         runErr run `shouldNotSatisfy` (`showsPartOf` keys)
         runErr run `shouldSatisfy` Text.isInfixOf "200 private keys read."
 
+    -- The keys of the numbers 1 to 100 on one line, a space between two:
+    -- 100 × 52 + 99 = 5299 bytes. A terminal takes 4095 bytes of a line
+    -- and drops the rest, without a sign: 77 keys and the first 8
+    -- characters of the next one, which hw once read as 77 keys.
+    it "are refused, and none is read, when a hundred are pasted on one line, which the terminal cuts" $
+      withChain oldKeyChain $ \home _ -> do
+        newTestPortfolio home
+        _ <- answer home ["receive"] []
+        run <-
+          hwAtKeyboard
+            []
+            home
+            ["preparesweep", "--key-file", "-", "--sweep-to", textOf (externalAddr 0), "--fee-rate", "10"]
+            [(keysPrompt, line (Text.unwords (numberedKeyWifs 100)))]
+        runExit run `shouldBe` ExitFailure 1
+        run `shouldSatisfy` printedSentence "The line has 4095 bytes, the most that a terminal takes of a line. What came after them is lost, so nothing of the line was read. Give the keys on several lines, or in a file with --key-file."
+        runErr run `shouldNotSatisfy` Text.isInfixOf "private keys read."
+
     -- Five keys, an empty line, then the keys of the numbers 6 to 105:
     -- 5566 bytes, written as a paste over ssh comes, in pieces of 4095
     -- bytes, 20 ms apart. The empty line ends the keys, and the hundred

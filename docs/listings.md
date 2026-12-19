@@ -87,6 +87,11 @@ pager is still open, then cannot run a command, open an editor or write a file.
 The same rule applies to everything else that a command shows before a
 question, such as the coins that `bumpfee` offers to add.
 
+**Ctrl-C in the pager.** While the pager is open, Ctrl-C is a key of the pager:
+`less` stops a search with it, and stays open until `q`. `hw` and the shell
+that runs the pager ignore it meanwhile. A pager command that does not handle
+Ctrl-C itself, such as `HW_PAGER="head -50"`, ignores it too.
+
 **A pager that fails.** A pager that ends with an error, or that a signal ends,
 may have shown nothing. `HW_PAGER=false` does so, and so does a pager that is
 killed while it is open. `hw` then writes a warning on stderr that names the

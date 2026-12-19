@@ -1829,6 +1829,28 @@ killedPager home = do
   setFileMode pager 0o700
   return pager
 
+-- | Put in a home a pager that sends an interrupt to the shell that runs
+-- it, then pages as the pager of the tests does and ends with the code
+-- 0, and give its path. Ctrl-C in less does so: the terminal sends the
+-- interrupt to less, which handles it, and to the shell that started
+-- less.
+interruptingPager :: FilePath -> IO FilePath
+interruptingPager home = do
+  let pager = home </> "interrupting-pager"
+  writeFile pager "#!/bin/sh\nkill -INT $PPID\nexec /usr/bin/tee \"$HOME/paged\"\n"
+  setFileMode pager 0o700
+  return pager
+
+-- | Put in a home a pager that keeps the modes of the terminal it prints
+-- on, as stty -a tells them, in the file pager-terminal of the home,
+-- then pages as the pager of the tests does, and give its path
+terminalNotingPager :: FilePath -> IO FilePath
+terminalNotingPager home = do
+  let pager = home </> "terminal-noting-pager"
+  writeFile pager "#!/bin/sh\nstty -a <&1 > \"$HOME/pager-terminal\"\nexec /usr/bin/tee \"$HOME/paged\"\n"
+  setFileMode pager 0o700
+  return pager
+
 -- The terminal of the tests has no size, so every table counts as taller
 -- than the screen, which is when less can keep its header at the top
 pagerSpec :: Spec
@@ -2060,6 +2082,42 @@ beforeQuestionPagerSpec = do
         run <- hwAtKeyboardOfRows 10 environment home ["broadcast", nosig] [("Send this transaction to the network?", "n\n")]
         Text.count "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00020000 btc" (runErr run) `shouldBe` 1
         runErr run `shouldNotSatisfy` Text.isInfixOf "The pager"
+
+    -- Ctrl-C in less stops a search there, and less ends with 0 at q. A
+    -- shell that stays the parent of less, as dash does, got the Ctrl-C
+    -- too, and once died of it when less ended: hw then took the pager
+    -- for one that failed.
+    it "is shown once, with no warning, by a pager that ends well after an interrupt reached the shell that runs it" $
+      withChain paidChain $ \home _ -> do
+        nosig <- paymentSigned home
+        pager <- interruptingPager home
+        environment <- pagerInTests pager home
+        run <- hwAtKeyboardOfRows 10 environment home ["broadcast", nosig] [("Send this transaction to the network?", "n\n")]
+        Text.count "  To       : 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU  0.00020000 btc" (runErr run) `shouldBe` 1
+        runErr run `shouldNotSatisfy` Text.isInfixOf "The pager"
+
+    -- sweep asks for the keys, which are not shown, then shows the sweep
+    -- before its question. The pager reads the keys of the user, who must
+    -- see them again: stty names echo among the modes that are on, and
+    -- writes -echo when it is off.
+    it "is paged on a terminal that shows what is typed, when a secret was typed before it" $
+      withChain oldKeyChain $ \home _ -> do
+        newTestPortfolio home
+        _ <- answer home ["receive"] []
+        pager <- terminalNotingPager home
+        environment <- pagerInTests pager home
+        _ <-
+          hwAtKeyboardOfRows
+            10
+            environment
+            home
+            ["sweep", "--sweep-to", textOf (externalAddr 0), "--fee-rate", "10"]
+            [ ("separated by spaces): ", encodeUtf8 wikiKeyWif <> "\n"),
+              ("More private keys, or Enter to continue: ", "\n"),
+              (sweepQuestion, "n\n")
+            ]
+        modes <- words <$> readFile (home </> "pager-terminal")
+        modes `shouldSatisfy` elem "echo"
 
   describe "A transaction that fits on the terminal, shown before a question at the keyboard" $
     it "is printed as it is, through no pager" $

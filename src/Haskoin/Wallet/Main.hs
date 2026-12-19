@@ -9,20 +9,21 @@
 -- read: they work without a wallet, and leave the data directory as it is.
 module Haskoin.Wallet.Main where
 
+import Control.Applicative ((<|>))
 import Control.Concurrent (myThreadId, throwTo)
-import Control.Exception (Exception (..), IOException, asyncExceptionFromException, asyncExceptionToException, catch, finally, try)
-import Control.Monad (unless, when)
+import Control.Exception (AsyncException (UserInterrupt), Exception (..), IOException, SomeException, asyncExceptionFromException, asyncExceptionToException, catch, mask, throwIO, try, uninterruptibleMask_)
+import Control.Monad (unless, void, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import qualified Data.ByteString.Char8 as C8
 import Data.Foldable (forM_)
-import Data.IORef (newIORef, readIORef, writeIORef)
-import Data.Maybe (isNothing, maybeToList)
+import Data.IORef (atomicModifyIORef', newIORef, readIORef, writeIORef)
+import Data.Maybe (isJust, isNothing, maybeToList)
 import Data.String.Conversions (cs)
 import GHC.IO.Encoding (setFileSystemEncoding, setLocaleEncoding, utf8)
 import Haskoin (Network)
 import Haskoin.Wallet.Amounts (UnitChoice)
 import Haskoin.Wallet.Cli.Command (Command (..), addressCodeOf, coinsListedOf, csvFileOf, namesFirstStep, txShownOf, viewOf, wordsLayoutOf, wrapsLines)
-import Haskoin.Wallet.Cli.HiddenInput (forgetTypedSecrets)
+import Haskoin.Wallet.Cli.HiddenInput (forgetTypedSecrets, hideInputAgain, stoppedWithInputShown)
 import Haskoin.Wallet.Cli.Listing (ChunkAt (..), KeptTags, Sections, configListingOrder, streamListing)
 import Haskoin.Wallet.Cli.Pager (Paged (..), Shown (..), pagerCommand, tableShown, withPager)
 import Haskoin.Wallet.Cli.Parser (GlobalOptions (..), generalOptionsAlone, parserMain)
@@ -51,34 +52,71 @@ import qualified System.Console.Terminal.Size as Terminal
 import System.Environment (getArgs)
 import System.Exit (exitFailure, exitSuccess, exitWith)
 import System.IO (stdout)
-import System.Posix.Signals (Handler (..), Signal, installHandler, raiseSignal, sigHUP, sigTERM)
+import System.Posix.Signals (Handler (..), Signal, installHandler, raiseSignal, sigCONT, sigHUP, sigINT, sigTERM, sigTSTP)
 
 {- The program -}
 
 -- | Run hw on the arguments of the process: see the header of this module
 clientMain :: IO ()
-clientMain = endingOnSignals (runCommand `finally` forgetTypedSecrets)
+clientMain = handlingStops >> endingOnSignals runCommand forgetTypedSecrets
 
 {- Signals -}
 
--- | Run hw so that a kill (SIGTERM) or the end of its terminal (SIGHUP)
--- ends it as Ctrl-C does. GHC turns Ctrl-C alone into an exception, whose
--- way out runs the steps that put things back: the echo of the terminal
--- after a secret ("Haskoin.Wallet.Cli.HiddenInput") and what was typed ahead
--- of it. A kill at the question of the mnemonic left the terminal without
--- echo, and the user then typed commands that did not show.
+-- | Run hw, then the steps that put its terminal back, however hw ended:
+-- the echo of the terminal after a secret
+-- ("Haskoin.Wallet.Cli.HiddenInput") and what was typed ahead of it. A
+-- kill (SIGTERM) or the end of its terminal (SIGHUP) ends the run as
+-- Ctrl-C does, which GHC alone turns into an exception. A kill at the
+-- question of the mnemonic left the terminal without echo, and the user
+-- then typed commands that did not show.
 --
--- Once those steps ran, hw ends by the same signal, with the action the
--- system gives it, so that the shell sees how it ended: 143 for a kill.
--- A second signal while the steps run ends hw at once.
-endingOnSignals :: IO () -> IO ()
-endingOnSignals run = do
+-- The steps take a bounded time: the longest waits two seconds for the
+-- end of a paste. So SIGINT, SIGTERM and SIGHUP are held while they run
+-- ('holdingSignals'), and nothing interrupts them. A second Ctrl-C there
+-- once ended hw at once, by the action of the system, with the terminal
+-- as the wait had it: without echo, and giving bytes rather than lines.
+-- Before the steps start, while the command still ends, a second signal
+-- ends hw at once, as before: it is the way out of a command that hangs.
+--
+-- Once the steps ran, hw ends by the first signal that came, with the
+-- action the system gives it, so that the shell sees how it ended: 143
+-- for a kill.
+endingOnSignals :: IO () -> IO () -> IO ()
+endingOnSignals run putBack = do
   mainThread <- myThreadId
   forM_ [sigTERM, sigHUP] $ \signal ->
     installHandler signal (CatchOnce (throwTo mainThread (EndedBySignal signal))) Nothing
-  run `catch` \(EndedBySignal signal) -> do
+  ended `catch` \(EndedBySignal signal) -> do
     _ <- installHandler signal Default Nothing
     raiseSignal signal
+  where
+    ended = mask $ \restore -> do
+      outcome <- try (restore run)
+      held <- uninterruptibleMask_ (holdingSignals putBack)
+      unless (either bySignal (const False) outcome) $ forM_ held (throwIO . endingBy)
+      either throwIO return outcome
+    bySignal :: SomeException -> Bool
+    bySignal failure = isJust (fromException failure :: Maybe EndedBySignal) || fromException failure == Just UserInterrupt
+
+-- | Run the steps given with SIGINT, SIGTERM and SIGHUP held: none of
+-- them ends hw meanwhile, and the first that came is given, if any. The
+-- caller then ends hw by it. Nothing takes these signals afterwards: this
+-- is for the last steps of hw.
+holdingSignals :: IO () -> IO (Maybe Signal)
+holdingSignals steps = do
+  first <- newIORef Nothing
+  forM_ [sigINT, sigTERM, sigHUP] $ \signal ->
+    installHandler signal (Catch (atomicModifyIORef' first (\held -> (held <|> Just signal, ())))) Nothing
+  steps
+  readIORef first
+
+-- | The exception by which a signal that was held ends hw: that of GHC
+-- for Ctrl-C, whose way out writes what hw still has to print, and
+-- t'EndedBySignal' for a kill or a hangup
+endingBy :: Signal -> SomeException
+endingBy signal
+  | signal == sigINT = toException UserInterrupt
+  | otherwise = toException (EndedBySignal signal)
 
 -- | The signal that ends hw, as an exception of the main thread. It is
 -- asynchronous, as Ctrl-C is: the steps that catch every synchronous
@@ -89,6 +127,25 @@ newtype EndedBySignal = EndedBySignal Signal
 instance Exception EndedBySignal where
   toException = asyncExceptionToException
   fromException = asyncExceptionFromException
+
+-- | Have Ctrl-Z (SIGTSTP) stop hw with the terminal of the user as hw
+-- found it, and have hw hide its input again when it continues
+-- (SIGCONT): see "Haskoin.Wallet.Cli.HiddenInput". The handler of hw
+-- takes the place of the one of the runtime of GHC, which stops hw with
+-- the terminal as it is: without echo at the question of a secret.
+--
+-- hw stops by the action that the system gives the signal, as a program
+-- with no handler does. The system then stops no program that no shell
+-- could continue, where SIGSTOP would stop it for good.
+handlingStops :: IO ()
+handlingStops = do
+  void $ installHandler sigTSTP (Catch (stoppedWithInputShown stop)) Nothing
+  void $ installHandler sigCONT (Catch hideInputAgain) Nothing
+  where
+    stop = do
+      handler <- installHandler sigTSTP Default Nothing
+      raiseSignal sigTSTP
+      void (installHandler sigTSTP handler Nothing)
 
 -- | What 'clientMain' runs before it forgets what was typed ahead of a
 -- secret ("Haskoin.Wallet.Cli.HiddenInput"): hw ends through an exit from

@@ -64,7 +64,7 @@ where
 
 import Control.Applicative ((<|>))
 import Control.Exception (IOException, catch, onException, throwIO, try)
-import Control.Monad (void)
+import Control.Monad (forM, void)
 import Data.Char (isDigit, isSpace)
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Maybe (fromMaybe)
@@ -80,7 +80,7 @@ import System.Exit (ExitCode (..))
 import System.FilePath (takeFileName)
 import System.IO (Handle, hClose, hFlush, hIsTerminalDevice, stderr, stdin, stdout)
 import System.IO.Error (ioeGetErrorType)
-import System.Posix.Signals (Handler (Ignore), installHandler, sigINT)
+import System.Posix.Signals (Handler (Default, Ignore), Signal, installHandler, sigINT, sigTSTP)
 import System.Process (CreateProcess (env, std_in, std_out), ProcessHandle, StdStream (CreatePipe, Inherit, UseHandle), createProcess, readProcess, shell, waitForProcess)
 import Text.Read (readMaybe)
 
@@ -158,7 +158,8 @@ tableShown screenRows tableLines headLines
 -- first document, with the options for what the function given says it
 -- shows, and is waited for after the action, as long as the user reads.
 -- Ctrl-C then goes to the pager, which handles it; hw ignores it
--- meanwhile. A pager that is not installed is reported on stderr, and the
+-- meanwhile, and so does the shell that runs the pager (@startPager@). A
+-- pager that is not installed is reported on stderr, and the
 -- listing or the help is printed without one. So is a pager that cannot
 -- be looked for, in an environment without PATH (@pagerProgram@).
 --
@@ -251,9 +252,26 @@ pagerProgram program = do
   found <- try (findExecutable program) :: IO (Either IOException (Maybe FilePath))
   return (either (const Nothing) id found)
 
--- | A pager running: its input, its process, and what hw did on Ctrl-C
--- before it started
-data Running = Running !Handle !ProcessHandle !Handler
+-- | A pager running: its input, its process, and what hw did before it
+-- started on the signals it leaves to the pager ('whilePaging')
+data Running = Running !Handle !ProcessHandle ![(Signal, Handler)]
+
+-- | What hw does while a pager runs on the signals that Ctrl-C and
+-- Ctrl-Z send to hw, to the pager and to the shell that runs it. They
+-- are keys of the pager, which sets the terminal as it needs.
+--
+-- hw ignores Ctrl-C: see @startPager@. On Ctrl-Z it stops as a program
+-- with no handler does, and touches nothing: its own handler notes the
+-- modes of the terminal and puts them back when hw continues
+-- ("Haskoin.Wallet.Cli.HiddenInput"), which would undo what the pager
+-- set for itself at that moment.
+whilePaging :: [(Signal, Handler)]
+whilePaging = [(sigINT, Ignore), (sigTSTP, Default)]
+
+-- | Have hw do on each signal what is given with it, and give what it
+-- did before
+handling :: [(Signal, Handler)] -> IO [(Signal, Handler)]
+handling handlers = forM handlers $ \(signal, handler) -> (,) signal <$> installHandler signal handler Nothing
 
 -- | Run the action with a function that writes on the input of the pager
 -- command, which starts at the first document written and prints on the
@@ -295,6 +313,18 @@ pipedThrough paged command shownOf width output action = do
 -- The pager reads the keys of the user. When hw hid the input of the
 -- terminal for a secret asked before, it shows it again first
 -- ("Haskoin.Wallet.Cli.HiddenInput").
+--
+-- hw ignores Ctrl-C from before the shell starts, so that the shell
+-- ignores it too: a program keeps what its parent ignored. The pager
+-- sets its own handling, as less does, and Ctrl-C still stops a search
+-- there. Had the shell kept the default, a shell that stays the parent
+-- of the pager, as dash does, would die of the Ctrl-C that less handled:
+-- less then ends with 0 at q, the shell by SIGINT, and hw would report a
+-- pager that failed. The price: a pager command with no handling of its
+-- own, as cat has none, ignores Ctrl-C too, and runs to its end. The
+-- rejected alternative is exec before the command, which makes the pager
+-- itself the child of hw: it does nothing for a pipeline, whose shell
+-- stays.
 startPager :: Paged -> String -> Shown -> IO Running
 startPager paged command shown = do
   showInput
@@ -307,9 +337,11 @@ startPager paged command shown = do
     _ -> return Nothing
   let withLess = ("LESS", lessWith (lookup "LESS" environment) (lessOptions shown version)) : filter ((/= "LESS") . fst) environment
   let pagerOutput = if stream == stdout then Inherit else UseHandle stream
-  (inputM, _, _, pager) <- createProcess (shell command) {std_in = CreatePipe, std_out = pagerOutput, env = Just withLess}
+  previous <- handling whilePaging
+  (inputM, _, _, pager) <-
+    createProcess (shell command) {std_in = CreatePipe, std_out = pagerOutput, env = Just withLess}
+      `onException` handling previous
   input <- maybe (ioError (userError "The pager has no input")) return inputM
-  previous <- installHandler sigINT Ignore Nothing
   return (Running input pager previous)
 
 -- | The environment of the pager: as it is, or with LESSSECURE set for
@@ -328,7 +360,7 @@ stopPager (Running input pager previous) = do
   -- The pager may be gone already, with its input closed
   hClose input `catch` \(_ :: IOException) -> return ()
   ended <- waitForProcess pager
-  void (installHandler sigINT previous Nothing)
+  void (handling previous)
   return ended
 
 -- | What hw sets LESS to: the options of the user, if LESS is set, after

@@ -121,6 +121,7 @@ Read a file before any work on what its line names.
 - `claude-notes/completion.md`: Tab completion, the bash, fish and zsh scripts.
 - `claude-notes/screen-width.md`: narrow terminals, line breaks, layout tests.
 - `claude-notes/user-text.md`: what labels, descriptions, messages may hold; signed message files.
+- `claude-notes/terminal.md`: hidden input, pasted secrets, Ctrl-C, Ctrl-Z, kill, the pager's signals.
 - `claude-notes/tests.md`: writing or debugging a test, regtest pods, CI-only failures.
 
 ## Working notes

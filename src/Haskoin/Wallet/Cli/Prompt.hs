@@ -74,7 +74,7 @@ import qualified Data.Text as Text
 import Data.Text.Encoding (decodeUtf8')
 import Haskoin
 import Haskoin.Crypto.Keys.Slip39 (EncryptedMasterSecret, Share)
-import Haskoin.Wallet.Cli.HiddenInput (forgetTypedAhead, hideInput, showInput, unmarked)
+import Haskoin.Wallet.Cli.HiddenInput (cutByTerminal, forgetTypedAhead, hideInput, showInput, unmarked)
 import Haskoin.Wallet.Cli.Wrap (wrapOn)
 import Haskoin.Wallet.FileIO (readTextFile)
 import Haskoin.Wallet.Keys
@@ -109,13 +109,21 @@ data Terminal = Terminal
 -- for the one line of each secret: until a question whose answer is
 -- shown, or until hw ends, which then forgets what was typed ahead
 -- ("Haskoin.Wallet.Cli.HiddenInput").
+--
+-- A hidden line that the terminal cut is refused, and nothing of it is
+-- read (@lineCut@). Its marks are still read: they tell whether its
+-- paste goes on. A pipe or a file cuts no line.
 terminal :: Terminal
 terminal =
   onHandles
     { askHidden = \prompt -> do
         hideInput
         line <- lineOn IO.stdin IO.stderr False prompt
-        (>>= lineText) <$> traverse unmarked line,
+        onTerminal <- IO.hIsTerminalDevice IO.stdin
+        text <- traverse unmarked line
+        return $ case line of
+          Right typed | onTerminal && cutByTerminal typed -> Left lineCut
+          _ -> text >>= lineText,
       askVisible = \prompt -> showInput >> askVisible onHandles prompt,
       forgetTyped = forgetTypedAhead
     }
@@ -236,6 +244,13 @@ answerLine term inScript prompt = do
 -- | The error when what was typed is not UTF-8 text
 notUtf8 :: String
 notUtf8 = "The input is not UTF-8 text"
+
+-- | The error when a hidden line is as long as a terminal lets a line
+-- be: the terminal dropped what came after, without a sign, so hw would
+-- read a part of what was pasted as if it were all of it. Of a list of
+-- 100 private keys on one line, it read the first 77 and swept those.
+lineCut :: String
+lineCut = "The line has 4095 bytes, the most that a terminal takes of a line. What came after them is lost, so nothing of the line was read."
 
 -- | The attempts a question allows
 attempts :: Int
@@ -672,12 +687,17 @@ keysPrompt = "Private keys (WIF, minikey or hex, separated by spaces): "
 -- ('parseSecKeysOfLine'): one with words but no key fails the command,
 -- named by its number, and a comment is passed over. What was typed ahead
 -- after the keys is forgotten: the lines of a pasted list that follow an
--- empty one would answer the next question of the command.
+-- empty one would answer the next question of the command. A line that
+-- the terminal cut is refused with what to do about it: a long list has
+-- other ways in.
 askKeyLines :: (MonadIO m) => Terminal -> Network -> KeysWanted -> ExceptT String m [SecKey]
 askKeyLines term net = go (1 :: Int) [] keysPrompt
   where
+    advised problem
+      | problem == lineCut = lineCut <> " Give the keys on several lines, or in a file with --key-file."
+      | otherwise = problem
     go number typed prompt wanted = do
-      line <- hidden term prompt
+      line <- withExceptT advised (hidden term prompt)
       if Text.null (Text.strip line)
         then complete typed
         else do
