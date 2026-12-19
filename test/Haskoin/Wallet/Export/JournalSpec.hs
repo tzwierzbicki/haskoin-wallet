@@ -198,6 +198,13 @@ spec = do
                      ]
                    )
 
+    -- The same coin is spent whole as fee, beside an output of 0 to the
+    -- change address /1/0: nothing moved inside the wallet either
+    it "calls a transaction that leaves a coin whole to the miners, beside an output of 0 to the wallet, a payment sent" $ do
+      let burnt = spendSummary {summaryAmount = -50000, summaryFee = 50000, summaryMyOutputs = Map.fromList [(internalAddr 0, MyOutputs 0 (legacyPath (Deriv :/ idx 1 :/ idx 0)) "")], summaryOtherOutputs = Map.empty}
+          listed = ListedTx (txOnChain burnt 2 (Store.BlockRef 800001 1) 2 False "") (Just 0)
+      take 1 <$> txEntries (cetJournal [(mainPlace, listed)]) `shouldBe` [["2023-11-14 * (00000000) Payment sent"]]
+
     -- portfolio0 pays 40000 to an address of portfolio1 with 1000 of fee.
     -- portfolio0 sees a payment of 41000, and portfolio1 a payment
     -- received of 40000 at its address labelled "Holidays". The wallet

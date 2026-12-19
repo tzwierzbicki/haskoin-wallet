@@ -26,7 +26,8 @@ Building the payment: `payments.md`. A file: `transaction-files.md`.
 - What a command that ends during the wait leaves: `endingAtListing`
   (`Database/PendingTxSpec.hs`) undoes the unsaved work at the listing.
 - What a failed sending says the wallet keeps: `whatIsLeft` and
-  `mayStillConfirm` of `sendTxRead`. `BeforeSending` (`Database/PendingTx.hs`)
+  `mayStillConfirm` of `sendTxRead`, glued by `followedBy`, which starts a new
+  line after a failure that ends with a command line (`\n  hw ...`). `BeforeSending` (`Database/PendingTx.hs`)
   returns what a failure after the agreement adds; `Agreement` says who agreed.
 
 ## A payment sent, and the sync that follows

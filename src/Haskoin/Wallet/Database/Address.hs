@@ -73,7 +73,7 @@ import Numeric.Natural (Natural)
 -- | The chains of an account: external addresses to receive with, internal
 -- ones for the change of its transactions
 data AddrType = AddrInternal | AddrExternal
-  deriving (Eq, Show)
+  deriving (Eq, Ord, Show)
 
 -- | Whether the chain is the one of the change
 isInternal :: AddrType -> Bool
@@ -412,7 +412,7 @@ checkGap cfg accId addrType = do
   used <- lift $ afterLastUsed accId addrType
   let gap = configGap cfg
   when (fromIntegral (dBAccountCount addrType acc) >= used + gap) $
-    throwError (gapReached addrType (accountNetwork acc) (accountKind acc) gap used)
+    throwError (gapReached (configDefaultNetwork cfg) addrType (accountNetwork acc) (accountKind acc) gap used)
 
 -- | The refusal of an address past the gap, for a chain whose first
 -- address after the last used one has the index given. The gap is of one
@@ -434,17 +434,26 @@ checkGap cfg accId addrType = do
 -- more payments than the gap before sending any, a batch for one trip to
 -- the offline computer, raises the gap instead, so the refusal of a
 -- change address names that way out too.
-gapReached :: AddrType -> Network -> AccountKind -> Natural -> Natural -> String
-gapReached addrType net kind gap used = case addrType of
+--
+-- The command that shows a receiving address names its network, unless
+-- it is the default network (the first argument). show takes a path on
+-- the only network that has it, or else on the default network, and a
+-- portfolio has its addresses at the same paths on each network: without
+-- the option, the command of a refusal on bch showed the address of btc
+-- at that path, which a payer of Bitcoin Cash can pay too, under a key
+-- that the account of bch never looks at.
+gapReached :: Network -> AddrType -> Network -> AccountKind -> Natural -> Natural -> String
+gapReached defaultNet addrType net kind gap used = case addrType of
   AddrExternal
-    | gap == 1 -> "The receiving address " <> pathAt used <> " of " <> net.name <> " awaits a payment. Give it out again with hw show " <> pathAt used <> ", or raise gap in the configuration file"
-    | otherwise -> "The " <> show gap <> " receiving addresses " <> pathAt used <> " to " <> pathAt (used + gap - 1) <> " of " <> net.name <> " await a payment. Give one of them out again with hw show PATH (hw addresses lists them), or raise gap in the configuration file"
+    | gap == 1 -> "The receiving address " <> pathAt used <> " of " <> net.name <> " awaits a payment. Give it out again with " <> showCommand (pathAt used) <> ", or raise gap in the configuration file"
+    | otherwise -> "The " <> show gap <> " receiving addresses " <> pathAt used <> " to " <> pathAt (used + gap - 1) <> " of " <> net.name <> " await a payment. Give one of them out again with " <> showCommand "PATH" <> " (hw addresses lists them), or raise gap in the configuration file"
   AddrInternal
     | gap == 1 -> "The last change address of " <> account <> " is held by a pending transaction: send or delete it, or raise gap in the configuration file"
     | otherwise -> "The last " <> show gap <> " change addresses of " <> account <> " are held by pending transactions: send or delete some of them, or raise gap in the configuration file"
   where
     account = net.name <> " " <> cs (kindName kind)
     pathAt index = chainPathText (Just kind) AddrExternal (fromIntegral index)
+    showCommand path = "hw show " <> path <> concat [" --network " <> net.name | net /= defaultNet]
 
 -- | How far hw generates past the last used address of a chain on its
 -- own: a thousand addresses. A scan asks whether to go on each time it

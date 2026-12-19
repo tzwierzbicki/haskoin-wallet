@@ -22,7 +22,7 @@ module Haskoin.Wallet.Cli.PrettyPrinter.Transaction
     pendingTableColumns,
     pendingRowDoc,
     verboseTxDoc,
-    rivalSentence,
+    standaloneWarnings,
     heldTxsDoc,
     editedTxDoc,
     signedDoc,
@@ -795,7 +795,7 @@ verboseTxDoc paths net unit named balanceM time lockDate info@(TxInfo summary st
               <> [field 9 "Label" <> labelWord label | not (Text.null label)]
               <> [field 9 "Tags" <> tagsCell tags | let tags = txOwnTags (txInfoTags info), not (null tags)]
               <> statusFields time summary status
-              <> warningField paths.namingWallets net info
+              <> warningField paths.namingWallets info
               <> spendsField unit info
               <> [feeField unit summary]
               <> [field 9 "Balance" <> neutralAmount unit balance | Just balance <- [balanceM]]
@@ -848,15 +848,28 @@ statusFields time _ (Pending status) =
 -- transaction, and it says that hw did not write it. Then what the
 -- transaction takes from a pending one, and last what a recovery would
 -- miss of it.
-warningField :: WalletNaming -> Network -> TxInfo -> [Doc Style]
-warningField naming net info =
+warningField :: WalletNaming -> TxInfo -> [Doc Style]
+warningField naming info =
   [field 9 "Warning" <> align (vcat warnings) | not (null warnings)]
   where
-    warnings = relativeLockWarning net info <> rivalWarnings naming info <> pastGapWarnings info
+    warnings = relativeLockWarning info <> rivalWarnings naming info <> (pastGapWarning <$> txInfoPastGap info)
+
+-- | The warnings of a transaction that a command sends with no view
+-- before it, as broadcast --yes does, each as one line of plain words:
+-- those of the Warning field of the view (@warningField@), in its order.
+-- A relative lock that the network still waits for
+-- (@relativeLockWarning@), then what the transaction takes from a pending
+-- transaction (@rivalSentence@), then what a recovery would miss of it
+-- (@pastGapWarning@), as far as the transaction carries them.
+standaloneWarnings :: WalletNaming -> TxInfo -> [String]
+standaloneWarnings naming info =
+  (renderPlain <$> relativeLockWarning info)
+    <> [shared <> " " <> outcome | (shared, outcome) <- rivalSentence naming <$> txInfoRivals info]
+    <> (renderPlain . pastGapWarning <$> txInfoPastGap info)
 
 -- | The warnings of a transaction of a file that spends a coin which a
 -- pending transaction of the wallet holds (the type t'Rival'): a sentence
--- for each such coin ('rivalSentence'). What the two transactions share
+-- for each such coin (@rivalSentence@). What the two transactions share
 -- is in the colour of a failure.
 rivalWarnings :: WalletNaming -> TxInfo -> [Doc Style]
 rivalWarnings naming info =
@@ -877,7 +890,7 @@ rivalWarnings naming info =
 -- coin comes from removes the coin, and this transaction with it.
 --
 -- broadcast --yes shows no view before it sends, and writes the two
--- parts as one line.
+-- parts as one line ('standaloneWarnings').
 rivalSentence :: WalletNaming -> Rival -> (String, String)
 rivalSentence naming rival = case rivalHold rival of
   SpendsCoin ->
@@ -903,9 +916,7 @@ rivalSentence naming rival = case rivalHold rival of
 -- ('longestLocks'): the network takes it only when the coins it spends
 -- are old enough, up to 65535 blocks, which is 455 days. The sentence
 -- gives the longest lock of each sort, the blocks also as a time, at the
--- ten minutes that both chains aim at, which the network does not change
--- (haskoin-core has no such field now; the network is kept for when hw reads
--- the switch of Bitcoin Cash to one-minute blocks).
+-- ten minutes that both chains aim at (@targetSpacing@).
 --
 -- hw writes no such lock, so the transaction is of a file that somebody
 -- else wrote or changed, and the second sentence says so: the user who
@@ -915,8 +926,8 @@ rivalSentence naming rival = case rivalHold rival of
 --
 -- A transaction that was sent has none: the server took it, so its coins
 -- were old enough. Nor has one on the chain.
-relativeLockWarning :: Network -> TxInfo -> [Doc Style]
-relativeLockWarning _net info =
+relativeLockWarning :: TxInfo -> [Doc Style]
+relativeLockWarning info =
   [ flow $
       (styled Waiting <$> words ("The network takes this transaction only when a coin that it spends " <> intercalate ", and another " (ageWords <$> locks) <> "."))
         <> wordsOf "This is a relative lock, which hw never writes: the transaction was made or changed outside hw."
@@ -939,28 +950,28 @@ relativeLockWarning _net info =
       Confirmations count -> "has " <> fullConfirmations count <> " (" <> aboutText (count * targetSpacing) <> ")"
       ConfirmedFor seconds -> "has been confirmed for " <> aboutText seconds
 
--- | The warnings of a transaction in preparation that pays an address of
--- the portfolio where a wallet recovered from the mnemonic would not find
--- it (the type t'PastGap'): a sentence for each such output, with its
--- path, and how far it lies past the last address in use before it. Its
--- first words are in the colour of a failure.
+-- | The warning of an output of a transaction in preparation that pays
+-- an address of the portfolio where a wallet recovered from the mnemonic
+-- would not find it (the type t'PastGap'): its path, and how far it lies
+-- past the last address in use before it. Its first words are in the
+-- colour of a failure. broadcast --yes writes it as plain text
+-- ('standaloneWarnings').
 --
 -- The paths are written without their portfolio: the sentence is about
 -- the outputs of the portfolio of the view, which the lines below name.
-pastGapWarnings :: TxInfo -> [Doc Style]
-pastGapWarnings info = warning <$> txInfoPastGap info
+pastGapWarning :: PastGap -> Doc Style
+pastGapWarning (PastGap path afterM gap) =
+  flow $
+    (styled Failure <$> words "A wallet restored from the mnemonic")
+      <> wordsOf ("with a gap of " <> show gap <> " does not find")
+      <> [pathWord path <> ":"]
+      <> case afterM of
+        Just after ->
+          wordsOf ("it is " <> show (indexOf (pathInAccount path) - indexOf after) <> " addresses past")
+            <> [pathWord path {pathInAccount = after} <> ","]
+            <> wordsOf "the last address in use before it."
+        Nothing -> wordsOf "no address of its chain is in use before it."
   where
-    warning (PastGap path afterM gap) =
-      flow $
-        (styled Failure <$> words "A wallet restored from the mnemonic")
-          <> wordsOf ("with a gap of " <> show gap <> " does not find")
-          <> [pathWord path <> ":"]
-          <> case afterM of
-            Just after ->
-              wordsOf ("it is " <> show (indexOf (pathInAccount path) - indexOf after) <> " addresses past")
-                <> [pathWord path {pathInAccount = after} <> ","]
-                <> wordsOf "the last address in use before it."
-            Nothing -> wordsOf "no address of its chain is in use before it."
     pathWord = styled OwnAddress . cs . poolPathText
     -- The index of an address in its chain, the last step of its path
     indexOf :: SoftPath -> Integer

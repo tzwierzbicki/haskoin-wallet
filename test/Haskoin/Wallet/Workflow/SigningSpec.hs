@@ -856,6 +856,12 @@ changeAt30 =
     farPath = Deriv :/ idx 1 :/ idx 30 :: SoftPath
     tx = spendingTx [(txHash payment, 0)] [(otherAddr 0, 20000), (keyAddress Bip44 (pubAt farPath testAccountPub), 27740)]
 
+-- | The coin of 'payment' paying 40000 to another wallet and an output
+-- of 0 that carries data (OP_RETURN) and pays no address: 10000 of fee
+paymentWithData :: Tx
+paymentWithData =
+  Tx 1 [TxIn (OutPoint (txHash payment) 0) BS.empty maxBound] [TxOut 40000 (addressScript (otherAddr 0)), TxOut 0 (BS.pack [0x6a, 0x02, 0x68, 0x77])] [] 0
+
 -- | The warning of the full view of 'changeAt30' on a computer that
 -- synced the portfolio, its words on one line
 recoveryMisses30 :: Text.Text
@@ -1196,6 +1202,16 @@ inputFileSpec = do
         runOut onScreen `shouldSatisfy` Text.isInfixOf "\ESC[0;33mThe\ESC[0m \ESC[0;33mnetwork\ESC[0m \ESC[0;33mtakes\ESC[0m"
         runOut onScreen `shouldSatisfy` Text.isInfixOf "\ESC[0;33mdays).\ESC[0m This is a relative lock"
 
+    -- --yes shows no transaction before it sends
+    it "broadcast --yes writes the same warning on stderr, for a file whose input waits for 1000 confirmations of its coin" $
+      withChain paidChain $ \home _ -> do
+        synced home
+        writeTxFile (home </> "waiting.psbt") (paymentWaiting 0 1000)
+        _ <- answer home ["signtx", "--input", home </> "waiting.psbt", "--output", home </> "signed.psbt"] seedOnce
+        run <- hw home ["broadcast", "--input", home </> "signed.psbt", "--yes"] []
+        Text.unwords (Text.words (runErr run))
+          `shouldSatisfy` Text.isInfixOf "Warning: The network takes this transaction only when a coin that it spends has 1000 confirmations (about 7 days). This is a relative lock, which hw never writes: the transaction was made or changed outside hw."
+
     it "shows no such warning for the same payment as hw writes it" $
       withHome $ \home -> do
         newTestPortfolio home
@@ -1277,6 +1293,25 @@ inputFileSpec = do
         nosig <- nosigOf imported
         review <- hw home ["show", nosig] []
         Text.unwords (Text.words (runOut review)) `shouldSatisfy` Text.isInfixOf recoveryMisses30
+
+    it "broadcast shows the change of a file that a recovery would not find, above its question" $
+      withChain paidChain $ \home _ -> do
+        synced home
+        writeTxFile (home </> "far.psbt") changeAt30
+        _ <- answer home ["signtx", "--input", home </> "far.psbt", "--output", home </> "signed.psbt"] seedOnce
+        run <- hw home ["broadcast", "--input", home </> "signed.psbt"] ["n"]
+        Text.unwords (Text.words (fst (Text.breakOn sendQuestion (runErr run)))) `shouldSatisfy` Text.isInfixOf recoveryMisses30
+
+    -- --yes shows no transaction before it sends
+    it "broadcast --yes writes the change of a file that a recovery would not find on stderr, and sends the file" $
+      withChain paidChain $ \home chain -> do
+        synced home
+        writeTxFile (home </> "far.psbt") changeAt30
+        _ <- answer home ["signtx", "--input", home </> "far.psbt", "--output", home </> "signed.psbt"] seedOnce
+        run <- hw home ["broadcast", "--input", home </> "signed.psbt", "--yes"] []
+        Text.unwords (Text.words (runErr run))
+          `shouldSatisfy` Text.isInfixOf "Warning: A wallet restored from the mnemonic with a gap of 20 does not find bip44/1/30: no address of its chain is in use before it."
+        (length . inMempool <$> readIORef chain) `shouldReturn` 1
 
     -- The portfolio hands out /0/1 to /0/4 with the gap of 20, then the
     -- user lowers the gap to 3 and pays /0/4 from the coin at /0/0, the one
@@ -1423,14 +1458,41 @@ inputFileSpec = do
         writeTxFile (home </> "over.psbt") unsignedPayment {txSignDataTx = spendingTx [(txHash payment, 0)] [(otherAddr 0, 60000)]}
         (errorOf <$> hwJson home ["importtx", home </> "over.psbt"] []) `shouldReturn` Right "Fee is negative"
 
-  -- The keys would be typed for nothing. The coin of the key, 30000, is
-  -- paid whole to another wallet.
-  describe "signsweep, before it asks for the private keys," $
+    -- The coin of 50000 pays 40000 to another wallet, and an output of
+    -- data, OP_RETURN, that pays no address: no portfolio reads the file
+    it "says that a file of the wallet has an output that pays no address, as show does" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        writeTxFile (home </> "data.psbt") unsignedPayment {txSignDataTx = paymentWithData}
+        (errorOf <$> hwJson home ["signtx", "--input", home </> "data.psbt", "--output", home </> "signed.psbt"] seedOnce)
+          `shouldReturn` Right "There are non-standard outputs in the transaction"
+
+    it "importtx says that a file of the wallet has an output that pays no address" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        writeTxFile (home </> "data.psbt") unsignedPayment {txSignDataTx = paymentWithData}
+        (errorOf <$> hwJson home ["importtx", home </> "data.psbt"] []) `shouldReturn` Right "There are non-standard outputs in the transaction"
+
+  -- The keys would be typed for nothing
+  describe "signsweep, before it asks for the private keys," $ do
+    -- The coin of the key, 30000, is paid whole to another wallet
     it "refuses a file whose outputs take the whole of its coins" $
       withHome $ \home -> do
         writeTxFile (home </> "sweep.psbt") (TxSignData (spendingTx [(txHash oldCoin, 0)] [(otherAddr 0, 30000)]) [oldCoin] [] [] Nothing Nothing [] noLabel)
         run <- hw home ["signsweep", "--input", home </> "sweep.psbt", "--output", home </> "signed.psbt", "--key-file", "-"] [wikiKeyWif]
         run `shouldSatisfy` printed "The transaction pays no fee"
+        runErr run `shouldNotSatisfy` Text.isInfixOf "Private keys"
+
+    -- The coin of the key and a coin of 30000 at a Taproot address, swept
+    -- together to another wallet: 50000, so 10000 of fee. No private key
+    -- of a sweep signs the Taproot coin.
+    it "refuses a file that spends a coin of a Taproot address, by its input" $
+      withHome $ \home -> do
+        let funding = fundingTx 7 [(wikiAddr, 30000), (taprootExternalAddr 0, 30000)]
+            tx = spendingTx [(txHash funding, 0), (txHash funding, 1)] [(otherAddr 0, 50000)]
+        writeOtherWalletTxFile (home </> "sweep.psbt") (TxSignData tx [funding] [] [] Nothing Nothing [] noLabel)
+        run <- hw home ["signsweep", "--input", home </> "sweep.psbt", "--output", home </> "signed.psbt"] []
+        run `shouldSatisfy` printedSentence "Error: hw cannot sign input 1 (bc1p8zl0j9e73592k9n6ftz4keyq24dq8djqd3rkcrepu2fw6zeryyjs8zz3ev). A sweep takes the coins of legacy, native SegWit and nested SegWit addresses, which one private key signs"
         runErr run `shouldNotSatisfy` Text.isInfixOf "Private keys"
 
 {- Sending -}
@@ -1789,6 +1851,15 @@ notPublishedSpec = do
         unreachable home
         (errorOf <$> hwJson home ["broadcast", "--input", home </> "payment.psbt", "--yes"] [])
           `shouldReturn` Right (awayFailure <> ". The wallet does not hold this transaction, and its file is not changed: broadcast --input sends it again")
+
+    -- The failure ends with the command that sets a server, on a line of
+    -- its own: what follows it is a sentence of its own, on the next line
+    it "says what the wallet keeps on the line after a command that ends the failure" $
+      withChain paidChain $ \home _ -> do
+        writeOtherWalletTxFile (home </> "payment.psbt") signedPayment
+        setConfigKey home "host-btc" "offline"
+        (errorOf <$> hwJson home ["broadcast", "--input", home </> "payment.psbt", "--yes"] [])
+          `shouldReturn` Right "The network btc has no server to ask about its chain. To set one, give the address of a haskoin-store of btc:\n  hw setconfig --host btc=URL\nThe wallet does not hold this transaction, and its file is not changed: broadcast --input sends it again"
 
   -- The store takes the payment and never lists it. Its node may hold the
   -- payment, or may have refused it and said nothing: the network may

@@ -142,7 +142,8 @@ two accounts of a portfolio does not change what the portfolio holds, so it is
 internal. A payment from `portfolio0` to `portfolio1` is outgoing in
 `portfolio0`, and incoming in `portfolio1`. A transaction that spends coins
 of the portfolio and pays no address of it is outgoing, also when all that it
-spends goes to the miners as its fee. A transaction file that involves
+spends goes to the miners as its fee. An output of 0 to an address of the
+portfolio pays nothing, and does not make such a transaction internal. A transaction file that involves
 no portfolio of the wallet has a type of its own, `External`: see
 [`show`](addresses.md#hw-show).
 

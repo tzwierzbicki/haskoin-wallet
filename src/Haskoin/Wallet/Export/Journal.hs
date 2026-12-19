@@ -455,10 +455,10 @@ txEntry accounts zoneAt net status views =
     -- that moves money from a portfolio to another gets a name of its
     -- own.
     fallbackPayee
-      -- A transaction that pays no address of the wallet moved nothing
-      -- inside it: what the wallet lost went out, to the miners when
-      -- nothing went to others
-      | paysOthers || Set.null ownAddresses = paymentSent
+      -- A transaction that pays no address of the wallet, or 0 alone,
+      -- moved nothing inside it: what the wallet lost went out, to the
+      -- miners when nothing went to others
+      | paysOthers || not (any (paysPortfolio . summaryMyOutputs) summaries) = paymentSent
       | rest < 0 = paymentReceived
       | length viewList > 1 = transferBetweenPortfolios
       | otherwise = internalTransfer

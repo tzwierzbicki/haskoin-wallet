@@ -47,8 +47,10 @@ Reading, signing and sending a transaction file (`show FILE`, `signtx
   `transactionToSign`: with no pool the network may be a guess.
 - A pending transaction sent or in conflict, by its hash or its file:
   `refuseBeyondSigning` in `transactionToSign`.
-- A reason no pool can read (coin spent twice, negative fee): `checkSpending`
-  in `transactionPool`. `involvement` keeps no reason of a pool that fails.
+- A reason no pool can read (coin spent twice, negative fee, an output of no
+  address): `involvement` keeps no reason of a pool that fails, so
+  `transactionPool` reads a transaction of none as from outside before it
+  answers `Nothing`, and refuses with that reason.
 - The sighash of a signature another signer left: `inputSigHashes`. A Taproot
   witness is read by `viewTaprootWitness`, never item by item: a control
   block can be 65 bytes, as a signature.
@@ -57,6 +59,8 @@ Reading, signing and sending a transaction file (`show FILE`, `signtx
   refuse for its signatures, before the secret: `signerChecks` in
   `Tx/PsbtFile.hs`, haskoin-core's `signPsbt` with no key, in `transactionToSign`.
   It also refuses an input with empty final fields, which reads as unsigned.
+- A coin no key of a sweep signs (Taproot, a SegWit script): `checkSweptCoins`
+  in `Tx/Sweep.hs`, before the keys; `signCoin` gives the same sentence.
 - signsweep signs a transaction only with a key for every input. One that
   spends a coin of the wallet and a coin from outside is signed outside `hw`
   first, then by signtx (`outsideUnsigned` in `Tx/Signing.hs`).

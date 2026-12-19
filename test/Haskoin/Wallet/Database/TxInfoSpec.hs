@@ -278,6 +278,12 @@ summarySpec =
           burnt = summarized $ storeTx (fakeTxHash 8) (Store.BlockRef 800001 1) [inputFrom (fakeTxHash 1, 0) (externalAddr 0) 50000] [opReturn] 50000
       (summaryType burnt, summaryAmount burnt) `shouldBe` (TxOutgoing, -50000)
 
+    -- The same coin is spent whole as fee, beside an output of 0 to the
+    -- change address /1/0, which moves nothing inside the portfolio
+    it "calls a transaction of the store that leaves a coin of the portfolio whole to the miners, beside an output of 0 to the portfolio, outgoing" $ do
+      let burnt = summarized $ storeTx (fakeTxHash 8) (Store.BlockRef 800001 1) [inputFrom (fakeTxHash 1, 0) (externalAddr 0) 50000] [outputTo (internalAddr 0) 0] 50000
+      (summaryType burnt, summaryAmount burnt) `shouldBe` (TxOutgoing, -50000)
+
     it "writes the type of a transaction in JSON as outgoing, internal, incoming or external" $ do
       toJSON [TxOutgoing, TxInternal, TxIncoming, TxExternal] `shouldBe` toJSON ["outgoing" :: Text, "internal", "incoming", "external"]
 

@@ -22,7 +22,7 @@ import Control.Monad (forM_, unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT, throwError, withExceptT)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Class (lift)
-import Data.List (dropWhileEnd)
+import Data.List (dropWhileEnd, isPrefixOf)
 import Data.Maybe (isJust, listToMaybe, maybeToList)
 import Data.String.Conversions (cs)
 import Haskoin
@@ -30,7 +30,7 @@ import Haskoin.Wallet.Amounts (UnitChoice)
 import Haskoin.Wallet.Cli.Command
 import Haskoin.Wallet.Cli.Pager (showBeforeQuestion)
 import Haskoin.Wallet.Cli.PrettyPrinter.Payment (preparedDoc)
-import Haskoin.Wallet.Cli.PrettyPrinter.Transaction (rivalSentence, txAnswerDoc)
+import Haskoin.Wallet.Cli.PrettyPrinter.Transaction (standaloneWarnings, txAnswerDoc)
 import Haskoin.Wallet.Cli.Prompt
 import Haskoin.Wallet.Cli.Response
 import Haskoin.Wallet.Commands.Answer (seenFromPlace)
@@ -48,7 +48,7 @@ import Haskoin.Wallet.Database.PastGap (fillPastGap)
 import Haskoin.Wallet.Database.PendingTx
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.Rival (fillRivals)
-import Haskoin.Wallet.Database.TxInfo (TxInfo (..), allPools, liveSummary)
+import Haskoin.Wallet.Database.TxInfo (allPools, liveSummary)
 import Haskoin.Wallet.ShortId
 import Haskoin.Wallet.Store
 import Haskoin.Wallet.Sync
@@ -182,21 +182,23 @@ sendTxRead cfg storeOn choice agreement givenM (TxFileRead (TxFile netM tsd _ _)
     -- On stderr, with the question, to keep the --json answer clean
     beforeSending held net poolM info = do
       naming <- lift walletNaming
-      -- With the pending transactions that hold a coin it spends, which
-      -- the user reads before the transaction leaves
+      -- With the pending transactions that hold a coin it spends, and
+      -- what a recovery would miss of it, which the user reads before the
+      -- transaction leaves. A user who agreed before the secret read the
+      -- second in the view shown then.
       rivalled <- fillRivals net (fst <$> poolM) tsd info
+      shown <- case poolM of
+        Just (pool, _) | agreement /= AgreedBeforeSecret -> fillPastGap (configGap cfg) pool rivalled
+        _ -> return rivalled
       if agreement == AsksFirst
         then do
           seenM <- mapM (seenFromPlace . snd) poolM
-          -- With what a recovery would miss of it, which the user reads
-          -- before the answer
-          shown <- maybe (return rivalled) (\(pool, _) -> fillPastGap (configGap cfg) pool rivalled) poolM
           liftIO $ showBeforeQuestion (configNoPager cfg) =<< txAnswerDoc naming net seenM choice shown
           confirmed <- askYes terminal (ScriptOption "--yes") "Send this transaction to the network? This cannot be undone."
           unless confirmed $ throwError "The transaction was not sent"
-        else -- No view comes before this sending: the warning stands alone
-          forM_ (rivalSentence naming <$> txInfoRivals rivalled) $ \(shared, outcome) ->
-            liftIO $ tell terminal ("Warning: " <> shared <> " " <> outcome)
+        else -- No view comes before this sending: the warnings stand alone
+          forM_ (standaloneWarnings naming shown) $ \warning ->
+            liftIO $ tell terminal ("Warning: " <> warning)
       if agreement == AgreedBeforeSecret
         then return id
         else (`followedBy` whatIsLeft held) <$ keepSoFar
@@ -230,8 +232,20 @@ sendTxRead cfg storeOn choice agreement givenM (TxFileRead (TxFile netM tsd _ _)
 -- | A failure of a sending, then what the command adds to it, which
 -- starts with a full stop. Some failures of a store end with one, as the
 -- advice to try again later: the two would make \"later..\".
+--
+-- Some failures end with a command on a line of its own, for the user to
+-- copy, as the one that tells why the indexer of hw does not answer. A
+-- full stop there would be copied with the command. The note then starts
+-- the next line, as a sentence of its own, as a refusal of recover puts
+-- its advice below such a command.
 followedBy :: String -> String -> String
-followedBy failure note = dropWhileEnd (== '.') failure <> note
+followedBy failure note
+  | endsWithCommand = failure <> "\n" <> dropWhile (`elem` (". " :: String)) note
+  | otherwise = dropWhileEnd (== '.') failure <> note
+  where
+    endsWithCommand = case reverse (lines failure) of
+      lastLine : _ : _ -> "  hw " `isPrefixOf` lastLine
+      _ -> False
 
 -- | What a failure of a sending adds about a signed transaction the
 -- wallet holds as pending, when the store did not take it: that the

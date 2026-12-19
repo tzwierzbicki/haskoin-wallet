@@ -9,8 +9,8 @@ What `hw` prints for one transaction (first line, fields, `To`, `Change`,
 - One `TxSummary` (`Database/TxInfo.hs`) says what a transaction does to one
   portfolio. Every view is drawn from it, so a view is from the side of the
   portfolio. `--json` prints the whole summary, the plain view a part of it.
-- The type: `txType paysPortfolio amount fee`, but `summarize` in
-  `Tx/Signing.hs` gives `TxExternal` to a transaction with no input and no
+- The type: `txType (paysPortfolio myOutputs) amount fee` (0 pays nothing),
+  but `summarize` (`Tx/Signing.hs`) gives `TxExternal` with no input and no
   output of the portfolio. `typeWord` in `Database/TxInfo.hs` has each word.
 - The journal names a transaction by a rule of its own (`fallbackPayee` in
   `Export/Journal.hs`), which the statements share: keep it in step.
@@ -73,7 +73,7 @@ What `hw` prints for one transaction (first line, fields, `To`, `Change`,
   read from the summary (rules in `Tx/LockTime.hs`): every verbose view has
   it. `txInfoPastGap`: only `fillPastGap` fills it. `txInfoRivals`, a pending
   transaction that holds a coin of a file: only `fillRivals` (`Database/Rival.hs`),
-  in `showToSign`, `shownTxFile` and `sendTxRead` (stderr alone with `--yes`).
+  in `showToSign`, `shownTxFile` and `sendTxRead` (`standaloneWarnings` on stderr with `--yes`).
 - A module of `Commands/` calls `fillPastGap` (`Database/PastGap.hs`), where
   the `Config` has the gap: `txAnswer`, `storePrepared`, `showToSign`,
   `shownTxs`, the callback of `sendTxRead`.

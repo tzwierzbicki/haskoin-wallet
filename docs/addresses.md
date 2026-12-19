@@ -84,7 +84,10 @@ bip44/0/1  1AVj9WSYayTwUd8rS1mTTo4A6CPsS83VTg  "invoice 42"  [kyc] [rent]
 >   `The 20 receiving addresses bip44/0/0 to bip44/0/19 of btc await a
 >   payment`. Give out one of them again with [`hw show PATH`](#hw-show), or
 >   raise `gap` in the [configuration file](configuration.md#configuration). The paths are of
->   one account: an account of the other type still gives addresses.
+>   one account: an account of the other type still gives addresses. On
+>   another network than the default one, the command that `receive` names
+>   has `--network`, as `hw show PATH --network bch`: without it, `show` would
+>   show the address at the same path on the default network.
 > - **The addresses that `receive` names are the 20 after the last used one.**
 >   They are the last ones of the account, unless a
 >   [wallet file](wallets-and-portfolios.md#hw-importwallet) or the server made `hw` generate

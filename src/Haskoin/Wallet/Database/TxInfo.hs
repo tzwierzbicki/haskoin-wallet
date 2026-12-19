@@ -288,16 +288,24 @@ walletTransaction summaries = not (Set.null spentByWallet) && all spendsWalletCo
 -- fee moved money between its own addresses. One that does not involve
 -- it is external, which the amount cannot tell.
 --
--- A loss of exactly the fee with no output to the portfolio moved
--- nothing: the coins went to the miners, whole, beside an output of 0 or
--- one that pays no address. That is outgoing. A file can hold such a
--- transaction, and the word Internal before a signature would say that the
--- money stays.
+-- A loss of exactly the fee that pays the portfolio nothing
+-- ('paysPortfolio') moved nothing: the coins went to the miners, whole,
+-- beside an output of 0 or one that pays no address. That is outgoing. A
+-- file can hold such a transaction, and the word Internal before a
+-- signature would say that the money stays.
 txType :: Bool -> Integer -> Natural -> TxType
-txType paysPortfolio amount fee
+txType pays amount fee
   | amount > 0 = TxIncoming
-  | paysPortfolio && abs amount == fromIntegral fee = TxInternal
+  | pays && abs amount == fromIntegral fee = TxInternal
   | otherwise = TxOutgoing
+
+-- | Whether a transaction pays an address of the portfolio, given what it
+-- pays each one: an output of 0 pays nothing. A file can keep the change
+-- output of a payment that hw prepared at 0, and leave the coins whole to
+-- the miners; with the output counted, that read as a move inside the
+-- portfolio.
+paysPortfolio :: Map Address MyOutputs -> Bool
+paysPortfolio = any ((> 0) . myOutputsValue)
 
 {- Status -}
 
@@ -934,6 +942,10 @@ instance MarshalJSON Network ListedTx where
 -- The outputs of the portfolio that a recovery from the mnemonic would
 -- not find are under "pastgap" (the type t'PastGap'): none for a
 -- transaction on the chain, and none on a computer that never synced.
+-- Only the answers that show a transaction before it is sent look for
+-- them ('Haskoin.Wallet.Database.PastGap.fillPastGap'): show, signtx,
+-- signsweep, importtx and the commands that prepare. Every other answer
+-- has an empty list there, as pendingtxs and the answer of a sending.
 --
 -- The pending transactions of the wallet that hold a coin the
 -- transaction spends are under "rivals" (the type t'Rival'): none but
@@ -1068,7 +1080,7 @@ statusParser o = do
 storeSummary :: Network -> Map Address PoolPath -> Store.Transaction -> TxSummary
 storeSummary net walletAddrs sTx =
   TxSummary
-    { summaryType = txType (not (Map.null myOutputs)) amount fee,
+    { summaryType = txType (paysPortfolio myOutputs) amount fee,
       summaryAmount = amount,
       summaryFee = fee,
       summaryChangeInFee = Nothing,

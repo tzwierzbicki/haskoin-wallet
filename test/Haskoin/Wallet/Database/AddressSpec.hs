@@ -129,6 +129,22 @@ receivingSpec =
         _ <- genExtAddress cfg {configGap = 1} accId ""
         lift $ dbShouldFailWith "The receiving address bip44/0/0 of btc awaits a payment. Give it out again with hw show bip44/0/0, or raise gap in the configuration file" $ genExtAddress cfg {configGap = 1} accId ""
 
+    -- hw show bip44/0/0 alone would show the address of btc, the default
+    -- network, which has the same path
+    it "gives the command that shows the one address of bch with its network, with a gap of one" $
+      inDatabaseE $ do
+        portfolio <- testPortfolio
+        (accId, _) <- accountOf portfolio bch Bip44
+        _ <- genExtAddress cfg {configGap = 1} accId ""
+        lift $ dbShouldFailWith "The receiving address bip44/0/0 of bch awaits a payment. Give it out again with hw show bip44/0/0 --network bch, or raise gap in the configuration file" $ genExtAddress cfg {configGap = 1} accId ""
+
+    it "gives the command that shows an address of bch with its network, with the gap of twenty" $
+      inDatabaseE $ do
+        portfolio <- testPortfolio
+        (accId, _) <- accountOf portfolio bch Bip44
+        replicateM_ 20 $ genExtAddress cfg accId ""
+        lift $ dbShouldFailWith "The 20 receiving addresses bip44/0/0 to bip44/0/19 of bch await a payment. Give one of them out again with hw show PATH --network bch (hw addresses lists them), or raise gap in the configuration file" $ genExtAddress cfg accId ""
+
     it "refuses a second change address with a gap of one, and says so of the one address" $
       inDatabaseE $ do
         accId <- account

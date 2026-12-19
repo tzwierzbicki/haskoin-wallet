@@ -1,4 +1,5 @@
 {-# LANGUAGE DisambiguateRecordFields #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE NoFieldSelectors #-}
@@ -57,6 +58,7 @@ module Haskoin.Wallet.Tx.Sweep
     fetchSweepCoins,
     keyAddresses,
     signTxWithKeys,
+    checkSweptCoins,
     sizedSweepCoins,
     sweptAddresses,
     sweepableAddress,
@@ -68,7 +70,7 @@ module Haskoin.Wallet.Tx.Sweep
 where
 
 import Conduit (MonadUnliftIO)
-import Control.Monad (foldM, unless, when)
+import Control.Monad (foldM, forM_, unless, when)
 import Control.Monad.Except
 import Control.Monad.State
 import qualified Data.ByteString as BS
@@ -468,6 +470,35 @@ indexKeys secKeys =
     keyHash :: PublicKey -> Hash160
     keyHash pub = addressHash (encodeSerial pub)
 
+-- | Refuse a sweep that spends a coin which no private key of a sweep
+-- signs (@signedByOneKey@), with the sentence that signing it would give.
+-- The script of the coin tells, so signsweep asks this before it reads the
+-- keys and before it shows the sweep: the keys would be typed for nothing.
+checkSweptCoins :: Network -> TxSignData -> Either String ()
+checkSweptCoins net tsd = do
+  coins <- spentCoins net tsd
+  forM_ (zip [0 ..] coins) $ \(i, coin) ->
+    unless (signedByOneKey coin.script) $ Left (unsignableInput net i coin.script)
+
+-- | Whether a coin of the script is one that a sweep signs with one
+-- private key: a legacy coin, a native SegWit coin of a key, or a coin of
+-- a script address, read as a SegWit coin nested in it ('sweepableAddress')
+signedByOneKey :: ScriptOutput -> Bool
+signedByOneKey = \case
+  PayPKHash _ -> True
+  PayWitnessPKHash _ -> True
+  PayScriptHash _ -> True
+  _ -> False
+
+-- | The refusal of an input whose coin no private key of a sweep signs
+unsignableInput :: Network -> Int -> ScriptOutput -> String
+unsignableInput net i script = "hw cannot sign " <> inputWords net i script <> ". " <> sweptKinds
+
+-- | An input as a refusal of signsweep names it: its index, and the
+-- address of its coin
+inputWords :: Network -> Int -> ScriptOutput -> String
+inputWords net i script = "input " <> show i <> " (" <> maybe "unknown address" (addrToString net) (outputAddress net script) <> ")"
+
 -- | Sign input i of the transaction with the key of its coin. A P2SH-P2WPKH
 -- coin is signed as a nested witness: the scriptSig pushes the P2WPKH script.
 signCoin :: Network -> Keys -> Tx -> (Int, SigInput) -> Either String Tx
@@ -487,9 +518,8 @@ signCoin net keys tx (i, coin) =
       Just (key, witnessScript) ->
         signNestedInput net tx i (SigInput witnessScript coin.value coin.tokens coin.outpoint coin.sighash Nothing) key
       Nothing -> noKey
-    _ -> Left $ "hw cannot sign " <> describeInput <> ". " <> sweptKinds
+    _ -> Left (unsignableInput net i coin.script)
   where
     withKey maybeKey sign = maybe noKey sign maybeKey
     noKey = Left $ "No private key for " <> describeInput
-    describeInput =
-      "input " <> show i <> " (" <> maybe "unknown address" (addrToString net) (outputAddress net coin.script) <> ")"
+    describeInput = inputWords net i coin.script

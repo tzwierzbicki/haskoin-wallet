@@ -406,6 +406,16 @@ analysisSpec =
       info <- expectRight $ parseTxSignData btc [(Bip44, accountPub)] tsd
       (info.txInfoSummary.summaryType, info.txInfoSummary.summaryAmount, info.txInfoSummary.summaryFee) `shouldBe` (TxOutgoing, -50000, 50000)
 
+    -- The coin of 50000 at /0/0 pays 0 to the change address /1/0: the
+    -- whole coin is the fee, and an output of 0 moves nothing inside the
+    -- wallet
+    it "calls a transaction that leaves a coin of the wallet whole to the miners, beside an output of 0 to the wallet, outgoing" $ do
+      let funding = fundingTx 1 [(externalAddr 0, 50000)]
+          tx = spendingTx [(txHash funding, 0)] [(internalAddr 0, 0)]
+          tsd = TxSignData tx [funding] [legacyPath (Deriv :/ idx 0 :/ idx 0)] [legacyPath (Deriv :/ idx 1 :/ idx 0)] Nothing Nothing [] noLabel
+      info <- expectRight $ parseTxSignData btc [(Bip44, accountPub)] tsd
+      (info.txInfoSummary.summaryType, info.txInfoSummary.summaryAmount, info.txInfoSummary.summaryFee) `shouldBe` (TxOutgoing, -50000, 50000)
+
     -- The file brings the version and the sequences: here version 2, a
     -- first input that waits for 1000 confirmations of its coin, and a
     -- second one as hw writes it

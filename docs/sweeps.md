@@ -375,7 +375,8 @@ with the same hash or the same file. A key file that cannot be read stops
 `signsweep` before it shows the sweep. So does all that
 [`signtx` refuses before the mnemonic](payments.md#hw-signtx): a sweep that
 pays no fee, an input that another signer signed wrongly, and a pending sweep
-that was sent already or is in conflict.
+that was sent already or is in conflict. So does a coin that no private key
+signs in a sweep, a Taproot coin for example: `signsweep` names its input.
 
 Without `--output`, `signsweep` offers to replace the `--input` file, as
 `signtx` does. `--yes` answers this question in advance, so a script gives

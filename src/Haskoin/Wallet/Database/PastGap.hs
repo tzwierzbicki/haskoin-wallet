@@ -1,4 +1,5 @@
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE TupleSections #-}
 
 -- | The outputs of a transaction in preparation that a wallet recovered
 -- from the mnemonic would not find.
@@ -43,10 +44,9 @@ import qualified Data.Map.Strict as Map
 import Data.Maybe (catMaybes)
 import Data.Set (Set)
 import qualified Data.Set as Set
-import Haskoin (SoftPath, pathToList)
 import Haskoin.Wallet.Database (DB, Pool)
 import Haskoin.Wallet.Database.Account (accountKind, poolAccounts)
-import Haskoin.Wallet.Database.Address (AddrType (..), chainPath, highestUsedUpTo)
+import Haskoin.Wallet.Database.Address (AddrType, chainIndex, chainPath, highestUsedUpTo, isInternal)
 import Haskoin.Wallet.Database.BestBlock (poolEverSynced)
 import Haskoin.Wallet.Database.PendingTx (PendingTx (..), pendingTxs)
 import Haskoin.Wallet.Database.TxInfo (MyOutputs (..), PastGap (..), TxInfo (..), TxSummary (..), txInPreparation)
@@ -84,29 +84,22 @@ fillPastGap gap pool info = do
       pending <- pendingTxs pool
       accounts <- lift $ poolAccounts pool
       let awaited = paid <> [path | p <- pending, not p.pendingTxConflicted, path <- p.pendingTxData.txSignDataOutputPaths]
-      fmap concat . forM (nubOrd (catMaybes (chainOf <$> paid))) $ \chain@(kind, internal) ->
+      fmap concat . forM (nubOrd (catMaybes (chainOf <$> paid))) $ \chain@(kind, addrType) ->
         fmap concat . forM [accId | (accId, acc) <- accounts, accountKind acc == kind] $ \accId -> do
           let indexes = indexesOn chain
-              pathAt = chainPath internal . fromIntegral
-              addrType = if internal then AddrInternal else AddrExternal
+              pathAt = chainPath (isInternal addrType) . fromIntegral
           used <- lift $ Set.fromList . catMaybes <$> mapM (highestUsedUpTo accId addrType) (indexes awaited)
           return
             [ PastGap (PoolPath kind (pathAt index)) (pathAt <$> after) gap
             | (index, after) <- beyondGap gap used (Set.fromList (indexes awaited)),
               index `elem` indexes paid
             ]
-    indexesOn chain paths = [index | path <- paths, Just (found, index) <- [chainIndexOf path], found == chain]
-    chainOf = fmap fst . chainIndexOf
-
--- | The chain of a path of the pool, by the kind of its account and
--- whether it is the change chain, and its index there, when the path is
--- of one of the two chains
-chainIndexOf :: PoolPath -> Maybe ((AccountKind, Bool), Natural)
-chainIndexOf path =
-  case pathToList (path.pathInAccount :: SoftPath) of
-    [0, index] -> Just ((path.pathKind, False), fromIntegral index)
-    [1, index] -> Just ((path.pathKind, True), fromIntegral index)
-    _ -> Nothing
+    -- The indexes of the paths that are on the chain
+    indexesOn :: (AccountKind, AddrType) -> [PoolPath] -> [Natural]
+    indexesOn chain paths = [fromIntegral index | path <- paths, Just (addrType, index) <- [chainIndex path.pathInAccount], (path.pathKind, addrType) == chain]
+    -- The chain of a path, by the kind of its account, when it is on one
+    chainOf :: PoolPath -> Maybe (AccountKind, AddrType)
+    chainOf path = (path.pathKind,) . fst <$> chainIndex path.pathInAccount
 
 -- | The indexes of a chain, among those awaited, that a scan with the gap
 -- given does not reach: each with the last index before it that the scan

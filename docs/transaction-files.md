@@ -187,11 +187,19 @@ the configuration file.
 Every command that shows a transaction in full before it is sent has the
 line: `show`, `signtx`, `signsweep`, `importtx` and `broadcast`, and the
 commands that prepare a payment. `signtx` shows it before it asks for the
-mnemonic. The line is a warning, and the command goes on: you may pay an
-address far along a chain for a reason. The listing of `pendingtxs` does not
-have it. With `--json`, the outputs are under `pastgap`, each with its `path`
-and `type`, the path of the last address in use before it under `after`, or
-`null`, and the `gap`.
+mnemonic, and `broadcast` before its question. `broadcast --yes` shows no
+transaction before it sends: it writes the same sentence on the error
+output, after the word `Warning:`. The line is a warning, and the command
+goes on: you may pay an address far along a chain for a reason. The listing
+of `pendingtxs` does not have it.
+
+With `--json`, the answers of `show`, `signtx`, `signsweep`, `importtx` and
+of the commands that prepare a payment give the outputs under `pastgap`,
+each with its `path` and `type`, the path of the last address in use before
+it under `after`, or `null`, and the `gap`. Every other answer does not look
+for such outputs, and its `pastgap` is an empty list: `pendingtxs --json`,
+for example, and the answer of `broadcast` or `send`, once the transaction
+is sent.
 
 A payment that `hw` prepares takes the next change address, which a restored
 wallet finds. So the line means that another program wrote the file, that
@@ -304,7 +312,7 @@ computer, as the time of a transaction:
   Lock time: 02 Oct 2096 09:06:40 CEST
 ```
 
-**A relative lock.** In a transaction of version 2, a low sequence number is
+**A relative lock.** In a transaction of version 2 or more, a low sequence number is
 a lock on the age of the coin that its input spends ([BIP 68]). The network
 refuses the transaction until that coin has a number of confirmations, up to
 65535, which is about 455 days. The lock can also count a time since the coin
@@ -334,7 +342,9 @@ When several inputs have a relative lock, the line gives the longest one of
 each sort. Every command that shows a transaction in full before it is sent
 has the line: `show`, `signtx`, `signsweep`, `importtx`, `broadcast` and
 `pendingtxs --verbose`. `signtx` shows it before it asks for the mnemonic,
-on an offline computer too, since the lock is in the file.
+on an offline computer too, since the lock is in the file. `broadcast --yes`
+shows no transaction before it sends: it writes the same sentence on the
+error output, after the word `Warning:`.
 
 The line is a warning, and the command goes on: the lock is valid, and a
 transaction that you sign with somebody else can need one. But a payment that

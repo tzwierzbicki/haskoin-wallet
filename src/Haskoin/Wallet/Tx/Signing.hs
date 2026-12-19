@@ -54,7 +54,6 @@ module Haskoin.Wallet.Tx.Signing
     parseTxFile,
     labelsFromFile,
     labelledTxFile,
-    checkSpending,
     checkBeforeSigning,
     refuseNoFee,
     signWalletTx,
@@ -72,7 +71,7 @@ module Haskoin.Wallet.Tx.Signing
   )
 where
 
-import Control.Monad (foldM, forM_, guard, unless, void, when, zipWithM)
+import Control.Monad (foldM, forM_, guard, unless, when, zipWithM)
 import Data.Bits ((.&.))
 import qualified Data.ByteString as BS
 import Data.Containers.ListUtils (nubOrd)
@@ -96,6 +95,7 @@ import Haskoin.Wallet.Database.TxInfo
     TxType (..),
     noTxTags,
     paidByAddress,
+    paysPortfolio,
     relabelPaths,
     spentTxids,
     txType,
@@ -284,13 +284,6 @@ spendingFee tx values = do
   where
     outpoints = (.outpoint) <$> tx.inputs
 
--- | Refuse signing data that no portfolio and no network can read
--- (@spendingFee@), with the reason. A reader that looks for the portfolio
--- of a file tries each one and keeps no reason, so it runs this first:
--- such a file would otherwise read as a transaction of nobody.
-checkSpending :: TxSignData -> Either String ()
-checkSpending tsd = void . spendingFee tsd.txSignDataTx . map (.value) =<< spentOutputs tsd.txSignDataTx tsd.txSignDataInputs
-
 -- | Refuse a transaction that pays no fee: no node relays it
 refuseNoFee :: Natural -> Either String ()
 refuseNoFee fee = when (fee == 0) $ Left "The transaction pays no fee"
@@ -390,7 +383,7 @@ summarize net accounts tsd coins = do
     TxSummary
       { -- Without an address of the portfolio in it, the amount is 0,
         -- which says nothing of the transaction
-        summaryType = if Map.null myInputs && Map.null myOutputs then TxExternal else txType (not (Map.null myOutputs)) amount fee,
+        summaryType = if Map.null myInputs && Map.null myOutputs then TxExternal else txType (paysPortfolio myOutputs) amount fee,
         summaryAmount = amount,
         summaryFee = fee,
         summaryChangeInFee = changeInFee,
