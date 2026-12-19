@@ -30,3 +30,8 @@ The schema of the SQLite database and the queries on it.
   a table is read. Check `sqlOnReadOf` (`Database.hs`) before any read, as
   `databaseRead` (`Database/File.hs`) does. List tables from `pragma_table_list`
   (`tablesOf`): `sqlite_master` gives a virtual table the type `table`.
+- `pragma_table_list` prepares every view, which expands it: a chain of views
+  costs minutes. Look in `sqlite_schema` first (a virtual table is a `table`
+  with `rootpage` 0, in the bundled SQLite too), as `sqlOnReadOf` does.
+- A name or the words of SQLite in a message: `quotedText`, or `visibleText`
+  (`sqliteWords`): a name of the file may hold a line break.

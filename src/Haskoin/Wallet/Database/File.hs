@@ -53,8 +53,12 @@
 -- ends, and a view or a generated column fills gigabytes of memory from
 -- a file of a few kilobytes. hw makes none of these, so a file that holds
 -- one is refused as no database of hw, before any of its tables is read
--- ('Haskoin.Wallet.Database.sqlOnReadOf'). That check reads the pragmas
--- of SQLite alone, which run nothing of the file.
+-- ('Haskoin.Wallet.Database.sqlOnReadOf'). That check reads the schema
+-- table of the file first, which runs nothing of it, and refuses a view
+-- or a virtual table from there. The pragmas of SQLite that give the
+-- generated columns expand every view as they list the tables, which
+-- takes minutes for a chain of views made to be long to expand: they are
+-- read only of a schema without views.
 --
 -- @PRAGMA trusted_schema = OFF@ was turned down: it keeps a view from
 -- calling the functions SQLite marks as unsafe, but a view still runs its
@@ -121,6 +125,7 @@ import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Migration (StoredVersion (..), latestDatabaseVersion, storedVersion)
 import Haskoin.Wallet.Database.Portfolio (WalletShown, walletsShown)
 import Haskoin.Wallet.FileIO (readFileStart)
+import Haskoin.Wallet.Util (quotedText)
 import UnliftIO.Exception (tryAny)
 
 {- Telling a database file -}
@@ -201,7 +206,9 @@ databaseRead reader file = do
 
 -- | Refuse a database whose schema holds a view, a virtual table or a
 -- generated column, the first one found, since no database of hw holds
--- one and SQLite would run its SQL as hw reads it
+-- one and SQLite would run its SQL as hw reads it. A name is of the
+-- author of the file, so it is quoted ('quotedText'): a line break of it
+-- cannot start a line of the answer.
 runsNoSql :: ExceptT String (DB IO) ()
 runsNoSql = do
   found <- lift (sqlOnReadOf "main")
@@ -210,9 +217,10 @@ runsNoSql = do
     [] -> return ()
   where
     refusal = \case
-      ViewOnRead name -> "its " <> cs name <> " is a view"
-      VirtualTableOnRead name -> "its " <> cs name <> " is a virtual table"
-      GeneratedColumnOnRead table column -> "its column " <> cs table <> "." <> cs column <> " is a generated column"
+      ViewOnRead name -> "its " <> quoted name <> " is a view"
+      VirtualTableOnRead name -> "its " <> quoted name <> " is a virtual table"
+      GeneratedColumnOnRead table column -> "its column " <> quoted table <> "." <> quoted column <> " is a generated column"
+    quoted = cs . quotedText
 
 -- | The wallets and the portfolios of the database of the connection,
 -- when it is at the format version of this hw, or why it is not read.

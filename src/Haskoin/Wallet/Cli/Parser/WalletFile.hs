@@ -153,17 +153,25 @@ A wallet always has portfolio0. So importwallet creates a wallet that the
 database does not have only from a file that holds its portfolio0, and it
 refuses --portfolio 1 for such a wallet. Import the whole wallet instead.
 
-importwallet sets the labels and the locks of the file on the addresses,
-transactions and coins the wallet has. When the wallet has not derived an
-address yet, importwallet derives it from the path the file gives, up to a
-thousand addresses past the last used address of its chain. When `sync` has
-not fetched a transaction yet, importwallet labels it at once if the origin
-of its record says which portfolio it belongs to. A transaction record
-without an origin labels the transaction in the portfolios that have it
-already, on its network. The answer counts what hw cannot apply: run `sync`,
-then importwallet again. importwallet leaves aside the labels of inputs, of
-coins and of change addresses, since hw keeps none. A BIP 329 file of another
-wallet sets its labels the same way.
+importwallet gives the labels of the file to the addresses and transactions
+the wallet has, and locks the coins that the file says are not spendable. When
+the wallet has not derived an address yet, importwallet derives it from the
+path the file gives, up to a thousand addresses past the last used address of
+its chain. When `sync` has not fetched a transaction yet, importwallet labels
+it at once if the origin of its record says which portfolio it belongs to. A
+transaction record without an origin labels the transaction in the portfolios
+that have it already, on its network. The answer counts what hw cannot apply:
+run `sync`, then importwallet again. importwallet leaves aside the labels of
+inputs, of coins and of change addresses, since hw keeps none. A BIP 329 file
+of another wallet sets its labels the same way.
+
+A label you set is kept. The file gives a label only to what has none: an
+address, a transaction or a contact that has another label keeps it, as a
+wallet or a portfolio keeps its description. An empty label of the file
+removes no label. A file never unlocks a coin: a coin that you locked stays
+locked. The answer counts each label and each lock it kept under "Left
+aside", and ends with each of them under "Kept in place of the file", beside
+the label that stays. To take a label of the file, set it with `label`.
 
 importwallet adds the tags of the file to the tags that its addresses and
 its transactions have already. It removes no tag. A tag that has no colour

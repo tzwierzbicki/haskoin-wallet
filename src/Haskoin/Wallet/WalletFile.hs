@@ -209,10 +209,11 @@ import Data.Bifunctor (first)
 import Data.Bits (clearBit, testBit)
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.Either (rights)
-import Data.List (elemIndex, genericLength, intercalate, nub, nubBy, partition, sort)
+import Data.List (genericLength, intercalate, nub, nubBy, partition, sort)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe, mapMaybe, maybeToList)
+import Data.Set (Set)
 import qualified Data.Set as Set
 import Data.String.Conversions (cs)
 import Data.Text (Text)
@@ -816,24 +817,30 @@ importTelling scope file = do
   -- not read. Their labels would be looked for in what is read.
   let (inScope, leftOut) = partition (recordInScope scope . snd) (fileRecords file)
       keysImported = withLabelsTaken (emptyReport wallets accountImports (fileUnreadable file))
-  (report, told) <- mapAccumM (importNext accounts) keysImported inScope
+  lockedBefore <- lift $ coinsLockedByUser [accId | (_, accId, _) <- accounts]
+  (report, told) <- mapAccumM (importNext accounts lockedBefore) keysImported inScope
   return
     ( report
         { reportOtherPortfolios = fromIntegral (length leftOut),
           reportNotKept = reportNotKept report + fileOtherTypes file,
           -- A record whose reference does not read is found after the
           -- lines that are not records were numbered
-          reportUnreadable = sort (reportUnreadable report)
+          reportUnreadable = sort (reportUnreadable report),
+          -- Gathered once, in the order of the file: an append in the
+          -- fold would take a time in the square of the records
+          reportKeptRecords = [shown | (Just shown, True) <- told]
         },
-      catMaybes told
+      catMaybes (fst <$> told)
     )
   where
     keys = fileKeys file
-    importNext accounts report numbered@(_, r) = do
-      (next, kept) <- importRecord accounts report numbered
+    -- The record as show lists it, and whether the wallet kept something
+    -- of its own against it
+    importNext accounts lockedBefore report numbered@(_, r) = do
+      (next, kept) <- importRecord accounts lockedBefore report numbered
       let shown = FileRecord r (nub kept) <$> recordFate report next
           keptAny = not (null kept) || reportCoinsKeptLocked next > reportCoinsKeptLocked report
-      return (if keptAny then next {reportKeptRecords = reportKeptRecords next <> maybeToList shown} else next, shown)
+      return (next, (shown, keptAny))
 
 -- | What importwallet makes of a record of anything but a key, as show
 -- says it on the line of the record
@@ -1325,14 +1332,40 @@ keptAgainst :: Text -> [Text] -> [Text]
 keptAgainst label held = [old | old <- held, not (Text.null old), old /= label]
 
 -- | Whether a thing that has the label takes the label of a file: when
--- it keeps none against it ('keptAgainst')
+-- the label of the file is not empty, and the thing keeps none against
+-- it ('keptAgainst'). An empty label sets nothing: it removes no label,
+-- and gives a thing without one nothing.
 takesLabel :: Text -> Text -> Bool
-takesLabel label held = null (keptAgainst label [held])
+takesLabel label held = not (Text.null label) && null (keptAgainst label [held])
+
+-- | Whether a record sets something on an address or a transaction that
+-- has no label: a label that is not empty, or a tag ('labelFor')
+setsOnUnlabelled :: Record -> Bool
+setsOnUnlabelled r = isJust (labelFor (recordLabel r) "") || not (null (recordTagsRead r))
+
+-- | The label of a record that does something to a thing that has the
+-- label held: none for a record without one, or with an empty label for
+-- a thing without a label, which sets nothing and counts as nothing.
+-- Against a label, an empty one is the label of the file that the thing
+-- keeps its own against.
+labelFor :: Maybe Text -> Text -> Maybe Text
+labelFor labelM held = mfilter (\label -> not (Text.null label && Text.null held)) labelM
+
+-- | The coins of the accounts that the user locked, each by its account
+-- and its outpoint: the locks in place before a file is read
+coinsLockedByUser :: (MonadUnliftIO m) => [DBAccountId] -> DB m (Set (DBAccountId, OutPoint))
+coinsLockedByUser accIds = do
+  rows <- concat <$> mapM userLockedCoins accIds
+  return $ Set.fromList [(dBCoinAccount row, outpoint) | row <- rows, Right outpoint <- [coinOutpoint row]]
 
 -- | Import a record of anything but a key, count what was done with it,
 -- and give the labels of the database kept in place of its label
-importRecord :: (MonadUnliftIO m) => [(Portfolio, DBAccountId, DBAccount)] -> ImportReport -> (Natural, Record) -> ExceptT String (DB m) Imported
-importRecord accounts report (number, r) =
+--
+-- The coins locked before the import are the locks of the user, which
+-- a record that says a coin is spendable leaves in place
+-- ('lockOutputRecord').
+importRecord :: (MonadUnliftIO m) => [(Portfolio, DBAccountId, DBAccount)] -> Set (DBAccountId, OutPoint) -> ImportReport -> (Natural, Record) -> ExceptT String (DB m) Imported
+importRecord accounts lockedBefore report (number, r) =
   case recordType r of
     AddrRecord
       | isContactRecord r -> importContactRecord accounts report r
@@ -1347,14 +1380,15 @@ importRecord accounts report (number, r) =
         Nothing -> return (unreadable, [])
     OutputRecord ->
       case readOutpoint (recordRef r) of
-        Just outpoint -> (,[]) <$> lockOutputRecord accounts report r outpoint
+        Just outpoint -> (,[]) <$> lockOutputRecord accounts lockedBefore report r outpoint
         Nothing -> return (unreadable, [])
     InputRecord -> return (leftAside, [])
     SpscanRecord -> return (leftAside, [])
     XpubRecord -> return (leftAside, [])
   where
     leftAside = report {reportNotKept = reportNotKept report + 1}
-    unreadable = report {reportUnreadable = reportUnreadable report <> [number]}
+    -- Sorted once the file is read ('importTelling')
+    unreadable = report {reportUnreadable = number : reportUnreadable report}
 
 -- | Put the contact of a record in the address book of the network the
 -- record names, with its label and its tags, and count it.
@@ -1456,10 +1490,12 @@ labelAddressRecord accounts report r readOn =
   case (recordLabel r, recordTagsRead r) of
     (Nothing, []) -> return (report, [])
     (labelM, tags) -> do
-      placed <- placeAddress candidates readOn (parseKeypath =<< recordKeypath r)
+      -- A record that would set nothing on an address without a label
+      -- derives no address from its key path
+      placed <- placeAddress candidates readOn (if setsOnUnlabelled r then parseKeypath =<< recordKeypath r else Nothing)
       case placed of
         PlacedAt accId addr -> do
-          labelled <- case labelM of
+          labelled <- case labelFor labelM (dBAddressLabel addr) of
             Nothing -> return (report, [])
             Just _ | dBAddressInternal addr -> return (labelAside, [])
             Just label
@@ -1469,9 +1505,10 @@ labelAddressRecord accounts report r readOn =
               | otherwise ->
                   return (report {reportAddressLabelsKept = reportAddressLabelsKept report + 1}, [dBAddressLabel addr])
           tagged tags (chainAddressOf addr) labelled
-        PlacedOnChangeChain place -> tagged tags place (if isJust labelM then labelAside else report, [])
-        PlacedTooFar place -> tagged tags place (if isJust labelM then labelTooFar else report, [])
-        NotPlaced -> return (notInWallet, [])
+        -- An address the wallet has not generated has no label
+        PlacedOnChangeChain place -> tagged tags place (if isJust (labelFor labelM "") then labelAside else report, [])
+        PlacedTooFar place -> tagged tags place (if isJust (labelFor labelM "") then labelTooFar else report, [])
+        NotPlaced -> return (if setsOnUnlabelled r then notInWallet else report, [])
   where
     -- The accounts the record names, or every account when it names none
     -- the wallet has. An address is of one account at most on a network,
@@ -1587,15 +1624,18 @@ labelTxRecord accounts report r tid =
           lift $ takeTagSettings r
           return (set labelM tags [txSignDataLabel held.pendingTxData])
         _ -> case named of
-          Just [] -> return (report {reportOtherAccounts = reportOtherAccounts report + 1}, [])
+          Just [] -> return (unlessNothingSet report {reportOtherAccounts = reportOtherAccounts report + 1}, [])
           Just ofRecord -> setIn ofRecord labelM tags
           Nothing -> do
             pools <- filter onNetwork <$> lift allPools
             holders <- filterM (\pool -> lift (isJust <$> P.get (txInfoKey pool tid))) pools
             if null holders
-              then return (report {reportTxsMissing = reportTxsMissing report + 1}, [])
+              then return (unlessNothingSet report {reportTxsMissing = reportTxsMissing report + 1}, [])
               else setIn holders labelM tags
   where
+    -- A record with an empty label and no tag sets nothing on a
+    -- transaction without a label, so it counts nowhere but against a label
+    unlessNothingSet counted = if setsOnUnlabelled r then counted else report
     -- The pools of the accounts the origin of the record names, on its
     -- network when it names one, or Nothing when it has no origin
     named = case recordOrigin r of
@@ -1608,7 +1648,7 @@ labelTxRecord accounts report r tid =
     -- that held these labels, one for each, with the labels kept
     set labelM tags held =
       ( report
-          { reportTxLabels = reportTxLabels report + (if isJust labelM then n - genericLength kept else 0),
+          { reportTxLabels = reportTxLabels report + maybe 0 (\label -> genericLength (filter (takesLabel label) held)) labelM,
             reportTxTags = reportTxTags report + (if null tags then 0 else n),
             reportTxLabelsKept = reportTxLabelsKept report + genericLength kept
           },
@@ -1628,21 +1668,22 @@ labelTxRecord accounts report r tid =
 
 -- | Lock the coin of a record that says it is not spendable, when the
 -- wallet has the coin, in the accounts the record names or in any. A
--- record never unlocks a coin. One that says a coin the user locked is
--- spendable is left aside, and counted. One that says so of a coin that
--- is not locked, or that the wallet does not have, sets nothing: a coin
--- a sync brings later is not locked. A record with a label alone is left
+-- record never unlocks a coin. One that says a coin the user locked
+-- before the import is spendable is left aside, and counted. One that
+-- says so of a coin that is not locked, that an earlier record of the
+-- file locked, or that the wallet does not have, sets nothing: a coin a
+-- sync brings later is not locked. A record with a label alone is left
 -- aside, whether the wallet has the coin or not: hw keeps no label on a
 -- coin, so no sync would place it.
-lockOutputRecord :: (MonadUnliftIO m) => [(Portfolio, DBAccountId, DBAccount)] -> ImportReport -> Record -> OutPoint -> ExceptT String (DB m) ImportReport
-lockOutputRecord accounts report r outpoint = do
+lockOutputRecord :: (MonadUnliftIO m) => [(Portfolio, DBAccountId, DBAccount)] -> Set (DBAccountId, OutPoint) -> ImportReport -> Record -> OutPoint -> ExceptT String (DB m) ImportReport
+lockOutputRecord accounts lockedBefore report r outpoint = do
   rows <- lift $ coinRows outpoint
   let named = map (\(_, accId, _) -> accId) <$> accountsOfRecord accounts r
       held = [row | row <- rows, maybe True (dBCoinAccount row `elem`) named]
   case (recordSpendable r, held) of
     (Nothing, _) -> return report {reportNotKept = reportNotKept report + 1}
     (Just True, _)
-      | any dBCoinLockedByUser held -> return report {reportCoinsKeptLocked = reportCoinsKeptLocked report + 1}
+      | any (\row -> (dBCoinAccount row, outpoint) `Set.member` lockedBefore) held -> return report {reportCoinsKeptLocked = reportCoinsKeptLocked report + 1}
       | otherwise -> return report
     (Just False, []) -> return report {reportCoinsMissing = reportCoinsMissing report + 1}
     (Just False, _) -> do
@@ -1790,28 +1831,41 @@ sortRecords :: WalletFile -> ImportReport -> [FileRecord] -> FileShown
 sortRecords file report records =
   FileShown
     { shownReport = report,
-      shownAccounts = [(outcome, [shown | (Just at, shown) <- placed, at == i]) | (i, outcome) <- zip [0 ..] (reportAccounts report)],
+      shownAccounts = [(outcome, Map.findWithDefault [] i underAccount) | (i, outcome) <- zip [0 ..] (reportAccounts report)],
       shownOthers = [shown | (Nothing, shown) <- placed],
-      shownTagsNotUsed = nubBy (\a b -> shownTag (fileTag a) == shownTag (fileTag b)) (concatMap (recordFileTags . snd) (fileKeys file))
+      shownTagsNotUsed = nubOrdOn (shownTag . fileTag) (concatMap (recordFileTags . snd) (fileKeys file))
     }
   where
     placed = [(accountOf (fileRecord shown), shown) | shown <- records]
+    -- The records of each account, in the order of the file. Each list
+    -- is built from its end, so that no record is added at the end of a
+    -- list: a file of many records is laid out in one pass.
+    underAccount :: Map Int [FileRecord]
+    underAccount = Map.fromListWith (<>) [(at, [shown]) | (Just at, shown) <- reverse placed]
+    -- The accounts of the file by their network and origin, and by their
+    -- origin alone, for a record that names no network: the first one
+    -- of the file for each
+    byNetwork = Map.fromListWith (\_ firstAt -> firstAt) [((netName, origin), i) | (i, Just (netName, Just origin)) <- zip [0 ..] names]
+    byOrigin = Map.fromListWith (\_ firstAt -> firstAt) [(origin, i) | (i, Just (_, Just origin)) <- zip [0 ..] names]
     -- What names each account of the file: its network, and its origin,
     -- from the fingerprint of its wallet
     names = accountName <$> reportAccounts report
+    -- The fingerprint of each wallet of the report, by its index
+    fingerprints = Map.fromListWith (\_ firstOne -> firstOne) [(walletImportIndex wallet, walletImportFingerprint wallet) | wallet <- reportWallets report]
     accountName :: AccountImport -> Maybe (Text, Maybe Origin)
     accountName outcome = do
       ref <- importedAccount outcome
       let place = accountRefPlace ref
-          fingerprintM = listToMaybe [walletImportFingerprint wallet | wallet <- reportWallets report, walletImportIndex wallet == refWallet (placePortfolio place)]
+          fingerprintM = Map.lookup (refWallet (placePortfolio place)) fingerprints
       return (cs (placeNetwork place).name, (\fingerprint -> accountOrigin (accountRefKind ref) fingerprint (accountRefPath ref)) <$> fingerprintM)
     -- The place of the account of a record among the accounts of the
     -- file: the one on its network with its origin
     accountOf :: Record -> Maybe Int
     accountOf r = do
       origin <- parseOrigin =<< recordOrigin r
-      let matches (netName, originM) = originM == Just origin && maybe True (== netName) (recordNetwork r)
-      elemIndex True (maybe False matches <$> names)
+      case recordNetwork r of
+        Just netName -> Map.lookup (netName, origin) byNetwork
+        Nothing -> Map.lookup origin byOrigin
 
 -- | The keys of a file as the --json answer of show writes them: those of
 -- the answer of importwallet ('reportPairs'), with the records of each

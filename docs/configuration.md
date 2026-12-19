@@ -715,4 +715,7 @@ next to the database. A link moves it all at once.
 >   So is a link at the database, `~/.hw/portfolios.sqlite`, with
 >   `The database /home/you/.hw/portfolios.sqlite links to ...`. `hw` does
 >   not create the file the link names: it would start a new, empty wallet
->   there.
+>   there. When the link leads to a second link, the refusal names the path
+>   at the end of the chain. When the system does not let `hw` reach the file
+>   the link names, as in a directory that you may not enter, the refusal
+>   ends with `which could not be read:` and the reason of the system.

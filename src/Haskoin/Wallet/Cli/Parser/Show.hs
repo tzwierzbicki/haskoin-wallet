@@ -120,19 +120,18 @@ those of the online wallet this way.
 
 A file of a wallet is the file that exportwallet writes and importwallet
 reads. It holds BIP 329 records. `show` reads as a file of a wallet any file
-that is not a database, a PSBT or the hexadecimal of a transaction. It
-prints what importwallet would do with the file, and does not do it. First
-comes
-each wallet of the file with its portfolios. Each portfolio is either one
-that importwallet would create, with its accounts, or one that the database
-has already. Then comes each account, with the labels of its addresses and
-transactions, and the coins it locks or unlocks. `show` puts a record under
-the account that the origin and the network of the record name. The labels
-that belong to no account of the file come after the accounts. Then come the
-tags of the file that nothing has, under "Tags not used", each with its
-colour and with whether it locks its coins, and last the records that hw
-keeps no label for. `show` refuses a file that importwallet would refuse,
-with the reason.
+that is not a database, a PSBT or the hexadecimal of a transaction. It prints
+what importwallet would do with the file, and does not do it. First comes each
+wallet of the file with its portfolios. Each portfolio is either one that
+importwallet would create, with its accounts, or one that the database has
+already. Then comes each account, with the labels of its addresses and
+transactions, the coins it locks, and those it would leave locked. `show` puts
+a record under the account that the origin and the network of the record name.
+The labels that belong to no account of the file come after the accounts. Then
+come the tags of the file that nothing has, under "Tags not used", each with
+its colour and with whether it locks its coins, and last the records that hw
+keeps no label for. `show` refuses a file that importwallet would refuse, with
+the reason.
 
 A database file is a copy of the database of hw: one that `backup` wrote, or
 one of ~/.hw/auto-backups. `show` recognizes it by its first bytes, which

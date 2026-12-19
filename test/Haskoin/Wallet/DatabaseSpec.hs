@@ -73,7 +73,17 @@ attachedCopySpec =
           rawExecute "drop table d_b_wallet" []
           rawExecute "create virtual table d_b_wallet using fts5(id, \"index\", fingerprint, description, created)" []
         runDBWithAttached cfg copy (runExceptT replaceRowsFromAttached)
-          `shouldReturn` Left "its table d_b_wallet is not the one of this hw, so it was made by another build of hw"
+          `shouldReturn` Left "its table \"d_b_wallet\" is not the one of this hw, so it was made by another build of hw"
+
+    -- The name is of the author of the copy: a line break there must not
+    -- start a line of the answer
+    it "is refused with the name of a table it has and the database lacks, between quotes and with its line breaks written out" $
+      inScratchDirectory $ \dir -> do
+        cfg <- versionedWalletIn dir (return ())
+        let copy = dir </> "copy.sqlite"
+        preparedDatabase copy (lift (rawExecute "create table \"zz\nError: fake\" (a)" []))
+        runDBWithAttached cfg copy (runExceptT replaceRowsFromAttached)
+          `shouldReturn` Left "its table \"zz\\nError: fake\" is not the one of this hw, so it was made by another build of hw"
 
 indexesSpec :: Spec
 indexesSpec =

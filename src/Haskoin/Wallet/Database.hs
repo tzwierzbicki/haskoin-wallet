@@ -134,6 +134,7 @@ import Haskoin.Wallet.Config
 import Haskoin.Wallet.Database.Schema.KeyBytes
 import Haskoin.Wallet.Database.Schema.V5
 import Haskoin.Wallet.FileIO (privateFile)
+import Haskoin.Wallet.Util (quotedText, visibleText)
 import Numeric.Natural (Natural)
 import System.Directory (makeAbsolute)
 import UnliftIO.Exception (Handler (..), catches, throwIO)
@@ -242,9 +243,14 @@ databaseFailure failure = case seError failure of
 -- | What SQLite says of a failure, without what persistent puts around
 -- it: persistent writes the message of SQLite after a colon and a space.
 -- When it has no message, the name of the failure stands for it.
+--
+-- The message may quote a name of the file, as in "malformed database
+-- schema (NAME)", and a database file may come from someone else. What
+-- the name hides, a line break too, is written out ('visibleText'), so
+-- that it cannot start a line of the answer.
 sqliteWords :: SqliteException -> String
 sqliteWords refused = case Text.stripPrefix ": " (seDetails refused) of
-  Just said | not (Text.null said) -> cs said
+  Just said | not (Text.null said) -> cs (visibleText said)
   _ -> show (seError refused)
 
 -- | Run the action, answering with the kind of the failure instead of
@@ -413,7 +419,8 @@ replaceRowsFromAttached = do
   -- The tables that one side lacks, or that have other columns there
   let differing = [table | (table, columns) <- mine <> theirs, lookup table mine /= Just columns || lookup table theirs /= Just columns]
   case differing of
-    table : _ -> throwError ("its table " <> cs table <> " is not the one of this hw, so it was made by another build of hw")
+    -- The name is of the copy, which may come from someone else
+    table : _ -> throwError ("its table " <> cs (quotedText table) <> " is not the one of this hw, so it was made by another build of hw")
     [] -> lift . forM_ mine $ \(table, columns) -> do
       let listed = Text.intercalate ", " (quotedName <$> columns)
       rawExecute ("DELETE FROM main." <> quotedName table) []
@@ -471,23 +478,42 @@ data SqlOnRead
 -- virtual tables first, then the generated columns. hw reads a database
 -- file of someone else only when there is none ("Haskoin.Wallet.Database.File").
 --
--- Only the pragmas of SQLite are read, which run nothing of the file.
--- @pragma_table_list@ gives a view even when the table it reads is
--- missing. It also gives the tables of FTS5, of the kind @shadow@, which
--- are plain tables of the virtual table it gives too. @pragma_table_xinfo@
--- marks a generated column as hidden, 2 or 3, where @pragma_table_info@
--- leaves it out.
+-- The views and the virtual tables are looked for first in the schema
+-- table of the file, which SQLite reads as rows and runs nothing of. A
+-- virtual table is a table there with no page of its own, root page 0.
+-- Only a schema without them goes on to the pragmas, which give the
+-- generated columns. @pragma_table_list@ runs no query of the file, but
+-- it prepares each view to learn its columns, which expands the views it
+-- reads. SQLite gives up on a chain of views that each read the one
+-- before twice only after a while, and the pragma tries again for every
+-- other table and view: half a minute for such a chain and 400 small
+-- views, a file of 256 kilobytes.
+--
+-- The pragmas look for the views and the virtual tables again, as SQLite
+-- made them from their SQL: the type a row of the schema table gives is
+-- not what SQLite reads. @pragma_table_list@ gives a view even when the
+-- table it reads is missing. It also gives the tables of FTS5, of the
+-- kind @shadow@, which are plain tables of the virtual table it gives
+-- too. @pragma_table_xinfo@ marks a generated column as hidden, 2 or 3,
+-- where @pragma_table_info@ leaves it out.
 sqlOnReadOf :: Text -> DB IO [SqlOnRead]
 sqlOnReadOf schema = do
-  objects <- rawSql "SELECT name, type FROM pragma_table_list WHERE schema = ? AND type IN ('view', 'virtual') ORDER BY name" [PersistText schema]
-  generated <-
-    rawSql
-      "SELECT s.name, x.name FROM pragma_table_list AS s JOIN pragma_table_xinfo(s.name, s.schema) AS x \
-      \WHERE s.schema = ? AND s.type = 'table' AND x.hidden <> 0 ORDER BY s.name, x.cid"
-      [PersistText schema]
-  return $
-    [if kind == ("view" :: Text) then ViewOnRead name else VirtualTableOnRead name | (Single name, Single kind) <- objects]
-      <> [GeneratedColumnOnRead table column | (Single table, Single column) <- generated]
+  stored <- rawSql ("SELECT name, type FROM " <> quotedName schema <> ".sqlite_schema WHERE type = 'view' OR (type = 'table' AND rootpage = 0) ORDER BY name") []
+  if not (null stored)
+    then return (objectsOnRead stored)
+    else do
+      objects <- rawSql "SELECT name, type FROM pragma_table_list WHERE schema = ? AND type IN ('view', 'virtual') ORDER BY name" [PersistText schema]
+      generated <-
+        rawSql
+          "SELECT s.name, x.name FROM pragma_table_list AS s JOIN pragma_table_xinfo(s.name, s.schema) AS x \
+          \WHERE s.schema = ? AND s.type = 'table' AND x.hidden <> 0 ORDER BY s.name, x.cid"
+          [PersistText schema]
+      return (objectsOnRead objects <> [GeneratedColumnOnRead table column | (Single table, Single column) <- generated])
+  where
+    -- A view by its name, and anything else a virtual table: the schema
+    -- table calls it a table, and the pragma a virtual table
+    objectsOnRead :: [(Single Text, Single Text)] -> [SqlOnRead]
+    objectsOnRead objects = [if kind == "view" then ViewOnRead name else VirtualTableOnRead name | (Single name, Single kind) <- objects]
 
 {- Undoing -}
 

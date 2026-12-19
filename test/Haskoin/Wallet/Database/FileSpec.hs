@@ -11,9 +11,11 @@
 -- "Haskoin.Wallet.Workflow.ShowSpec".
 module Haskoin.Wallet.Database.FileSpec (spec) where
 
+import Control.Monad (forM_)
 import Control.Monad.Except (ExceptT)
 import Control.Monad.Trans (lift)
 import qualified Data.ByteString as BS
+import Data.String.Conversions (cs)
 import Data.Text (Text)
 import Data.Time (UTCTime (..), fromGregorian)
 import qualified Database.Persist as P
@@ -29,6 +31,7 @@ import Haskoin.Wallet.TestUtils
 import Numeric.Natural (Natural)
 import System.Directory (createDirectory, listDirectory)
 import System.FilePath ((</>))
+import System.Timeout (timeout)
 import Test.Hspec
 
 spec :: Spec
@@ -179,7 +182,7 @@ spec = do
         let file = dir </> "view.sqlite"
         versionedDatabase file (lift walletsAsView)
         databaseShown file
-          `shouldReturn` Left ("The SQLite database " <> file <> " cannot be shown: its d_b_wallet is a view, which no database of hw holds, so it is not a database of hw")
+          `shouldReturn` Left ("The SQLite database " <> file <> " cannot be shown: its \"d_b_wallet\" is a view, which no database of hw holds, so it is not a database of hw")
 
     it "is one whose table of portfolios is a virtual table of FTS5" $
       inScratchDirectory $ \dir -> do
@@ -188,7 +191,7 @@ spec = do
           rawExecute "drop table d_b_portfolio" []
           rawExecute "create virtual table d_b_portfolio using fts5(description)" []
         databaseShown file
-          `shouldReturn` Left ("The SQLite database " <> file <> " cannot be shown: its d_b_portfolio is a virtual table, which no database of hw holds, so it is not a database of hw")
+          `shouldReturn` Left ("The SQLite database " <> file <> " cannot be shown: its \"d_b_portfolio\" is a virtual table, which no database of hw holds, so it is not a database of hw")
 
     it "is one whose table of wallets has a generated column" $
       inScratchDirectory $ \dir -> do
@@ -197,7 +200,32 @@ spec = do
           rawExecute "drop table d_b_wallet" []
           rawExecute "create table d_b_wallet (id integer primary key, description text generated always as (printf('%.*c', 1000, 'x')))" []
         databaseShown file
-          `shouldReturn` Left ("The SQLite database " <> file <> " cannot be shown: its column d_b_wallet.description is a generated column, which no database of hw holds, so it is not a database of hw")
+          `shouldReturn` Left ("The SQLite database " <> file <> " cannot be shown: its column \"d_b_wallet\".\"description\" is a generated column, which no database of hw holds, so it is not a database of hw")
+
+    -- Each view reads the one before twice, so v16 reads v0 65536 times.
+    -- SQLite gives up as it expands v16, after a while, and would expand
+    -- it again for each other table and view as it lists the tables: more
+    -- than the 3 seconds the test waits, for these views and the tables of
+    -- hw.
+    it "is one with a chain of views that is long to expand, refused at once" $
+      inScratchDirectory $ \dir -> do
+        let file = dir </> "deep.sqlite"
+        versionedDatabase file . lift $ do
+          rawExecute "create view v0 as select 1 as x" []
+          forM_ [1 .. 16 :: Int] $ \i ->
+            rawExecute ("create view v" <> cs (show i) <> " as select count(*) as x from v" <> cs (show (i - 1)) <> " a, v" <> cs (show (i - 1)) <> " b") []
+          forM_ [1 .. 100 :: Int] $ \i -> rawExecute ("create view t" <> cs (show i) <> " as select 1") []
+        timeout 3000000 (databaseShown file)
+          `shouldReturn` Just (Left ("The SQLite database " <> file <> " cannot be shown: its \"t1\" is a view, which no database of hw holds, so it is not a database of hw"))
+
+    -- The view is named by its author: a line break there must not start
+    -- a line of the answer
+    it "is one with a view whose name holds a line break, which the refusal writes out" $
+      inScratchDirectory $ \dir -> do
+        let file = dir </> "named.sqlite"
+        versionedDatabase file (lift (rawExecute "create view \"a\nError: b\" as select 1" []))
+        databaseShown file
+          `shouldReturn` Left ("The SQLite database " <> file <> " cannot be shown: its \"a\\nError: b\" is a view, which no database of hw holds, so it is not a database of hw")
 
     -- A copy that was cut short after its first bytes, as by a full disk
     it "is one SQLite cannot read, refused in the words of SQLite" $
@@ -206,6 +234,17 @@ spec = do
         BS.writeFile file "SQLite format 3\NUL"
         databaseShown file
           `shouldReturn` Left ("The SQLite database " <> file <> " cannot be shown: SQLite could not read it (file is not a database)")
+
+    -- A row of the schema written by hand, whose SQL SQLite cannot read.
+    -- SQLite names the row in its refusal, line break and all.
+    it "is one whose schema SQLite refuses, with the line breaks of the name SQLite quotes written out" $
+      inScratchDirectory $ \dir -> do
+        let file = dir </> "malformed.sqlite"
+        versionedDatabase file . lift $ do
+          rawExecute "PRAGMA writable_schema = ON" []
+          rawExecute "insert into sqlite_schema values ('table', 'a\nError: b', 'a\nError: b', 0, 'create table garbage')" []
+        databaseShown file
+          `shouldReturn` Left ("The SQLite database " <> file <> " cannot be shown: SQLite could not read it (malformed database schema (a\\nError: b) - incomplete input)")
 
   describe "A database file that was shown" $ do
     -- The copy is made as backup makes it

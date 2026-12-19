@@ -300,7 +300,8 @@ file, and changes nothing. First comes each wallet of the file with its
 portfolios. The line of a portfolio says whether `importwallet` creates it,
 with its twelve accounts, or finds it in the database already, with nothing
 to add. Then comes each account, with the labels and the tags of its
-addresses and transactions, and the coins it locks or unlocks. The title of
+addresses and transactions, the coins it locks, and those it would leave
+locked. The title of
 a section reads `Address labels and tags`, or `Transaction labels and tags`,
 when one of its records has tags:
 
@@ -501,8 +502,10 @@ you restore it.
 >   author of the file wrote for it as soon as a command reads it, and that
 >   SQL can run for ever or fill the memory of the computer. `show` and
 >   `restoredatabase` refuse such a file before they read any of its tables,
->   as "The SQLite database copy.sqlite cannot be shown: its d_b_wallet is a
->   view, which no database of hw holds, so it is not a database of hw".
+>   as `The SQLite database copy.sqlite cannot be shown: its "d_b_wallet" is
+>   a view, which no database of hw holds, so it is not a database of hw`.
+>   A name of the file is between double quotes, with its line breaks
+>   written out, since the author of the file chose it.
 > - **The pending transactions of a copy are not shown.** They come back with
 >   the copy. They are the one thing a copy holds that neither a `sync` nor
 >   the file of labels brings back.

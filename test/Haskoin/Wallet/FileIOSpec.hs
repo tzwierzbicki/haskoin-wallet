@@ -17,7 +17,7 @@ import Haskoin.Wallet.FileIO
 import Haskoin.Wallet.TestUtils (inScratchDirectory, underUmask)
 import System.Directory (createDirectory, createFileLink, getPermissions, listDirectory, pathIsSymbolicLink, setOwnerWritable, setPermissions)
 import System.FilePath (takeDirectory, takeExtension, (</>))
-import System.Posix.Files (fileMode, getFileStatus)
+import System.Posix.Files (fileMode, getFileStatus, setFileMode)
 import Test.Hspec
 
 -- | A document of the tests
@@ -196,6 +196,26 @@ spec = do
         writeFile (dir </> "portfolios.sqlite") "a database"
         privateFile (dir </> "portfolios.sqlite")
         readFile (dir </> "portfolios.sqlite") `shouldReturn` "a database"
+
+  describe "A file of the data directory that is a link" $ do
+    -- The database is there, in a directory the user may not enter
+    it "is refused with the reason of the system when its target cannot be reached" $
+      inScratchDirectory $ \dir -> do
+        createDirectory (dir </> "shut")
+        writeFile (dir </> "shut" </> "db.sqlite") ""
+        createFileLink (dir </> "shut" </> "db.sqlite") (dir </> "portfolios.sqlite")
+        setFileMode (dir </> "shut") 0o000
+        checked <- runExceptT (checkFileLink "The database" (dir </> "portfolios.sqlite")) `finally` setFileMode (dir </> "shut") 0o700
+        checked `shouldBe` Left ("The database " <> dir </> "portfolios.sqlite" <> " links to " <> dir </> "shut" </> "db.sqlite" <> ", which could not be read: permission denied")
+
+    -- The link leads to a second link, which leads to a drive that is not
+    -- mounted: the path of the drive is the one to know
+    it "names the target of the last link when it leads to a link to nothing" $
+      inScratchDirectory $ \dir -> do
+        createFileLink (dir </> "drive" </> "db.sqlite") (dir </> "second.sqlite")
+        createFileLink (dir </> "second.sqlite") (dir </> "portfolios.sqlite")
+        runExceptT (checkFileLink "The database" (dir </> "portfolios.sqlite"))
+          `shouldReturn` Left ("The database " <> dir </> "portfolios.sqlite" <> " links to " <> dir </> "drive" </> "db.sqlite" <> ", which does not exist. If it is on a drive, mount the drive and try again.")
 
   describe "A file replaced" $ do
     it "is left as it was when the new one could not be filled" $

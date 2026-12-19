@@ -1813,6 +1813,21 @@ importAddressSpec = do
         liftIO $ report `shouldBe` nothingDone
         lift (addressLabels accId) `dbShouldBeE` [(0, "")]
 
+    it "sets nothing and counts nothing for an empty label of an address without a label" $
+      inDatabaseE $ do
+        (accId, _) <- mainWithAddress
+        report <- importFile wholeFile "{\"type\":\"addr\",\"ref\":\"1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\",\"label\":\"\"}\n"
+        liftIO $ report `shouldBe` nothingDone
+        lift (addressLabels accId) `dbShouldBeE` [(0, "")]
+
+    -- The records name the second address, then the first, then the third
+    it "lists the records whose labels the wallet keeps in the order of the file" $
+      inDatabaseE $ do
+        (accId, _) <- testNewAcc
+        mapM_ (genExtAddress def accId) ["Salary", "Rent", "Gift"]
+        report <- importFile wholeFile (Text.concat ["{\"type\":\"addr\",\"ref\":\"" <> externalAddrsText !! i <> "\",\"label\":\"Other\"}\n" | i <- [1, 0, 2]])
+        liftIO $ keptLabelsOf report `shouldBe` [["Rent"], ["Salary"], ["Gift"]]
+
     it "leaves an address its label against an empty label of the record" $
       inDatabaseE $ do
         (accId, _) <- testNewAcc
@@ -1849,6 +1864,19 @@ importTxSpec =
         report <- importFile wholeFile ("{\"type\":\"tx\",\"ref\":\"" <> paymentTxid <> "\",\"label\":\"Salary\",\"origin\":\"" <> mainOrigin <> "\"}\n")
         liftIO $ report `shouldBe` nothingDone {reportTxLabels = 1}
         lift (txLabel pool (fakeTxHash 1)) `dbShouldBeE` "Salary"
+
+    it "sets nothing and counts nothing for an empty label of a transaction without a label" $
+      inDatabaseE $ do
+        pool <- testPool
+        report <- importFile wholeFile ("{\"type\":\"tx\",\"ref\":\"" <> paymentTxid <> "\",\"label\":\"\",\"origin\":\"" <> mainOrigin <> "\"}\n")
+        liftIO $ report `shouldBe` nothingDone
+        lift (txLabel pool (fakeTxHash 1)) `dbShouldBeE` ""
+
+    it "counts nothing for an empty label of a transaction the wallet does not have" $
+      inDatabaseE $ do
+        _ <- testPortfolio
+        report <- importFile wholeFile ("{\"type\":\"tx\",\"ref\":\"" <> paymentTxid <> "\",\"label\":\"\"}\n")
+        liftIO $ report `shouldBe` nothingDone
 
     it "leaves a transaction the label it has in the portfolio, and counts the label of the record among the labels left aside" $
       inDatabaseE $ do
@@ -1977,6 +2005,22 @@ importCoinSpec =
         lift $ coinStored accId True
         report <- importFile wholeFile ("{\"type\":\"output\",\"ref\":\"" <> paymentTxid <> ":0\",\"spendable\":true}\n")
         liftIO $ (countsOf report, recordRef . fileRecord <$> reportKeptRecords report) `shouldBe` (nothingDone {reportCoinsKeptLocked = 1}, [paymentTxid <> ":0"])
+
+    -- The file locked the coin one line before: the user did not
+    it "counts a coin that an earlier record of the file locked, and that the record says is spendable, as locked once and kept nowhere" $
+      inDatabaseE $ do
+        (accId, _) <- mainWithAddress
+        lift $ coinStored accId False
+        report <-
+          importFile wholeFile $
+            "{\"type\":\"output\",\"ref\":\""
+              <> paymentTxid
+              <> ":0\",\"spendable\":false}\n"
+              <> "{\"type\":\"output\",\"ref\":\""
+              <> paymentTxid
+              <> ":0\",\"spendable\":true}\n"
+        liftIO $ report `shouldBe` nothingDone {reportCoinsLocked = 1}
+        lift (coinLocked accId) `dbShouldBeE` Just True
 
     it "sets nothing and counts nothing for a coin that is not locked and that the record says is spendable" $
       inDatabaseE $ do

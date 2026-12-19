@@ -90,7 +90,7 @@ data Origin = Origin
     -- | The path from the master key to the key, with its hardened steps
     originPath :: !DerivPath
   }
-  deriving (Eq, Show)
+  deriving (Eq, Ord, Show)
 
 -- | The origin of an account of a kind of a seed:
 -- pkh([fingerprint\/44'\/coin'\/index']) for a BIP44 account,

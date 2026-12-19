@@ -908,7 +908,7 @@ restoreSpec =
         copy <- copyOf wallet dir
         inDatabaseFile copy (rawExecute "alter table d_b_wallet add column nickname varchar" [])
         hwAnswer wallet ["restoredatabase", copy, "--yes"]
-          `shouldReturn` ResponseError (cs ("The SQLite database " <> copy <> " cannot be restored: its table d_b_wallet is not the one of this hw, so it was made by another build of hw"))
+          `shouldReturn` ResponseError (cs ("The SQLite database " <> copy <> " cannot be restored: its table \"d_b_wallet\" is not the one of this hw, so it was made by another build of hw"))
 
     it "refuses a copy whose table of wallets is a view, which SQLite would run" $
       inScratchDirectory $ \dir -> do
@@ -916,7 +916,7 @@ restoreSpec =
         copy <- copyOf wallet dir
         inDatabaseFile copy walletsAsView
         hwAnswer wallet ["restoredatabase", copy, "--yes"]
-          `shouldReturn` ResponseError (cs ("The SQLite database " <> copy <> " cannot be restored: its d_b_wallet is a view, which no database of hw holds, so it is not a database of hw"))
+          `shouldReturn` ResponseError (cs ("The SQLite database " <> copy <> " cannot be restored: its \"d_b_wallet\" is a view, which no database of hw holds, so it is not a database of hw"))
 
     -- wallet1 was deleted after the copy, and stays deleted
     it "leaves the database as it was when it refuses a copy whose table of wallets is a view" $
@@ -952,7 +952,7 @@ restoreSpec =
         case moved of
           [name] ->
             answered
-              `shouldBe` ResponseError (cs ("The SQLite database " <> copy <> " cannot be restored: its table d_b_wallet is not the one of this hw, so it was made by another build of hw. The damaged database was moved to " <> (dir </> "broken-databases" </> name) <> ", and the database is new, without a wallet"))
+              `shouldBe` ResponseError (cs ("The SQLite database " <> copy <> " cannot be restored: its table \"d_b_wallet\" is not the one of this hw, so it was made by another build of hw. The damaged database was moved to " <> (dir </> "broken-databases" </> name) <> ", and the database is new, without a wallet"))
           other -> expectationFailure ("Not one damaged database: " <> show other)
 
 -- | A copy of the database of the wallet, as backup FILE writes it,

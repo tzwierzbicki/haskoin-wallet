@@ -32,10 +32,11 @@ import GHC.IO.Exception (IOException (..))
 import Haskoin
 import Haskoin.Wallet.Util
 import qualified System.Directory as D
-import System.FilePath (takeDirectory, takeFileName)
+import System.FilePath (takeDirectory, takeFileName, (</>))
 import System.IO (IOMode (ReadMode), hClose, openBinaryTempFile, withBinaryFile)
 import System.IO.Error (catchIOError, isAlreadyExistsError, isDoesNotExistError)
 import System.Posix.Directory (createDirectory)
+import System.Posix.Files (getFileStatus)
 import System.Posix.IO (OpenFileFlags (..), OpenMode (..), closeFd, defaultFileFlags, openFd)
 import System.Posix.Unistd (fileSynchronise)
 
@@ -108,12 +109,13 @@ shellWord path
 -- | An action on files, or the reason the system gives for its failure, as
 -- in "no such file or directory"
 systemReason :: IO a -> IO (Either String a)
-systemReason action = first reason <$> try action
-  where
-    reason :: IOException -> String
-    reason e = case ioe_description e of
-      c : rest -> toLower c : rest
-      [] -> show e
+systemReason action = first ioReason <$> try action
+
+-- | The reason the system gives for a failure, as in "permission denied"
+ioReason :: IOException -> String
+ioReason e = case ioe_description e of
+  c : rest -> toLower c : rest
+  [] -> show e
 
 -- | The message of a file that could not be read, and why
 couldNotRead :: FilePath -> String -> String
@@ -232,14 +234,39 @@ checkDirectoryLink dir = do
 -- empty wallet without a word. Nothing is created. A path the system
 -- does not let hw look at is no link here: what reads or writes the file
 -- says why.
+--
+-- The refusal names the path that is missing: the target of the last
+-- link, when the link leads to a second link. A link whose target the
+-- system does not let hw reach, as in a directory closed to the user, is
+-- refused with the reason of the system: its target may well be there.
 checkFileLink :: String -> FilePath -> ExceptT String IO ()
 checkFileLink kind file = do
   linked <- liftIO $ either (const False) id <$> systemReason (isSymbolicLink file)
-  -- doesPathExist follows the link
-  exists <- liftIO $ D.doesPathExist file
-  when (linked && not exists) $ do
-    target <- liftIO $ D.getSymbolicLinkTarget file
-    throwError (kind <> " " <> file <> " links to " <> target <> ", which does not exist. If it is on a drive, mount the drive and try again.")
+  when linked $ do
+    -- getFileStatus follows the links
+    reached <- liftIO $ try (void (getFileStatus file))
+    case reached of
+      Right () -> return ()
+      Left failure
+        | isDoesNotExistError failure -> do
+            missing <- liftIO $ chainEnd file
+            throwError (kind <> " " <> file <> " links to " <> missing <> ", which does not exist. If it is on a drive, mount the drive and try again.")
+        | otherwise -> do
+            target <- liftIO $ D.getSymbolicLinkTarget file
+            throwError (kind <> " " <> file <> " links to " <> target <> ", which could not be read: " <> ioReason failure)
+
+-- | The path a chain of links ends at, when the chain leads nowhere: the
+-- target of the last link, read from the directory of that link. The
+-- chain has no loop then, since the system answers a loop otherwise. It
+-- is followed for 40 links at most all the same, as Linux follows one:
+-- the links may change while hw reads them.
+chainEnd :: FilePath -> IO FilePath
+chainEnd = follow (40 :: Int)
+  where
+    follow steps link = do
+      target <- (takeDirectory link </>) <$> D.getSymbolicLinkTarget link
+      further <- either (const False) id <$> systemReason (isSymbolicLink target)
+      if further && steps > 1 then follow (steps - 1) target else return target
 
 -- | Whether a path is a symbolic link. A path with nothing at it is no
 -- link.

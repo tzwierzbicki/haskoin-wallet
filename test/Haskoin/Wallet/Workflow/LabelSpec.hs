@@ -27,7 +27,7 @@ import Haskoin.Wallet.HwTestUtils
 import Haskoin.Wallet.Keys (PoolPath, legacyPath)
 import Haskoin.Wallet.TestUtils
 import Haskoin.Wallet.Tx.SignData (TxFile (..), TxSignData (..))
-import Haskoin.Wallet.WalletFile (ImportReport (..))
+import Haskoin.Wallet.WalletFile (FileRecord (..), ImportReport (..))
 import Haskoin.Wallet.WalletFile.Bip329 (Line (..), Record (..), RecordType (..), parseLine, readLines)
 import Haskoin.Wallet.Workflow.TestUtils
 import Numeric.Natural (Natural)
@@ -824,6 +824,12 @@ missingAddressesOf :: Response -> Either String (Natural, Natural)
 missingAddressesOf (ResponseImport report _) = Right (reportAddressesMissing report, reportAddressesTooFar report)
 missingAddressesOf other = Left (show other)
 
+-- | The labels of the database that each record an answer of importwallet
+-- lists as kept keeps in place of its own, in the order of the file
+keptLabelsOf :: Response -> Either String [[Text]]
+keptLabelsOf (ResponseImport report _) = Right (fileRecordKeeps <$> reportKeptRecords report)
+keptLabelsOf other = Left (show other)
+
 exportImportSpec :: Spec
 exportImportSpec =
   describe "The portfolios and labels in a file of BIP 329" $ do
@@ -863,6 +869,18 @@ exportImportSpec =
         _ <- answer home ["exportwallet", home </> "labels.jsonl"] []
         records <- recordsOf (home </> "labels.jsonl")
         [(recordRef r, recordLabel r) | r <- records, recordType r == TxRecord] `shouldBe` [(Text.pack txid, Just "Rent")]
+
+    -- The label of a pending transaction is the one its view shows before
+    -- it is sent
+    it "leave a signed pending transaction the label it has, and list the record among those the wallet keeps its own against" $
+      withChain paidChain $ \home _ -> do
+        synced home
+        nosig <- nosigOf =<< txOf =<< answer home ["preparetx", fixedTo (otherAddr 0) "0.0002", "--fee-rate", "10", "--label", "Rent"] []
+        txid <- txidOf =<< txOf =<< answer home ["signtx", nosig] seedOnce
+        TextIO.writeFile (home </> "labels.jsonl") ("{\"type\":\"tx\",\"ref\":\"" <> Text.pack txid <> "\",\"label\":\"Gift\"}\n")
+        imported <- answer home ["importwallet", home </> "labels.jsonl"] []
+        held <- onePendingTx home
+        (keptLabelsOf imported, txInfoLabel held) `shouldBe` (Right [["Rent"]], "Rent")
 
     -- The wallet is lost with its computer: deletewallet stands for that.
     -- recover finds portfolio0 from the mnemonic, with the one address the
