@@ -1112,15 +1112,16 @@ walletFileSpec =
       renderedLines (walletFileDoc (fileOf [] [(AccountLeftAside "xpub6CHK45s4QJWp" "The record names no network", [])]))
         `shouldBe` ["xpub6CHK45s4QJWp", "  importwallet leaves it aside: The record names no network", "", "Labels set: none"]
 
-    -- U+2800 is a blank that is not a space. The reference starts at
-    -- column 4, and its x and 75 blanks fill a line of 80 columns
-    -- (4 + 1 + 75 = 80). The terminal would put SECOND at the left edge
-    -- of the next line, where a line of the view starts.
-    it "goes on with the reference of a record under its start on a screen, never at its left edge" $
-      let ref = "x" <> Text.replicate 75 "\x2800" <> "SECOND"
-          shown = (fileOf [] []) {shownOthers = [FileRecord (record AddrRecord ref) {recordLabel = Just "L1"} [] FateNotInWallet]}
-       in [line | line <- linesOnScreen 80 (walletFileDoc shown), "SECOND" `isInfixOf` line]
-            `shouldBe` ["    SECOND  \"L1\"  not in the wallet yet"]
+    -- The address has 42 characters and starts at column 4: it does not
+    -- fit on 44 columns. It stays in one piece, for a copy.
+    it "keeps the address of a record whole on a screen narrower than the address" $
+      let shown = (fileOf [] []) {shownOthers = [FileRecord (record AddrRecord "bc1qtzqk973kq4g3sc796v2h4njha4rje7077f6t9z") {recordLabel = Just "L1"} [] FateNotInWallet]}
+       in linesOnScreen 44 (walletFileDoc shown) `shouldSatisfy` any ("bc1qtzqk973kq4g3sc796v2h4njha4rje7077f6t9z" `isInfixOf`)
+
+    it "keeps the address of a contact whole on a screen narrower than the address" $
+      let contact = (record AddrRecord "bc1qtzqk973kq4g3sc796v2h4njha4rje7077f6t9z") {recordLabel = Just "Landlord", recordNetwork = Just "btc", recordContact = Just True}
+          shown = (fileOf [] []) {shownOthers = [FileRecord contact [] FateSet]}
+       in linesOnScreen 44 (walletFileDoc shown) `shouldSatisfy` any ("bc1qtzqk973kq4g3sc796v2h4njha4rje7077f6t9z" `isInfixOf`)
 
     -- The network of the contact starts at column 2, and its x and 77
     -- blanks fill a line of 80 columns (2 + 1 + 77 = 80)

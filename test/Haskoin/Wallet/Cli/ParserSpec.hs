@@ -1361,6 +1361,10 @@ spec = do
     it "leaves a --help after -- to the command, as an argument" $
       requestOf program ["signmsg", "a", "--", "--help"] `shouldBe` Parse
 
+    -- After showconfig, --unit is a switch: the -- after it ends the options
+    it "leaves a --help after the --unit of showconfig and a -- to the command" $
+      requestOf program ["showconfig", "--unit", "--", "--help"] `shouldBe` Parse
+
     -- The parser reads the word after --message-file as the name of a file
     it "takes a --help after an option of the command that takes a value for that value" $
       requestOf program ["verifymsg", "--message-file", "--help"] `shouldBe` Parse
@@ -1417,6 +1421,10 @@ spec = do
     -- verifymsg reads it as the name of the file of the message
     it "stays on with a --no-pager that is the value of an option" $
       pagerOff program ["verifymsg", "--message-file", "--no-pager", "--help"] `shouldBe` False
+
+    -- After showconfig, --unit is a switch: the word after it is an option
+    it "is turned off by --no-pager after the --unit of showconfig, which takes no value" $
+      pagerOff program ["showconfig", "--unit", "--no-pager", "--help"] `shouldBe` True
 
   describe "A word as bash inserts it" $ do
     -- bash expands a ~/ that starts a word when the command runs

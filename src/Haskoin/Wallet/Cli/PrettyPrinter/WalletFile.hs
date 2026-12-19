@@ -224,11 +224,13 @@ leftAsideDoc :: String -> Text -> Text -> Doc Style
 leftAsideDoc notDone name why =
   vcat [fileText name `withStyle` Account, indent 2 (flow (proseIn Failure notDone : (fileText <$> Text.words why)))]
 
--- | A text of a file that is not a label, such as the reference of a
--- record or the name of a network: written out ('visibleText'), without
--- quotes. On a screen, one wider than its line breaks under its start
--- ('outsideText'), as a label does: the terminal would go on with it at
--- the left edge, where a line of the view starts.
+-- | A text of a file that is neither a label nor the reference of a
+-- record, such as the name of a network: written out ('visibleText'),
+-- without quotes. On a screen, one wider than its line breaks under its
+-- start ('outsideText'), as a label does: the terminal would go on with it
+-- at the left edge, where a line of the view starts. The reference of a
+-- record (an address, the id of a transaction, a coin) is never broken,
+-- so that a copy takes it in one piece on a narrow screen too.
 fileText :: Text -> Doc Style
 fileText given = outsideText shown (pretty shown)
   where
@@ -300,7 +302,7 @@ fileContactRow :: FileRecord -> Doc Style
 fileContactRow shown =
   columns $
     [fileText network | Just network <- [recordNetwork r]]
-      <> [fileText (recordRef r)]
+      <> [pretty (visibleText (recordRef r))]
       <> [labelWord label | Just label <- [recordLabel r], not (Text.null label)]
       <> keptLabelsDocs shown
       <> [flow (tagMarks tags) | let tags = recordShownTags r, not (null tags)]
@@ -350,7 +352,7 @@ recordsDocs kindM shownRecords =
     keypathOf shown = maybe "" typedPath (parseKeypath =<< recordKeypath (fileRecord shown))
     typedPath path = maybe (pathToStr path) (\kind -> cs (poolPathText (PoolPath kind path))) kindM
     keypathWidth = maximum (0 : (length . keypathOf <$> ofTypes [AddrRecord, PubkeyRecord]))
-    reference shown = fileText (recordRef (fileRecord shown))
+    reference shown = pretty (visibleText (recordRef (fileRecord shown)))
     -- The label of the record, then the labels kept in its place
     labelOf shown = [labelWord label | Just label <- [recordLabel (fileRecord shown)], not (Text.null label)] <> keptLabelsDocs shown
     -- The tags of the record that are tags, each with the colour the

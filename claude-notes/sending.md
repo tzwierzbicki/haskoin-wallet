@@ -10,6 +10,10 @@ Building the payment: `payments.md`. A file: `transaction-files.md`.
   (`Database/PendingTx.hs`) marks it and saves, then waits for the store to
   list it (`listingOf` in `Store.hs`, ten seconds). `NotListed` of `Listing`
   is data down there, and a failure in `sendTxRead` alone. `syncPending` too.
+- A transaction goes on a connection of its own (`sendingClient`, `Store.hs`):
+  a store closes an idle connection after 30 s, and a request on one hw kept
+  gets no answer, as a lost answer does. A question is then asked once more
+  (`askWith`, `connectionDropped`). Test server: `withServerClosingIdle`.
 - A request that went with no readable answer is sent too: `publishFailure`
   (`Store.hs`) sorts each failure of the client into the three cases of
   `PublishFailure`, and `handOver` turns `MaybePublished` into `MaybeTaken`.
@@ -26,7 +30,7 @@ Building the payment: `payments.md`. A file: `transaction-files.md`.
 - What a command that ends during the wait leaves: `endingAtListing`
   (`Database/PendingTxSpec.hs`) undoes the unsaved work at the listing.
 - What a failed sending says the wallet keeps: `whatIsLeft` and
-  `mayStillConfirm` of `sendTxRead`, glued by `followedBy`, which starts a new
+  `mayStillConfirm` of `sendTxRead`, glued by `followedBy` (`Store.hs`), which starts a new
   line after a failure that ends with a command line (`\n  hw ...`). `BeforeSending` (`Database/PendingTx.hs`)
   returns what a failure after the agreement adds; `Agreement` says who agreed.
 

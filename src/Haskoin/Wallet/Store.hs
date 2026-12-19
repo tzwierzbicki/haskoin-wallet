@@ -21,7 +21,7 @@ import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Default (def)
 import Data.Foldable (toList)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
-import Data.List (dropWhileEnd, find, intercalate)
+import Data.List (dropWhileEnd, find, intercalate, isPrefixOf)
 import Data.List.Split (chunksOf)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
@@ -687,10 +687,29 @@ failureName = Text.takeWhile (/= ' ')
 -- as the 4 kB of a first line that is no HTTP status.
 unansweredReason :: Text -> String
 unansweredReason why
-  | why `elem` ["NoResponseDataReceived", "ConnectionClosed", "IncompleteHeaders"] = "it closed the connection without an answer"
+  | closedUnanswered why = "it closed the connection without an answer"
   | why == "ResponseTimeout" = "it did not answer in time"
-  | "InternalException" `Text.isPrefixOf` why = "the connection was lost (" <> cs (systemWords why) <> ")"
+  | lostBySystem why = "the connection was lost (" <> cs (systemWords why) <> ")"
   | otherwise = cs (failureName why)
+
+-- | Whether the client says that the server closed the connection before
+-- any answer
+closedUnanswered :: Text -> Bool
+closedUnanswered why = why `elem` ["NoResponseDataReceived", "ConnectionClosed", "IncompleteHeaders"]
+
+-- | Whether the client says that the system broke the connection, as a
+-- connection reset by the server
+lostBySystem :: Text -> Bool
+lostBySystem = Text.isPrefixOf "InternalException"
+
+-- | Whether a request failed because its connection ended before any
+-- answer: closed by the server, or broken by the system. A request
+-- written on a connection that the server closed a moment before ends
+-- that way. A store that takes too long to answer does not.
+connectionDropped :: StoreFailure -> Bool
+connectionDropped = \case
+  Warpy.Unanswered why -> closedUnanswered why || lostBySystem why
+  _ -> False
 
 -- | What the system said of a failure, the words in the last brackets of
 -- a message of the network library, as "Connection refused" in
@@ -747,7 +766,16 @@ answerLimit = 64 * 1024 * 1024
 -- preparetx with a fee rate given as a number is one. Each address has a
 -- client of its own, which reads the certificates of the system once, for
 -- an address in https:\/\/.
-newtype Connections = Connections (MVar (Map (String, Text) (Either Text StoreClient)))
+--
+-- A transaction goes on a connection of its own ('sendingClient'), never
+-- on one kept from a question.
+newtype Connections = Connections (MVar (Map (Carried, String, Text) (Either Text StoreClient)))
+
+-- | What a client of a store carries: its questions, over connections
+-- that stay open, or the transactions hw hands to it, each over a
+-- connection of its own
+data Carried = Questions | Sendings
+  deriving (Eq, Ord)
 
 -- | The connections of a run of hw, none of them open yet
 newConnections :: IO Connections
@@ -764,19 +792,43 @@ newConnections = Connections <$> newMVar Map.empty
 -- type the address with a slash at the end or without one, and both give
 -- one slash before the path of a request.
 storeClient :: Connections -> Network -> Text -> IO (Either Text StoreClient)
-storeClient (Connections cell) net host =
-  modifyMVar cell $ \clients -> case Map.lookup (net.name, host) clients of
+storeClient = clientCarrying Questions
+
+-- | The client that hands a transaction to the store of a network at the
+-- address given: each of its requests opens a connection and closes it.
+--
+-- A store closes a connection on which nothing came for a while, thirty
+-- seconds for a haskoin-store and for the indexer of hw, and hw keeps one
+-- about as long. A user who types a mnemonic takes that long. The request
+-- written on such a connection gets no answer, and hw cannot tell it from
+-- a request that the store read before its answer was lost: it would take
+-- a transaction that never left the computer for one the network may
+-- have ('publishFailure'). On a connection of its own, a sending that
+-- gets no answer is one the store was there to read.
+sendingClient :: Connections -> Network -> Text -> IO (Either Text StoreClient)
+sendingClient = clientCarrying Sendings
+
+-- | The client of the store of a network at an address for its questions
+-- or for its sendings, made by the first request of that kind
+clientCarrying :: Carried -> Connections -> Network -> Text -> IO (Either Text StoreClient)
+clientCarrying carried (Connections cell) net host =
+  modifyMVar cell $ \clients -> case Map.lookup (carried, net.name, host) clients of
     Just made -> return (clients, made)
     Nothing -> do
       made <- newStoreClient config
-      return (Map.insert (net.name, host) made clients, made)
+      return (Map.insert (carried, net.name, host) made clients, made)
   where
     config =
       StoreConfig
         { network = net,
           url = host,
           socket = Nothing,
-          settings = defaultTransportSettings {timeout = Just answerWait, maxAnswer = Just answerLimit},
+          settings =
+            defaultTransportSettings
+              { timeout = Just answerWait,
+                maxAnswer = Just answerLimit,
+                connectionPerCall = carried == Sendings
+              },
           limits = unknownLimits,
           -- No recovery: it would follow a redirect of the store to
           -- another server, which the user did not choose
@@ -1056,7 +1108,7 @@ webStore connections net host =
       storeRawTransactions =
         batched (callFailureMessage host) $ askList (getTxsRaw net) . GetTxsRaw,
       storePublish = \tx -> do
-        published <- withExceptT (publishFailure host) (ExceptT (ask (postTx net) (PostTx tx)))
+        published <- withExceptT (publishFailure host) (ExceptT (askOn sendingClient (\client -> storeCall client (postTx net) (PostTx tx))))
         -- The store took a transaction, and hw cannot tell that it is not
         -- the one it handed over
         unless (published.txid == txHash tx) $
@@ -1069,11 +1121,29 @@ webStore connections net host =
     -- The question to the store at the address, through the client of
     -- the run, made by the first question. An address that is no web
     -- address is Left, the same for every question, and nothing is sent.
+    --
+    -- A question changes nothing in the store, so it is asked once more
+    -- when the connection ended before any answer ('connectionDropped'):
+    -- the store closes a connection that waited too long for the user
+    -- ('sendingClient'), and the second request opens a new one. A store
+    -- that is gone fails the second request too.
+    --
+    -- It is asked once more and no more. With several connections kept
+    -- (parallel-requests above 1), the second request can take another
+    -- closed one. The client library is the place for more: it knows a
+    -- kept connection from a new one, which hw does not.
     askWith :: (StoreClient -> IO (Either StoreFailure o)) -> IO (Either (Either Text StoreFailure) o)
-    askWith question =
-      storeClient connections net host >>= \case
+    askWith question = askOn storeClient $ \client ->
+      question client >>= \case
+        Left failure | connectionDropped failure -> question client
+        answer -> return answer
+    -- A request to the store at the address, once, through the client
+    -- given
+    askOn :: (Connections -> Network -> Text -> IO (Either Text StoreClient)) -> (StoreClient -> IO (Either StoreFailure o)) -> IO (Either (Either Text StoreFailure) o)
+    askOn clientOf request =
+      clientOf connections net host >>= \case
         Left why -> return (Left (Left why))
-        Right client -> first Right <$> question client
+        Right client -> first Right <$> request client
     -- A question whose answer is one value
     ask :: (Whole o) => Endpoint i o -> i -> IO (Either (Either Text StoreFailure) o)
     ask endpoint question = askWith (\client -> storeCall client endpoint question)
@@ -1481,4 +1551,22 @@ listingUnknown failure =
 -- ('MaybeTaken'). Some failures end with a full stop, which is left out.
 maybeHandedOver :: String -> String
 maybeHandedOver failure =
-  dropWhileEnd (== '.') failure <> ". The transaction may have been handed to the network all the same"
+  failure `followedBy` ". The transaction may have been handed to the network all the same"
+
+-- | A failure of a sending, then what the command adds to it, which
+-- starts with a full stop. Some failures of a store end with one, as the
+-- advice to try again later: the two would make \"later..\".
+--
+-- Some failures end with a command on a line of its own, for the user to
+-- copy, as the one that tells why the indexer of hw does not answer. A
+-- full stop there would be copied with the command. The note then starts
+-- the next line, as a sentence of its own, as a refusal of recover puts
+-- its advice below such a command.
+followedBy :: String -> String -> String
+followedBy failure note
+  | endsWithCommand = failure <> "\n" <> dropWhile (`elem` (". " :: String)) note
+  | otherwise = dropWhileEnd (== '.') failure <> note
+  where
+    endsWithCommand = case reverse (lines failure) of
+      lastLine : _ : _ -> "  hw " `isPrefixOf` lastLine
+      _ -> False

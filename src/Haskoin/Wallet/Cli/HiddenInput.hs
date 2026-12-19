@@ -83,7 +83,7 @@ import qualified Data.ByteString as BS
 import Data.IORef (IORef, modifyIORef, newIORef, readIORef, writeIORef)
 import Data.Maybe (isNothing)
 import Foreign.Marshal.Alloc (allocaBytes)
-import Foreign.Ptr (Ptr, castPtr)
+import Foreign.Ptr (Ptr, castPtr, nullPtr)
 import GHC.IO.Exception (IOErrorType (Interrupted))
 import System.Environment (lookupEnv)
 import qualified System.IO as IO
@@ -91,6 +91,7 @@ import System.IO.Error (ioeGetErrorType)
 import System.IO.Unsafe (unsafePerformIO)
 import System.Posix.IO (OpenFileFlags (noctty), OpenMode (WriteOnly), closeFd, defaultFileFlags, fdReadBuf, openFd, stdInput)
 import System.Posix.IO.ByteString (fdWrite)
+import System.Posix.Internals (get_saved_termios)
 import System.Posix.Terminal
   ( QueueSelector (InputQueue),
     TerminalAttributes,
@@ -339,12 +340,19 @@ cutByTerminal line = BS.length line >= terminalLineBytes
 -- input, the one terminal hw changes. They are set on the descriptor: the
 -- handle of the input is held by the read that waits for the secret.
 --
+-- A command that changed nothing on the terminal (@modesChanged@) only
+-- stops, as the runtime has it: it has nothing to put back. The shell may
+-- continue it in the background, where the system stops a program that
+-- sets the modes of the terminal: a sync stopped and sent to the
+-- background would never run there.
+--
 -- The action may not stop hw: the system does not stop a program that no
 -- shell could continue. The terminal is then hidden again at once.
 stoppedWithInputShown :: IO () -> IO ()
 stoppedWithInputShown stop = oneAtATime $ do
   onTerminal <- queryTerminal stdInput
-  if not onTerminal
+  changed <- modesChanged
+  if not (onTerminal && changed)
     then stop
     else do
       state <- readIORef hidden
@@ -356,6 +364,14 @@ stoppedWithInputShown stop = oneAtATime $ do
       stop `finally` do
         setModes now
         when marked $ void (toTerminal marksOn)
+
+-- | Whether hw changed the modes of the terminal of its standard input
+-- since it started: its echo for a secret, or its line mode for a menu.
+-- Both go through the handle of the input, and the runtime of GHC keeps
+-- the modes from before the first change, to put them back when hw ends:
+-- it has kept some once hw changed any.
+modesChanged :: IO Bool
+modesChanged = (/= nullPtr) <$> get_saved_termios 0
 
 -- | Hide the input of the terminal again when hw continues after a stop,
 -- if hw had hidden it, and ask for the marks of a paste again. It is for

@@ -22,7 +22,6 @@ import Control.Monad (forM_, unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT, throwError, withExceptT)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Class (lift)
-import Data.List (dropWhileEnd, isPrefixOf)
 import Data.Maybe (isJust, listToMaybe, maybeToList)
 import Data.String.Conversions (cs)
 import Haskoin
@@ -228,24 +227,6 @@ sendTxRead cfg storeOn choice agreement givenM (TxFileRead (TxFile netM tsd _ _)
         | agreement == AgreedBeforeSecret -> ". It may still be confirmed" <> sweepNotKept
         | otherwise -> ". It may still be confirmed, so do not pay again. " <> fileUnchanged
     fileUnchanged = "The wallet does not hold this transaction, and its file is not changed: broadcast --input sends it again"
-
--- | A failure of a sending, then what the command adds to it, which
--- starts with a full stop. Some failures of a store end with one, as the
--- advice to try again later: the two would make \"later..\".
---
--- Some failures end with a command on a line of its own, for the user to
--- copy, as the one that tells why the indexer of hw does not answer. A
--- full stop there would be copied with the command. The note then starts
--- the next line, as a sentence of its own, as a refusal of recover puts
--- its advice below such a command.
-followedBy :: String -> String -> String
-followedBy failure note
-  | endsWithCommand = failure <> "\n" <> dropWhile (`elem` (". " :: String)) note
-  | otherwise = dropWhileEnd (== '.') failure <> note
-  where
-    endsWithCommand = case reverse (lines failure) of
-      lastLine : _ : _ -> "  hw " `isPrefixOf` lastLine
-      _ -> False
 
 -- | What a failure of a sending adds about a signed transaction the
 -- wallet holds as pending, when the store did not take it: that the

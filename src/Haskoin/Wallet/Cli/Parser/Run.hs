@@ -344,11 +344,15 @@ attachedValue names word = case word of
   _ -> Nothing
 
 -- | The names of the options that take a value: those of the options of
--- the program, and those of the command, when one is named
+-- the program, and those of the command, when one is named. A switch of
+-- the command hides the option of the program with its name, as it does
+-- for the parser: after showconfig, --unit takes no value.
 valueNames :: Program cmd opts -> Maybe (CommandSpec cmd) -> [Name]
-valueNames program command = [name | row <- rows, Just _ <- [row.valueName], name <- row.names]
+valueNames program command =
+  [name | row <- program.globals.rows <> ofCommand, Just _ <- [row.valueName], name <- row.names, name `notElem` switches]
   where
-    rows = program.globals.rows <> maybe [] (.args.rows) command
+    ofCommand = maybe [] (.args.rows) command
+    switches = [name | row <- ofCommand, Nothing <- [row.valueName], name <- row.names]
 
 -- | The command named by the arguments: the first word that is neither an
 -- option nor the value of one of the options that take one. After --, no

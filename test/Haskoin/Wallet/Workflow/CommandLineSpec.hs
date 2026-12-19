@@ -204,6 +204,17 @@ typedAheadSpec = do
         hwStoppedAt home ["signmsg", "bip44/0/0", "hello"] "Mnemonic, or a share of a backup:"
           `shouldReturn` ((True, False), (False, True))
 
+  -- A user stops a long hw sync with Ctrl-Z and types bg to get the shell
+  -- back while it runs. The system stops a program in the background that
+  -- sets the modes of its terminal: hw set them after every stop, so bg
+  -- stopped it again at once, for good. The pair is whether hw was stopped
+  -- by Ctrl-Z, then whether it is stopped again a second after bg.
+  describe "hw stopped while it waits for the store, then continued in the background" $
+    it "is stopped by Ctrl-Z, and keeps running once bg continues it" $
+      withServerHolding $ \home asked ->
+        hwStoppedThenInBackground home ["fees"] asked
+          `shouldReturn` (True, False)
+
 commandLineSpec :: Spec
 commandLineSpec = do
   describe "The help" $ do

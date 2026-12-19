@@ -20,7 +20,11 @@ decisions of the maintainer.
 - Checked with `strace -f -e trace=ioctl,kill,rt_sigaction` and `SigCgt` of
   `/proc/PID/status`. On SIGTSTP the runtime runs a C handler: it reads the
   modes of the terminal, sends itself SIGSTOP, and sets the modes again once
-  continued. It has no handler for SIGCONT.
+  continued, but only when the program changed them through a handle
+  (`get_saved_termios`). It has no handler for SIGCONT.
+- A program that sets the modes from the background is stopped (SIGTTOU): a
+  handler that sets them after every stop makes `bg` stop `hw sync` again each
+  time. `stoppedWithInputShown` only stops when `modesChanged` says no.
 - `installHandler sigTSTP Default` gives the action of the system, not that
   handler: a handler of `hw` must note and put back the modes itself
   (`stoppedWithInputShown`), or a menu reads lines after `fg`.
@@ -40,6 +44,9 @@ decisions of the maintainer.
   signal. Send it (`hwSignalledAt`, `hwSignalledTwiceInPaste`, `hwStoppedAt`
   of `HwTestUtils.hs`). `hwWaitingAt` starts `hw` in a process group of its
   own: the system discards a default SIGTSTP in a group that no shell watches.
+- Job control as a user has it: `hwStoppedThenInBackground` runs `bash -i` in a
+  new session that opens the terminal again, its controlling terminal then, so
+  `\x1a` and `bg` work. `withServerHolding` keeps `hw` waiting with no question.
 - `runErr` of a run at a keyboard holds the requests for the marks.
   `MarkedPaste`, `InPieces` and `hwThenShell` play a paste and the shell
   after `hw`; `hwThenShellErrorsIn` puts stderr in a file.

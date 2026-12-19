@@ -14,6 +14,7 @@
 -- specs of the sync and of the pending transactions.
 module Haskoin.Wallet.StoreSpec (spec) where
 
+import Control.Concurrent (threadDelay)
 import Control.Monad (forM_)
 import Control.Monad.Except (ExceptT, catchError, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
@@ -31,7 +32,7 @@ import Haskoin (Network, bch, bchRegTest, btc, btcRegTest, btcTest4, marshalValu
 import Haskoin.Store.Api.Client (StoreFailure)
 import Haskoin.Store.Api.Errors (ApiError (..))
 import qualified Haskoin.Store.Data as Store
-import Haskoin.Wallet.HwTestUtils (withServerAnswering, withServerCountingConnections, withServerNotingRequests, withServerNotingSending, withServerRedirecting, withServerRefusing)
+import Haskoin.Wallet.HwTestUtils (withServerAnswering, withServerClosingIdle, withServerCountingConnections, withServerNotingRequests, withServerNotingSending, withServerRedirecting, withServerRefusing)
 import Haskoin.Wallet.Store
 import Haskoin.Wallet.TestUtils (blockAt, blocksWell, blocksWith, databaseWell, databaseWith, emptyStore, fakeBlockHash, fakeTxHash, fleetWell, fleetWith, healthAnswer, mempoolWell, mempoolWith, nodeWell, nodeWith, otherAddr, replaced, segwitAddr, spendingTx, storeReport, storeTx, storesAt, toStore, typedTxid, unhealthy, unreachableHost, wellReport, withoutServer)
 import Haskoin.Wallet.Testnet3 (btcTestnet3)
@@ -354,7 +355,7 @@ blockQuestionSpec =
 -- certificates of the system and shake hands with the server each time
 connectionsSpec :: Spec
 connectionsSpec =
-  describe "The connections of a run of hw to the web store" $
+  describe "The connections of a run of hw to the web store" $ do
     -- The server answers that it knows none of the transactions asked.
     -- Two questions go to the store of Bitcoin, and one to that of
     -- Bitcoin Cash, at the same host. Each network has a client of its
@@ -366,6 +367,26 @@ connectionsSpec =
         _ <- runExceptT (storeRawTransactions (storeOn btc) [fakeTxHash 2])
         _ <- runExceptT (storeRawTransactions (storeOn bch) [fakeTxHash 3])
         opened `shouldReturn` 2
+
+    -- A haskoin-store closes a connection on which nothing came for 30
+    -- seconds, and hw keeps one for 30 to 35: a user who takes that long
+    -- to type a mnemonic meets it. The server of the test closes one
+    -- after one to two seconds, and the test waits two and a half.
+    it "hand a transaction to a store that closed the connection of the question before" $
+      let tx = spendingTx [(fakeTxHash 1, 0)] [(otherAddr 0, 20000)]
+       in withServerClosingIdle ("{\"txid\":\"" <> txHashToHex (txHash tx) <> "\"}") $ \url asked -> do
+            storeOn <- uncheckedWebStores (storesAt (cs url))
+            _ <- runExceptT (storeBestBlock (storeOn btc))
+            threadDelay 2500000
+            runExceptT (storePublish (storeOn btc) tx) `shouldReturn` Right ()
+            asked `shouldReturn` ["GET /block/best", "POST /transactions"]
+
+    it "get the answer to a question from a store that closed the connection of the question before" $
+      withServerClosingIdle (cs (Json.encode (marshalValue btc (blockAt 499999999 1)))) $ \url _ -> do
+        storeOn <- uncheckedWebStores (storesAt (cs url))
+        _ <- runExceptT (storeBestBlock (storeOn btc))
+        threadDelay 2500000
+        (fmap (.height) <$> runExceptT (storeBestBlock (storeOn btc))) `shouldReturn` Right 499999999
 
 -- | A worker is a thread that asks the store one question at a time. With
 -- a worker for each request allowed, and not for each question, a large
@@ -1051,6 +1072,11 @@ broadcastSpec = do
     it "is not listed, in sentences with one full stop between them, when the failure ends with one" $
       listingWithin 0 0 (listing []) (MaybeTaken "The store at http://store.test/ answered with an error: try again later.") tx
         `shouldReturn` NotListed "The store at http://store.test/ answered with an error: try again later. The transaction may have been handed to the network all the same"
+    -- The failure of the indexer of hw ends with a command for the user
+    -- to copy: a full stop after it would be copied too
+    it "is not listed, with the next sentence on a line of its own, when the failure ends with a command to copy" $
+      listingWithin 0 0 (listing []) (MaybeTaken "The store at http://127.0.0.1:3000/ could not be reached: it did not answer in time. It is the indexer that hw runs for btc, which may not run. To see why:\n  hw indexerstatus --network btc") tx
+        `shouldReturn` NotListed "The store at http://127.0.0.1:3000/ could not be reached: it did not answer in time. It is the indexer that hw runs for btc, which may not run. To see why:\n  hw indexerstatus --network btc\nThe transaction may have been handed to the network all the same"
 
   describe "The pauses between the asks whether the store lists a transaction" $ do
     it "start at 50 ms and double up to a second, and add up to the ten seconds hw waits" $

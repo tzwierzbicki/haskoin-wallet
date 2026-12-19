@@ -50,6 +50,7 @@ module Haskoin.Wallet.HwTestUtils
     hwSignalledAt,
     hwSignalledTwiceInPaste,
     hwStoppedAt,
+    hwStoppedThenInBackground,
     centralEurope,
     hwJson,
     hwJsonValue,
@@ -88,7 +89,9 @@ module Haskoin.Wallet.HwTestUtils
     misnameStore,
     withChainStore,
     withServerSending,
+    withServerHolding,
     withServerCountingConnections,
+    withServerClosingIdle,
     withServerNotingRequests,
     withServerNotingSending,
     withServerRefusing,
@@ -96,7 +99,7 @@ module Haskoin.Wallet.HwTestUtils
   )
 where
 
-import Control.Concurrent (threadDelay)
+import Control.Concurrent (newEmptyMVar, putMVar, readMVar, threadDelay, tryPutMVar)
 import Control.Concurrent.Chan (newChan, readChan, writeChan)
 import Control.Exception (IOException, finally, onException, try)
 import Control.Monad (filterM, forM_, forever, join, unless, void, when)
@@ -126,11 +129,11 @@ import Haskoin.Wallet.Store (PublishFailure (..), Store (..), checkHealth, trans
 import Haskoin.Wallet.TestUtils (addressScript, blockMinedAt, otherAddr, wellReport)
 import Network.HTTP.Types (Status, hContentType, hLocation, status200, status202, status400, status404, status429, status500, status502)
 import Network.Wai (Application, pathInfo, queryString, rawPathInfo, rawQueryString, requestMethod, responseLBS, strictRequestBody)
-import Network.Wai.Handler.Warp (defaultSettings, setOnOpen, testWithApplication, testWithApplicationSettings)
+import Network.Wai.Handler.Warp (defaultSettings, setOnOpen, setTimeout, testWithApplication, testWithApplicationSettings)
 import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Environment (getExecutablePath)
 import System.Exit (ExitCode (..))
-import System.FilePath (takeDirectory, (</>))
+import System.FilePath (takeDirectory, takeFileName, (</>))
 import qualified System.IO as IO
 import System.Posix.Files (setFileMode)
 import System.Posix.IO (closeFd, dup, fdToHandle)
@@ -139,7 +142,7 @@ import System.Posix.Signals (Signal, sigCONT, sigKILL, sigTSTP, signalProcess)
 import System.Posix.Terminal (TerminalMode (EnableEcho, ProcessInput), getTerminalAttributes, openPseudoTerminal, terminalMode)
 import System.Posix.Types (Fd, ProcessID)
 import qualified System.Process as Process
-import System.Process.Typed (Process, ProcessConfig, byteStringInput, byteStringOutput, closed, createPipe, getStderr, getStdout, nullStream, proc, readProcess, readProcessStderr, readProcessStdout, runProcess_, setCreateGroup, setEnv, setStderr, setStdin, setStdout, setWorkingDir, unsafeProcessHandle, useHandleClose, useHandleOpen, waitExitCode, waitExitCodeSTM, withProcessTerm, withProcessWait)
+import System.Process.Typed (Process, ProcessConfig, byteStringInput, byteStringOutput, closed, createPipe, getStderr, getStdout, nullStream, proc, readProcess, readProcessStderr, readProcessStdout, runProcess_, setCreateGroup, setEnv, setNewSession, setStderr, setStdin, setStdout, setWorkingDir, unsafeProcessHandle, useHandleClose, useHandleOpen, waitExitCode, waitExitCodeSTM, withProcessTerm, withProcessWait)
 import System.Timeout (timeout)
 import qualified Toml
 import UnliftIO.Async (wait, withAsync)
@@ -631,12 +634,19 @@ runOrKill process readEnd =
     killed running = do
       pidM <- Process.getPid (unsafeProcessHandle running)
       forM_ pidM $ \pid -> do
-        -- Linux lists the children of a thread there
-        listed <- try (readFile ("/proc/" <> show pid <> "/task/" <> show pid <> "/children")) :: IO (Either IOException String)
-        forM_ (either (const []) (map read . words) listed <> [pid]) $ \each ->
+        children <- childrenOf pid
+        forM_ (children <> [pid]) $ \each ->
           try (signalProcess sigKILL each) :: IO (Either IOException ())
       -- Its end is known before the library looks for it
       void (atomically (waitExitCodeSTM running))
+
+-- | The processes a process started and that still run, or none when it
+-- has ended
+childrenOf :: ProcessID -> IO [ProcessID]
+childrenOf pid = do
+  -- Linux lists the children of a thread there
+  listed <- try (readFile ("/proc/" <> show pid <> "/task/" <> show pid <> "/children")) :: IO (Either IOException String)
+  return (either (const []) (map read . words) listed)
 
 -- | What a step types, as its terminal writes it given all that the
 -- program has shown so far: a paste of a terminal that marks its pastes
@@ -822,14 +832,9 @@ hwStoppedAt :: FilePath -> [String] -> Text -> IO ((Bool, Bool), (Bool, Bool))
 hwStoppedAt home args prompt =
   hwWaitingAt home args prompt $ \waiting -> do
     let wordOnMarks word = fromMaybe BS.empty <$> timeout 10000000 (shownUpTo word waiting.onScreen)
-        untilStopped = do
-          stat <- Text.IO.readFile ("/proc/" <> show waiting.waitingProcess <> "/stat")
-          -- The state of the process follows its name, in parentheses: T
-          -- when it is stopped
-          let state = Text.take 1 (Text.stripStart (Text.drop 1 (Text.dropWhile (/= ')') stat)))
-          unless (state == "T") (threadDelay 10000 >> untilStopped)
     signalProcess sigTSTP waiting.waitingProcess
-    maybe (fail ("hw " <> unwords args <> " did not stop")) return =<< timeout 10000000 untilStopped
+    stopped <- stoppedWithin 10000000 waiting.waitingProcess
+    unless stopped $ fail ("hw " <> unwords args <> " did not stop")
     atStop <- (waiting.shownAtPrompt <>) <$> wordOnMarks "\ESC[?2004l"
     whileStopped <- (,) <$> waiting.modeOn EnableEcho <*> pure (marksPastes atStop)
     signalProcess sigCONT waiting.waitingProcess
@@ -838,9 +843,53 @@ hwStoppedAt home args prompt =
     onceContinued <- (,) <$> waiting.modeOn EnableEcho <*> pure (marksPastes atContinue)
     return (whileStopped, onceContinued)
 
--- | hw while it waits at a prompt on a terminal of its own
+-- | Run hw in a home from an interactive shell on a terminal, as a user
+-- types a command there, and once the action given says that hw is busy,
+-- stop it as Ctrl-Z does, then continue it in the background as bg does:
+-- whether hw was stopped then, and whether it is stopped again within a
+-- second of bg. The terminal is the controlling terminal of bash, which
+-- gives each command a process group of its own: Ctrl-Z stops the group
+-- that has the terminal, and bg continues hw in a group that no longer
+-- has it, as a shell does for the user.
+hwStoppedThenInBackground :: FilePath -> [String] -> IO () -> IO (Bool, Bool)
+hwStoppedThenInBackground home args busy = do
+  binary <- hwRunIn home args
+  -- A session leader with no controlling terminal takes the first one it
+  -- opens: the shell opens its terminal again, and runs hw from "$@"
+  let shell = "export PS1='" <> shellPrompt <> "'; exec bash --norc --noprofile -i -s -- \"$@\" <>\"$(tty)\" >&0 2>&0"
+      shellPrompt = "shell> "
+  waitingAt (setNewSession True) home "bash" (["-c", shell, "bash", binary] <> args) (Text.pack shellPrompt) $ \waiting -> do
+    let atShell keys = do
+          typeOn waiting.itsKeyboard (Keys keys)
+          void (shownUpTo (Text.pack shellPrompt) waiting.onScreen)
+    typeOn waiting.itsKeyboard (Keys "\"$@\"\n")
+    busy
+    started <- childrenOf waiting.waitingProcess
+    case started of
+      [itsHw] ->
+        flip finally (signalProcess sigKILL itsHw) $ do
+          -- The shell shows its prompt once it saw hw stop
+          atShell "\x1a"
+          stopped <- stoppedWithin 0 itsHw
+          atShell "bg\n"
+          (,) stopped <$> stoppedWithin 1000000 itsHw
+      _ -> fail ("The shell did not start hw " <> unwords args)
+
+-- | Whether a process is stopped within the microseconds given, as Ctrl-Z
+-- stops it: it is looked at every 10 milliseconds, and once at least
+stoppedWithin :: Int -> ProcessID -> IO Bool
+stoppedWithin within pid = do
+  stat <- Text.IO.readFile ("/proc/" <> show pid <> "/stat")
+  -- The state of the process follows its name, in parentheses: T when it
+  -- is stopped
+  let state = Text.take 1 (Text.stripStart (Text.drop 1 (Text.dropWhile (/= ')') stat)))
+  if state == "T" || within <= 0
+    then return (state == "T")
+    else threadDelay 10000 >> stoppedWithin (within - 10000) pid
+
+-- | A program while it waits at a prompt on a terminal of its own
 data Waiting = Waiting
-  { -- | The process of hw
+  { -- | The process of the program
     waitingProcess :: ProcessID,
     -- | All the terminal showed up to the prompt
     shownAtPrompt :: BS.ByteString,
@@ -850,7 +899,7 @@ data Waiting = Waiting
     itsKeyboard :: Fd,
     -- | Whether a mode of the terminal is on now
     modeOn :: TerminalMode -> IO Bool,
-    -- | Wait for hw to end, and give how it ended
+    -- | Wait for the program to end, and give how it ended
     hwEnd :: IO ExitCode
   }
 
@@ -863,6 +912,12 @@ data Waiting = Waiting
 hwWaitingAt :: FilePath -> [String] -> Text -> (Waiting -> IO a) -> IO a
 hwWaitingAt home args prompt test = do
   binary <- hwRunIn home args
+  waitingAt (setCreateGroup True) home binary args prompt test
+
+-- | Run a program as 'hwWaitingAt' runs hw, in the process group or the
+-- session the setting given starts it in
+waitingAt :: (ProcessConfig () () () -> ProcessConfig () () ()) -> FilePath -> FilePath -> [String] -> Text -> (Waiting -> IO a) -> IO a
+waitingAt grouped home program args prompt test = do
   (screenFd, terminalFd) <- openPseudoTerminal
   keys <- dup screenFd
   screen <- fdToHandle screenFd
@@ -873,8 +928,8 @@ hwWaitingAt home args prompt test = do
           . setStderr (useHandleOpen terminal)
           . setEnv [("HOME", home), ("TERM", "xterm")]
           . setWorkingDir home
-          . setCreateGroup True
-          $ proc binary args
+          . grouped
+          $ proc program args
   done <- timeout 60000000 $ withHwRunning command $ \running -> do
     seen <- shownUpTo prompt screen
     pid <- Process.getPid (unsafeProcessHandle running)
@@ -890,11 +945,13 @@ hwWaitingAt home args prompt test = do
                   modeOn = \mode -> terminalMode mode <$> getTerminalAttributes terminalFd,
                   hwEnd = waitExitCode running
                 }
-      _ -> fail ("hw " <> unwords args <> " ended without asking, after: " <> show seen)
+      _ -> fail (named <> " ended without asking, after: " <> show seen)
   closeFd keys
   IO.hClose screen
   IO.hClose terminal
-  maybe (fail $ "hw " <> unwords args <> " did not ask within a minute") return done
+  maybe (fail $ named <> " did not ask within a minute") return done
+  where
+    named = unwords (takeFileName program : args)
 
 -- | What a program writes on a handle, read as it comes, up to the text
 -- given, or all of it when it ends first: a prompt ends with no new line
@@ -1415,6 +1472,24 @@ withServerSending body test =
   where
     answering _ respond = respond $ responseLBS status200 [] body
 
+-- | Run a test with a home whose hw talks to a server that takes every
+-- question and answers none while the test runs, as a store that hangs:
+-- hw waits 30 seconds for it (@answerWait@ of the store). The test
+-- gets the home, and an action that waits for the first question.
+withServerHolding :: (FilePath -> IO () -> IO a) -> IO a
+withServerHolding test = do
+  asked <- newEmptyMVar
+  ended <- newEmptyMVar
+  testWithApplication (return (holding asked ended)) $ \port ->
+    withHome $ \home -> do
+      useStore home ("http://127.0.0.1:" <> show port <> "/")
+      test home (readMVar asked) `finally` putMVar ended ()
+  where
+    holding asked ended _ respond = do
+      void (tryPutMVar asked ())
+      void (readMVar ended)
+      respond $ responseLBS status200 [] ""
+
 -- | Run a test against a server that answers every question with the
 -- HTTP status and the text given, as a haskoin-store answers a question it
 -- refuses, or a proxy one it cannot pass on. The test gets the address of
@@ -1447,6 +1522,22 @@ withServerCountingConnections text test = do
     test ("http://127.0.0.1:" <> show port <> "/") (readIORef opened)
   where
     answering _ respond = respond $ responseLBS status200 [] (BL.fromStrict (encodeUtf8 text))
+
+-- | Run a test against a server that answers every request with the same
+-- text, as 'withServerAnswering' does, and that closes a connection on
+-- which no request came for one to two seconds, as a haskoin-store does
+-- after thirty. The test gets the address of the server, as config.toml
+-- has it, and the action that reads the requests so far, the first one
+-- first, each as its method and its path: @POST \/transactions@.
+withServerClosingIdle :: Text -> (String -> IO [Text] -> IO a) -> IO a
+withServerClosingIdle text test = do
+  asked <- newIORef []
+  testWithApplicationSettings (setTimeout 1 defaultSettings) (return (answering asked)) $ \port ->
+    test ("http://127.0.0.1:" <> show port <> "/") (readIORef asked)
+  where
+    answering asked req respond = do
+      atomicModifyIORef' asked (\before -> (before <> [decodeUtf8 (requestMethod req <> " " <> rawPathInfo req)], ()))
+      respond $ responseLBS status200 [] (BL.fromStrict (encodeUtf8 text))
 
 -- | Run a test against a server that answers every question with the
 -- same text, as 'withServerAnswering' does, and that notes each request
