@@ -6,7 +6,6 @@
 module Haskoin.Wallet.TagsSpec (spec) where
 
 import Data.Aeson (decode, encode)
-import Data.Either (isLeft)
 import qualified Data.Text as Text
 import Haskoin.Wallet.Tags
 import Test.Hspec
@@ -37,7 +36,7 @@ spec = do
       readTag "bank/kyc" `shouldBe` Left "\"bank/kyc\" is not a tag: a tag is made of the letters a to z, digits, - and _"
 
     it "is refused a colon, which would read as a coin" $
-      readTag "a:1" `shouldSatisfy` isLeft
+      readTag "a:1" `shouldBe` Left "\"a:1\" is not a tag: a tag is made of the letters a to z, digits, - and _"
 
     it "is refused an accented letter, which can be written in two ways that look the same" $
       readTag "impôts" `shouldBe` Left "\"impôts\" is not a tag: a tag is made of the letters a to z, digits, - and _"

@@ -31,15 +31,29 @@ both as its whole transaction and as itself (`witness_utxo`), the derivation
 records `m/84'/0'/0'/0/0` and `m/84'/0'/0'/1/0`, and hw's fields. Its public
 keys were derived independently of hw the same way.
 
-Both pinned files carry the path of the address that their input spends
-from, `/0/0`. The path is in hw's field of subtype 2 of the input: the key
-`fc02687702` and the value `0000000000000000`, which is the chain and the
-index, 4 bytes each, little-endian. The files were first checked without
-that field. A script then added the field, independently of hw. The script
-was written from BIP 174, and rewrites the map of the input key by key.
-`decodepsbt` of Bitcoin Core 32.1 shows the field among the proprietary
-fields of the input, and the rest of each file unchanged. `analyzepsbt`
-names the signer as the next role.
+The two files of the unsigned payment carry the path of the address that
+their input spends from, `/0/0`. The path is in hw's field of subtype 2 of
+the input: the key `fc02687702` and the value `0000000000000000`, which is
+the chain and the index, 4 bytes each, little-endian. The files were first
+checked without that field. A script then added the field, independently of
+hw. The script was written from BIP 174, and rewrites the map of the input
+key by key. `decodepsbt` of Bitcoin Core 32.1 shows the field among the
+proprietary fields of the input, and the rest of each file unchanged.
+`analyzepsbt` names the signer as the next role.
+
+`signedPaymentText` pins a third file: the one hw writes for the payment of
+the test wallet once signed. hw writes the signed input as a finalizer
+leaves it. Bitcoin Core 32.1 decoded it: the final scriptSig of the input
+holds a signature of SIGHASH_ALL and the key `032f64...` of
+`m/44'/0'/0'/0/0`, the derivation record of the input is gone, hw's field of
+its path stays, and the change output keeps its derivation record. Both
+`analyzepsbt` (the input is final, the next role is the extractor) and
+`finalizepsbt` (`complete`) accept it. The transaction that `finalizepsbt`
+extracts is the one of `core/hw-payment-finalized.hex` except for the
+signature: Core grinds its nonce for a signature of 70 bytes, and hw's, with
+the nonce of RFC 6979, has 71. A script written apart from hw (Python, with
+the primitives of `../message-signing/tools/btc.py`) computed the sighash of
+the extracted transaction and checked the signature of hw against the key.
 
 ## The files of Bitcoin Core, in `core/`
 

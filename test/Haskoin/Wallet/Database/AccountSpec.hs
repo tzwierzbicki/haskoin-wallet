@@ -295,7 +295,7 @@ creatingSpec = do
         first <- testPortfolio
         keys <- liftIO $ portfolioKeysOf testSeed 1
         key <- liftIO $ keyOf testSeed Bip44 btc 0
-        lift $ dbShouldFail $ createPortfolioWith (first.portfolioWalletId, first.portfolioWallet) 1 "" (withKeyOf btc Bip44 key keys)
+        lift $ dbShouldFailWith "portfolio0 of wallet0 already has this key on btc" $ createPortfolioWith (first.portfolioWalletId, first.portfolioWallet) 1 "" (withKeyOf btc Bip44 key keys)
         portfoliosHeld `dbShouldBeE` [(0, 0)]
 
     -- The key of account 0 written with the child number 5', which is

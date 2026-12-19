@@ -109,6 +109,13 @@ taggedKeyLine :: Text
 taggedKeyLine =
   "{\"type\":\"xpub\",\"ref\":\"" <> testAccountXPub <> "\",\"origin\":\"" <> mainOrigin <> "\",\"network\":\"btc\",\"purpose\":44,\"tags\":[\"cold\",\"kyc\",\"rent\"],\"tagcolors\":{\"kyc\":\"red\"},\"taglocks\":[\"cold\"]}\n"
 
+-- | The label "Salary" for the first receiving address of the bip44 account
+-- of portfolio 0 of the test wallet on Bitcoin, as a record of a file. Tests
+-- that import it with success prove that the line is good: a test that
+-- refuses a file holding it knows the line is not the cause.
+salaryLabelLine :: Text
+salaryLabelLine = "{\"type\":\"addr\",\"ref\":\"1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\",\"label\":\"Salary\"}\n"
+
 -- | The keys of the two accounts of portfolio 1 of the test wallet on
 -- Bitcoin, m/44'/0'/1' and m/84'/0'/1'
 secondKeyLine, secondSegwitKeyLine :: Text
@@ -662,7 +669,7 @@ importKeySpec =
     -- The key is that of portfolio0, and its origin says portfolio5
     it "is refused, with its line and the reason, in a file from which no key is taken" $
       inDatabase $
-        dbShouldFailWith "None of the keys of the file was imported. Line 1 of the file was not read. The record gives its key the origin pkh([bc560f95/44'/0'/5']), and the key is that of the bip44 account /44'/0'/0': the two do not agree" $
+        dbShouldFailWith originMismatchRefusal $
           importFile wholeFile (keyLine testAccountXPub "pkh([bc560f95/44'/0'/5'])" "btc" "44")
 
     it "is refused with the count of the other lines that were not read, in a file from which no key is taken" $
@@ -672,7 +679,7 @@ importKeySpec =
 
     it "creates no wallet when the file is refused because no key of it is taken" $
       inDatabaseE $ do
-        lift $ dbShouldFail $ importFile wholeFile (keyLine testAccountXPub "pkh([bc560f95/44'/0'/5'])" "btc" "44")
+        lift $ dbShouldFailWith originMismatchRefusal $ importFile wholeFile (keyLine testAccountXPub "pkh([bc560f95/44'/0'/5'])" "btc" "44")
         lift walletsStored `dbShouldBeE` []
 
     -- The wallet holds the account. The file gives its key alone, damaged:
@@ -757,46 +764,37 @@ mergeSpec =
     it "refuses a portfolio the wallet does not have when the file lacks some of its accounts" $
       inDatabase $ do
         _ <- runExceptT testPortfolio
-        dbShouldFailWith
-          "The file gives 2 of the 12 accounts of portfolio1 of wallet0, which the database does not have: \
-          \importwallet creates a portfolio only whole, with every account. \
-          \Write the file with exportwallet on the computer that has the whole portfolio"
-          $ importFile wholeFile (secondKeyLine <> secondSegwitKeyLine)
+        dbShouldFailWith portfolio1LacksAccounts $
+          importFile wholeFile (secondKeyLine <> secondSegwitKeyLine)
 
     it "creates no account of a portfolio it refuses for the accounts it lacks" $
       inDatabaseE $ do
         _ <- testPortfolio
-        lift $ dbShouldFail $ importFile wholeFile (secondKeyLine <> secondSegwitKeyLine)
+        lift $ dbShouldFailWith portfolio1LacksAccounts $ importFile wholeFile (secondKeyLine <> secondSegwitKeyLine)
         lift accountsStored `dbShouldBeE` twelveStored 0 0
 
     -- The database has no wallet. The file has one account of portfolio 0.
-    it "refuses the portfolio0 of a new wallet when the file lacks some of its accounts, naming the wallet by its fingerprint"
-      $ inDatabase
-      $ dbShouldFailWith
-        "The file gives 1 of the 12 accounts of portfolio0 of the wallet bc560f95, which the database does not have: \
-        \importwallet creates a portfolio only whole, with every account. \
-        \Write the file with exportwallet on the computer that has the whole portfolio"
-      $ importFile wholeFile mainKeyLine
+    it "refuses the portfolio0 of a new wallet when the file lacks some of its accounts, naming the wallet by its fingerprint" $
+      inDatabase $
+        dbShouldFailWith portfolio0LacksAccounts $
+          importFile wholeFile mainKeyLine
 
     it "creates no wallet when it refuses the portfolio0 of the wallet" $
       inDatabaseE $ do
-        lift $ dbShouldFail $ importFile wholeFile mainKeyLine
+        lift $ dbShouldFailWith portfolio0LacksAccounts $ importFile wholeFile mainKeyLine
         lift walletsStored `dbShouldBeE` []
 
     -- The database has no wallet, and the file portfolio 1 alone, whole
     it "refuses a wallet the database does not have when the file does not bring its portfolio0" $
       inDatabase $ do
         content <- liftIO secondPortfolioFile
-        dbShouldFailWith
-          "The file does not have portfolio0 of the wallet bc560f95, which the database does not have: \
-          \a wallet is created with its portfolio0. \
-          \Import a file of the whole wallet, as exportwallet writes it without --portfolio"
-          $ importFile wholeFile content
+        dbShouldFailWith fileLacksPortfolio0 $
+          importFile wholeFile content
 
     it "creates nothing when it refuses a wallet for the portfolio0 the file does not bring" $
       inDatabaseE $ do
         content <- liftIO secondPortfolioFile
-        lift $ dbShouldFail $ importFile wholeFile content
+        lift $ dbShouldFailWith fileLacksPortfolio0 $ importFile wholeFile content
         lift walletsStored `dbShouldBeE` []
         lift accountsStored `dbShouldBeE` []
 
@@ -830,20 +828,50 @@ mergeSpec =
 wrongKeyLine :: Text
 wrongKeyLine = keyLine testAccountXPub2 mainOrigin "btc" "44"
 
+{- The sentences with which importwallet refuses a file -}
+
+-- | A file whose only key has an origin that disagrees with the key
+originMismatchRefusal :: String
+originMismatchRefusal = "None of the keys of the file was imported. Line 1 of the file was not read. The record gives its key the origin pkh([bc560f95/44'/0'/5']), and the key is that of the bip44 account /44'/0'/0': the two do not agree"
+
+-- | A key of the file that is not the key of the account of the database
+anotherKeyRefusal :: String
+anotherKeyRefusal = "The bip44 account of portfolio0 of wallet0 on btc has another key than the file gives it: the file and the database are not of one mnemonic"
+
+-- | The two accounts of portfolio 1 of wallet0, of its twelve
+portfolio1LacksAccounts :: String
+portfolio1LacksAccounts = "The file gives 2 of the 12 accounts of portfolio1 of wallet0, which the database does not have: importwallet creates a portfolio only whole, with every account. Write the file with exportwallet on the computer that has the whole portfolio"
+
+-- | The one account of portfolio 0 of a wallet the database does not have
+portfolio0LacksAccounts :: String
+portfolio0LacksAccounts = "The file gives 1 of the 12 accounts of portfolio0 of the wallet bc560f95, which the database does not have: importwallet creates a portfolio only whole, with every account. Write the file with exportwallet on the computer that has the whole portfolio"
+
+-- | A wallet the database does not have, with no portfolio0 in the file
+fileLacksPortfolio0 :: String
+fileLacksPortfolio0 = "The file does not have portfolio0 of the wallet bc560f95, which the database does not have: a wallet is created with its portfolio0. Import a file of the whole wallet, as exportwallet writes it without --portfolio"
+
+-- | Portfolio 1 of a wallet the database does not have, with --portfolio 1
+portfolioOfNoWallet :: String
+portfolioOfNoWallet = "The database has no wallet of the fingerprint bc560f95, and importwallet --portfolio 1 does not create one: a wallet is created with its portfolio0. Import the whole file, without --portfolio"
+
+-- | --portfolio 0 alone, for a file of two wallets
+portfolioAloneOfTwoWallets :: String
+portfolioAloneOfTwoWallets = "The file holds the wallets bc560f95 and 4435aa1c, and --portfolio alone does not say which of them portfolio0 is of. Name the wallet by its fingerprint too, as in --wallet bc560f95 --portfolio 0"
+
 refusalSpec :: Spec
 refusalSpec =
   describe "A file that cannot be imported into the database" $ do
     it "is refused when an account of the file has another key than the same account of the database, which it names" $
       inDatabase $ do
         _ <- runExceptT testPortfolio
-        dbShouldFailWith "The bip44 account of portfolio0 of wallet0 on btc has another key than the file gives it: the file and the database are not of one mnemonic" $
+        dbShouldFailWith anotherKeyRefusal $
           importFile wholeFile wrongKeyLine
 
     -- Portfolio 0 is created first, whole, then portfolio 1 is refused:
     -- the file has one account of it
     it "changes nothing when it is refused: no portfolio of the file is created" $
       inDatabaseE $ do
-        lift $ dbShouldFail $ importFile wholeFile (testWalletFile <> secondKeyLine)
+        lift $ dbShouldFailWith "The file gives 1 of the 12 accounts of portfolio1 of the wallet bc560f95, which the database does not have: importwallet creates a portfolio only whole, with every account. Write the file with exportwallet on the computer that has the whole portfolio" $ importFile wholeFile (testWalletFile <> secondKeyLine)
         lift walletsStored `dbShouldBeE` []
         lift accountsStored `dbShouldBeE` []
 
@@ -851,7 +879,7 @@ refusalSpec =
     it "sets no label of a file it refuses" $
       inDatabaseE $ do
         (accId, _) <- mainWithAddress
-        lift $ dbShouldFail $ importFile wholeFile (wrongKeyLine <> "{\"type\":\"addr\",\"ref\":\"1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\",\"label\":\"Salary\"}\n")
+        lift $ dbShouldFailWith anotherKeyRefusal $ importFile wholeFile (wrongKeyLine <> salaryLabelLine)
         lift (addressLabels accId) `dbShouldBeE` [(0, "")]
 
     -- The wallet of the test mnemonic, bc560f95, holds the keys. The file
@@ -1007,15 +1035,13 @@ scopeSpec =
     it "refuses a portfolio other than 0 of a wallet the database does not have, and says to import the whole file" $
       inDatabase $ do
         content <- liftIO twoPortfoliosFile
-        dbShouldFailWith
-          "The database has no wallet of the fingerprint bc560f95, and importwallet --portfolio 1 does not create one: \
-          \a wallet is created with its portfolio0. Import the whole file, without --portfolio"
-          $ importFile portfolioOne content
+        dbShouldFailWith portfolioOfNoWallet $
+          importFile portfolioOne content
 
     it "creates no wallet when it refuses a portfolio of a wallet the database does not have" $
       inDatabaseE $ do
         content <- liftIO twoPortfoliosFile
-        lift $ dbShouldFail $ importFile portfolioOne content
+        lift $ dbShouldFailWith portfolioOfNoWallet $ importFile portfolioOne content
         lift walletsStored `dbShouldBeE` []
 
     it "sets the labels of that portfolio" $
@@ -1058,7 +1084,7 @@ scopeSpec =
       inDatabaseE $ do
         (accId, _) <- mainWithAddress
         second <- liftIO secondPortfolioFile
-        report <- importFile portfolioOne (second <> "{\"type\":\"addr\",\"ref\":\"1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\",\"label\":\"Salary\"}\n")
+        report <- importFile portfolioOne (second <> salaryLabelLine)
         liftIO $ (reportAddressLabels report, reportOtherPortfolios report) `shouldBe` (1, 0)
         lift (addressLabels accId) `dbShouldBeE` [(0, "Salary")]
 
@@ -1074,7 +1100,7 @@ scopeSpec =
       inDatabaseE $
         lift $
           dbShouldFailWith "The file has no portfolio1: it holds the key of no portfolio" $
-            importFile portfolioOne "{\"type\":\"addr\",\"ref\":\"1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\",\"label\":\"Salary\"}\n"
+            importFile portfolioOne salaryLabelLine
 
     -- A file of labels of another wallet: its record names portfolio 1 by
     -- its origin, and the wallet has portfolio 1
@@ -1127,15 +1153,13 @@ walletScopeSpec =
     it "is asked for when --portfolio comes alone, with the fingerprints of the wallets of the file" $
       inDatabase $ do
         content <- liftIO twoWalletsFile
-        dbShouldFailWith
-          "The file holds the wallets bc560f95 and 4435aa1c, and --portfolio alone does not say which of them portfolio0 is of. \
-          \Name the wallet by its fingerprint too, as in --wallet bc560f95 --portfolio 0"
-          $ importFile (ImportScope Nothing (Just 0)) content
+        dbShouldFailWith portfolioAloneOfTwoWallets $
+          importFile (ImportScope Nothing (Just 0)) content
 
     it "creates nothing when --portfolio comes alone and is refused" $
       inDatabaseE $ do
         content <- liftIO twoWalletsFile
-        lift $ dbShouldFail $ importFile (ImportScope Nothing (Just 0)) content
+        lift $ dbShouldFailWith portfolioAloneOfTwoWallets $ importFile (ImportScope Nothing (Just 0)) content
         lift walletsStored `dbShouldBeE` []
 
     it "sets the labels of that wallet" $
@@ -1164,7 +1188,7 @@ walletScopeSpec =
       inDatabaseE $ do
         (accId, _) <- mainWithAddress
         second <- liftIO (portfolioFileOf testSeed2 0)
-        report <- importFile secondWalletAlone (second <> "{\"type\":\"addr\",\"ref\":\"1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\",\"label\":\"Salary\"}\n")
+        report <- importFile secondWalletAlone (second <> salaryLabelLine)
         liftIO $ (reportAddressLabels report, reportOtherPortfolios report) `shouldBe` (1, 0)
         lift (addressLabels accId) `dbShouldBeE` [(0, "Salary")]
 
@@ -1182,7 +1206,7 @@ walletScopeSpec =
     it "refuses a wallet of a file of labels alone whose records name no wallet" $
       inDatabase $
         dbShouldFailWith "The file has no wallet bc560f95: it names no wallet" $
-          importFile testWalletAlone "{\"type\":\"addr\",\"ref\":\"1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\",\"label\":\"Salary\"}\n"
+          importFile testWalletAlone salaryLabelLine
 
     -- The file has portfolio 0 alone of the second test wallet
     it "refuses a portfolio the file has nothing of in the wallet named, naming the portfolios of that wallet" $
@@ -1240,7 +1264,7 @@ foreignSpec =
             "{\"type\":\"xpub\",\"ref\":\""
               <> testAccountXPub
               <> "\",\"label\":\"BIP39\"}\n"
-              <> "{\"type\":\"addr\",\"ref\":\"1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\",\"label\":\"Salary\"}\n"
+              <> salaryLabelLine
               <> "{\"type\":\"tx\",\"ref\":\""
               <> paymentTxid
               <> "\",\"label\":\"First salary\",\"origin\":\""
@@ -1612,7 +1636,7 @@ importAddressSpec = do
     it "labels an address of the wallet, in whatever account has it" $
       inDatabaseE $ do
         (accId, _) <- mainWithAddress
-        report <- importFile wholeFile "{\"type\":\"addr\",\"ref\":\"1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\",\"label\":\"Salary\"}\n"
+        report <- importFile wholeFile salaryLabelLine
         liftIO $ report `shouldBe` nothingDone {reportAddressLabels = 1}
         lift (addressLabels accId) `dbShouldBeE` [(0, "Salary")]
 
@@ -1620,28 +1644,28 @@ importAddressSpec = do
       inDatabaseE $ do
         (accId, _) <- mainWithAddress
         _ <- setAddrLabel accId 0 "Rent"
-        _ <- importFile wholeFile "{\"type\":\"addr\",\"ref\":\"1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\",\"label\":\"Salary\"}\n"
+        _ <- importFile wholeFile salaryLabelLine
         lift (addressLabels accId) `dbShouldBeE` [(0, "Rent")]
 
     it "counts the label of the record that an address does not take among the labels left aside" $
       inDatabaseE $ do
         (accId, _) <- mainWithAddress
         _ <- setAddrLabel accId 0 "Rent"
-        report <- importFile wholeFile "{\"type\":\"addr\",\"ref\":\"1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\",\"label\":\"Salary\"}\n"
+        report <- importFile wholeFile salaryLabelLine
         liftIO $ countsOf report `shouldBe` nothingDone {reportAddressLabelsKept = 1}
 
     it "lists the record whose label an address does not take, with the label the address keeps" $
       inDatabaseE $ do
         (accId, _) <- mainWithAddress
         _ <- setAddrLabel accId 0 "Rent"
-        report <- importFile wholeFile "{\"type\":\"addr\",\"ref\":\"1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\",\"label\":\"Salary\"}\n"
+        report <- importFile wholeFile salaryLabelLine
         liftIO $ keptLabelsOf report `shouldBe` [["Rent"]]
 
     it "counts as set the label of an address that has the label of the record already, and lists nothing" $
       inDatabaseE $ do
         (accId, _) <- mainWithAddress
         _ <- setAddrLabel accId 0 "Salary"
-        report <- importFile wholeFile "{\"type\":\"addr\",\"ref\":\"1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj\",\"label\":\"Salary\"}\n"
+        report <- importFile wholeFile salaryLabelLine
         liftIO $ report `shouldBe` nothingDone {reportAddressLabels = 1}
 
     -- The third receiving address, which the account has not generated

@@ -143,6 +143,11 @@ readBack pools psbt = expectRight (psbtTxFile Nothing pools psbt)
 coreFile :: FilePath -> IO Psbt
 coreFile name = expectRight . decodePsbtBase64 =<< BS.readFile ("test/data/psbt/core" </> name)
 
+-- | The transaction that Core's finalizepsbt extracted, as hex, from a .hex
+-- file of test/data/psbt/core
+coreHex :: FilePath -> IO Text
+coreHex name = decodeUtf8 . C8.strip <$> BS.readFile ("test/data/psbt/core" </> name)
+
 -- | The map of the input, or of the output, at the index
 inputAt, outputAt :: Int -> Psbt -> PsbtMap
 inputAt i psbt = psbt.inputs !! i
@@ -185,6 +190,22 @@ signedWithSeed = (signedByWallet payment) {txSignDataFingerprint = Just testFing
 -- the one Bitcoin Core signed for the vectors in test/data/psbt/core
 unsignedPaymentText :: BS.ByteString
 unsignedPaymentText = "cHNidP8BAHcCAAAAARtCW1G6d8iktJ6tfcrZ9/NlRYpWG/bQVr97AifbJolaAAAAAAD9////AmDqAAAAAAAAGXapFLy24qoWpyVllUiRDXoCBBTL/mXfiKwwdQAAAAAAABl2qRRFWqUMJmMUF3HrrCCW43gzkRIn1oisADUMAAX8Amh3AANidGMF/AJodwEICgAAAAAAAAAAAQBVAQAAAAEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/////wGghgEAAAAAABl2qRTIDVUiPi8QYTY63Sp7A2PChb8pjYisAAAAAAEDBAEAAAAiBgMvZDcCIlbIVOAJDn1si2XpZgbvf0BTmeDwGHyTCXrA+Ri8Vg+VLAAAgAAAAIAAAACAAAAAAAAAAAAF/AJodwIIAAAAAAAAAAAAACICA3by5wZFjddWc7oZuO/YQu/d2bwK5B4xM53/z5F7bbbrGLxWD5UsAACAAAAAgAAAAIABAAAAAAAAAAA="
+
+-- | The file hw writes for the payment signed by the test wallet, as a
+-- finalizer leaves it. Bitcoin Core 32.1 confirmed it: decodepsbt shows the
+-- input as the one of the unsigned file, finalized: its final scriptSig
+-- holds a signature with SIGHASH_ALL and the key 032f64... of
+-- m/44'/0'/0'/0/0, its derivation record is gone, and hw's field of the
+-- path /0/0 stays; the output keeps its derivation record
+-- m/44'/0'/0'/1/0 of the seed bc560f95, and the two proprietary fields of
+-- the identifier 6877 of the file stay. analyzepsbt finds the input final
+-- and names the extractor as the next role. finalizepsbt extracts the
+-- transaction, which is the one of hw-payment-finalized.hex except for its
+-- signature: Core signs with another nonce. A script written apart from
+-- hw checked that signature against the sighash of the transaction and
+-- the key. See test/data/psbt/README.md.
+signedPaymentText :: BS.ByteString
+signedPaymentText = "cHNidP8BAHcCAAAAARtCW1G6d8iktJ6tfcrZ9/NlRYpWG/bQVr97AifbJolaAAAAAAD9////AmDqAAAAAAAAGXapFLy24qoWpyVllUiRDXoCBBTL/mXfiKwwdQAAAAAAABl2qRRFWqUMJmMUF3HrrCCW43gzkRIn1oisADUMAAX8Amh3AANidGMF/AJodwEICgAAAAAAAAAAAQBVAQAAAAEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/////wGghgEAAAAAABl2qRTIDVUiPi8QYTY63Sp7A2PChb8pjYisAAAAAAEHa0gwRQIhAOVYtfXGRLhnE7NG6OcoMTk//KojgN+bB+rZEfL6LEirAiBwe3Etj4D5ZU+C7N2kOWrwsNb72Lw0bDzaWMsoc2duoAEhAy9kNwIiVshU4AkOfWyLZelmBu9/QFOZ4PAYfJMJesD5BfwCaHcCCAAAAAAAAAAAAAAiAgN28ucGRY3XVnO6Gbjv2ELv3dm8CuQeMTOd/8+Re2226xi8Vg+VLAAAgAAAAIAAAACAAQAAAAAAAAAA"
 
 -- | The file hw writes for the unsigned payment of the bip84 account:
 -- the one Bitcoin Core signed for the vectors in test/data/psbt/core,
@@ -373,6 +394,10 @@ signingIntoSpec =
       source <- written knownSeed paymentFile
       fromScratch <- written knownSeed paymentFile {txFileData = signed}
       signedPsbt [knownSeed] source paymentFile {txFileData = signed} `shouldBe` Right fromScratch
+
+    it "is this file, for the signed payment of the test wallet" $ do
+      psbt <- written knownSeed paymentFile {txFileData = signedWithSeed}
+      encodePsbtBase64 psbt `shouldBe` signedPaymentText
 
     it "keeps every field of the file it did not write: a key hw does not know in each map, and a field of another wallet" $ do
       source <- written knownSeed paymentFile
@@ -698,8 +723,8 @@ readingSpec =
       inputDerivations (inputAt 0 psbt) `shouldBe` Right []
       hwField inputPathField (inputAt 0 psbt) `shouldBe` Just (hexBytes "0000000000000000")
       file <- readBack [[knownSeed]] psbt
-      encodeHex (S.encode file.txFileData.txSignDataTx)
-        `shouldBe` "02000000011b425b51ba77c8a4b49ead7dcad9f7f365458a561bf6d056bf7b0227db26895a000000006a473044022074f111ce88a136dea1259050e9a564a9a021d07e5bc9e35710f4768da5b1b9a502200fbdf1799186f1bb53be566c1f529be81f44d4c461521d9ef5f1495a951f24b70121032f6437022256c854e0090e7d6c8b65e96606ef7f405399e0f0187c93097ac0f9fdffffff0260ea0000000000001976a914bcb6e2aa16a725659548910d7a020414cbfe65df88ac30750000000000001976a914455aa50c2663141771ebac2096e37833911227d688ac00350c00"
+      finalized <- coreHex "hw-payment-finalized.hex"
+      encodeHex (S.encode file.txFileData.txSignDataTx) `shouldBe` finalized
       file.txFileData.txSignDataInputPaths `shouldBe` [legacyPath "/0/0"]
       file.txFileData.txSignDataOutputPaths `shouldBe` [legacyPath "/1/0"]
       file.txFileData.txSignDataFingerprint `shouldBe` Just testFingerprint
@@ -862,8 +887,8 @@ readingSpec =
       file <- readBack [[knownSeed]] =<< coreFile "core-prepared-v2-finalized.psbt"
       isSigned file.txFileData.txSignDataTx `shouldBe` True
       -- The transaction Core's finalizepsbt extracted, in the .hex file beside
-      extracted <- BS.readFile "test/data/psbt/core/core-prepared-v2-finalized.hex"
-      encodeHex (S.encode file.txFileData.txSignDataTx) `shouldBe` decodeUtf8 (C8.strip extracted)
+      extracted <- coreHex "core-prepared-v2-finalized.hex"
+      encodeHex (S.encode file.txFileData.txSignDataTx) `shouldBe` extracted
       txHash file.txFileData.txSignDataTx `shouldBe` "4227ad75bbe53198afe887a6c486514c352134e991637bc808dd3d591c1ce6d6"
       file.txFileData.txSignDataInputPaths `shouldBe` []
       file.txFileData.txSignDataOutputPaths `shouldBe` [legacyPath "/1/0"]
@@ -916,8 +941,8 @@ readingSpec =
     -- .hex file beside it
     it "finalizes a partial signature of a P2WPKH coin in a file of version 2, as Core finalizes it" $ do
       file <- readBack [[segwitSeed]] =<< coreFile "core-prepared-segwit-v2-partial.psbt"
-      finalized <- BS.readFile "test/data/psbt/core/core-prepared-segwit-v2-finalized.hex"
-      encodeHex (S.encode file.txFileData.txSignDataTx) `shouldBe` decodeUtf8 (C8.strip finalized)
+      finalized <- coreHex "core-prepared-segwit-v2-finalized.hex"
+      encodeHex (S.encode file.txFileData.txSignDataTx) `shouldBe` finalized
       txHash file.txFileData.txSignDataTx `shouldBe` "d81848d337a1157f00264090d585f370c46f4099618fb9a47de24a2e8b7200cf"
       file.txFileData.txSignDataInputPaths `shouldBe` [segwitPath "/0/0"]
       verifySignedTx btc file.txFileData `shouldBe` Right ()
@@ -928,8 +953,8 @@ readingSpec =
     -- file beside it.
     it "reads a file Bitcoin Core finalized in version 2 for a bip84 account as the transaction Core extracted, with no path of its input" $ do
       file <- readBack [[segwitSeed]] =<< coreFile "core-prepared-segwit-v2-finalized.psbt"
-      extracted <- BS.readFile "test/data/psbt/core/core-prepared-segwit-v2-finalized.hex"
-      encodeHex (S.encode file.txFileData.txSignDataTx) `shouldBe` decodeUtf8 (C8.strip extracted)
+      extracted <- coreHex "core-prepared-segwit-v2-finalized.hex"
+      encodeHex (S.encode file.txFileData.txSignDataTx) `shouldBe` extracted
       txHash file.txFileData.txSignDataTx `shouldBe` "d81848d337a1157f00264090d585f370c46f4099618fb9a47de24a2e8b7200cf"
       file.txFileData.txSignDataInputPaths `shouldBe` []
       file.txFileData.txSignDataOutputPaths `shouldBe` [segwitPath "/1/0"]
@@ -956,8 +981,8 @@ readingSpec =
     -- finalizepsbt gives.
     it "reads the transaction of a P2WPKH input another signer finalized, which names no key of the account any more, and still its path" $ do
       file <- readBack [[segwitSeed]] =<< coreFile "hw-segwit-payment-finalized.psbt"
-      finalized <- BS.readFile "test/data/psbt/core/hw-segwit-payment-finalized.hex"
-      encodeHex (S.encode file.txFileData.txSignDataTx) `shouldBe` decodeUtf8 (C8.strip finalized)
+      finalized <- coreHex "hw-segwit-payment-finalized.hex"
+      encodeHex (S.encode file.txFileData.txSignDataTx) `shouldBe` finalized
       txHash file.txFileData.txSignDataTx `shouldBe` "1fd25156213613f70bd549422e25c3134741a27315202b015231f645ad7f75fe"
       file.txFileData.txSignDataInputPaths `shouldBe` [segwitPath "/0/0"]
       file.txFileData.txSignDataOutputPaths `shouldBe` [segwitPath "/1/0"]
@@ -965,7 +990,14 @@ readingSpec =
       verifySignedTx btc file.txFileData `shouldBe` Right ()
 
     -- The payment of Database/PendingTxSpec.hs, signed and finalized by
-    -- Core, in both versions
+    -- Core. The transaction is the one Core's finalizepsbt extracted, in
+    -- the .hex file beside it.
+    it "reads a file Bitcoin Core finalized as the transaction Core extracted" $ do
+      file <- readBack [[knownSeed]] =<< coreFile "pending-payment-finalized.psbt"
+      extracted <- coreHex "pending-payment-finalized.hex"
+      encodeHex (S.encode file.txFileData.txSignDataTx) `shouldBe` extracted
+
+    -- The same payment, in both versions
     it "reads a file finalized in version 2 as the same file as in version 0" $ do
       version0 <- readBack [[knownSeed]] =<< coreFile "pending-payment-finalized.psbt"
       version2 <- readBack [[knownSeed]] =<< coreFile "pending-payment-finalized-v2.psbt"

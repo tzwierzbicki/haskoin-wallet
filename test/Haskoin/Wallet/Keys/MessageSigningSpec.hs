@@ -10,7 +10,6 @@ import Data.Bits (xor)
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Base64 as B64
 import Data.Char (isAscii)
-import Data.Either (isLeft)
 import Data.List (sort)
 import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.Serialize as S
@@ -257,7 +256,7 @@ rejectedProblems v =
     addr <- maybeToEither "invalid address" $ textToAddr v.rejNetwork v.rejAddress
     return $
       require "signMessage refuses to sign for this address" $
-        isLeft (signMessage addr key "Rejected address")
+        signMessage addr key "Rejected address" == Left "The address does not match the signing key"
 
 -- | A verification vector: verifyMessage must give the verdict expected
 verificationProblems :: Verification -> Problems
@@ -639,7 +638,7 @@ propertiesSpec =
       forAll arbitraryPrivateKey $ \prv1 ->
         forAll arbitraryPrivateKey $ \prv2 ->
           let addr2 = pubKeyAddr (wrapPubKey True (derivePubKey prv2.key))
-           in prv1.key == prv2.key || isLeft (signMessage addr2 prv1.key "msg")
+           in prv1.key == prv2.key || signMessage addr2 prv1.key "msg" == Left "The address does not match the signing key"
     prop "does not verify a signature for another message" $
       forAll arbitraryPrivateKey $ \prv ->
         forAll arbitraryText $ \message ->

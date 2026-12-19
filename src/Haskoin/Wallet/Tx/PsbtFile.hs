@@ -234,10 +234,11 @@ txFilePsbt accounts file = do
           unless (any ((== key.addressScript) . (.script)) tx.outputs) $
             Left ("The path " <> cs (poolPathText key.addressPath) <> " is of no output of the transaction")
         return (inputKeys, outputKeys)
-  feeRateM <- forM tsd.txSignDataFeeRate $ \rate -> do
-    when (rate > fromIntegral (maxBound :: Word64)) $ Left "The fee rate is beyond what the file can hold"
-    return (S.runPut (S.putWord64le (fromIntegral rate)))
-  let stacks = tx.witness <> repeat []
+  -- The fee rate fits in the 64 bits of its field: a rate hw builds with
+  -- passed checkFeeRate (at most 2^32-1), and a rate read from a file is
+  -- a 64-bit field itself
+  let feeRateM = S.runPut . S.putWord64le . fromIntegral <$> tsd.txSignDataFeeRate
+      stacks = tx.witness <> repeat []
       inputs = zipWith3 (inputMap net file inputKeys) tx.inputs stacks coins
       outputs = outputMap file outputKeys <$> tx.outputs
       globals =

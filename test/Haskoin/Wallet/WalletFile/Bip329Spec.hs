@@ -89,7 +89,7 @@ linesSpec =
       parseLine "{\"type\": \"tx\", \"label\": \"Transaction\"}" `shouldSatisfy` refusedNaming "ref"
 
     it "must be a JSON object" $ do
-      parseLine "Transaction f91d0a8a" `shouldSatisfy` isLeft
+      parseLine "Transaction f91d0a8a" `shouldBe` Left "The line is not a JSON object"
       parseLine "[\"tx\", \"f91d0a8a\"]" `shouldSatisfy` isLeft
 
     it "has a label of text, or none" $ do

@@ -21,7 +21,6 @@ import Data.Aeson (object)
 import qualified Data.Aeson as Json
 import qualified Data.ByteString.Lazy as BL
 import Data.Default (def)
-import Data.Either (isLeft)
 import Data.IORef (modifyIORef, newIORef, readIORef)
 import Data.List (isPrefixOf)
 import Data.String.Conversions (cs)
@@ -291,7 +290,7 @@ unwritableSpec =
       withServerCountingConnections "[]" $ \url opened -> do
         storeOn <- uncheckedWebStores (storesAt (cs url))
         refused <- runExceptT (storeAddressTxs (storeOn bch) segwitAddr 1)
-        refused `shouldSatisfy` isLeft
+        refused `shouldBe` Left ("hw cannot ask the store at " <> url <> " this question: the address has no text form on bch")
         opened `shouldReturn` 0
 
 -- | hw reads the header and the height of a block, never the list of its

@@ -16,7 +16,7 @@
 module Haskoin.Wallet.SyncSpec (spec) where
 
 import Control.Concurrent (threadDelay)
-import Control.Monad (forM_, replicateM_)
+import Control.Monad (forM_, replicateM_, when)
 import Control.Monad.Except (ExceptT, liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (MonadIO, liftIO)
 import Control.Monad.Trans (lift)
@@ -63,14 +63,37 @@ answering asked yeses = answeringWith $ \found -> liftIO $ do
   modifyIORef asked (<> [found])
   (<= yeses) . length <$> readIORef asked
 
+-- | A store that reports every address used, as one that lies does, made
+-- fresh for each test. A correct scan asks about 2010 addresses at
+-- most. If the scan question is gone, the scan never ends: the store fails
+-- the test when it is asked about more than 'addressLimit' addresses.
+everyAddressUsed :: (MonadIO m) => m Store
+everyAddressUsed = liftIO $ do
+  askedAbout <- newIORef (0 :: Int)
+  let report addrs = liftIO $ do
+        total <- atomicModifyIORef' askedAbout (\n -> (n + length addrs, n + length addrs))
+        when (total > addressLimit) $
+          expectationFailure $
+            "The test store was asked about more than " <> show addressLimit <> " addresses: the scan did not stop"
+        return [Store.Balance addr 1000 0 1 1 1000 | addr <- addrs]
+  return $ (toStore emptyStore) {storeBalances = report}
+  where
+    addressLimit = 3000
+
+-- | What sync says when the store ended at block 799901, below the block
+-- 800002 of the last sync
+storeBehindRefusal :: String
+storeBehindRefusal =
+  "The store at https://api.haskoin.com/btc/ has reached block 799901 of btc only, and the wallet synced as far as block 800002. "
+    <> "A store that is new or still reads the chain is that far behind, and so is another server than the one of the last sync. "
+    <> "hw did not sync btc with it. If the chain of this store is the right one, as after a test network was reset or when the server of the last sync was wrong, follow it with:\n  hw sync --network btc --new-chain"
+
 spec :: Spec
 spec = do
   -- btc at the public server, as the setup proposes. A message about the
   -- store of btc names that address. The tests hand sync a store of
   -- their own, so nothing is asked there.
   let cfg = withNetworkHost btc (ServedBy (ServerAt "https://api.haskoin.com/btc/")) newConfig
-      -- A store that reports every address used, as one that lies does
-      everyAddressUsed = (toStore emptyStore) {storeBalances = \addrs -> return [Store.Balance addr 1000 0 1 1 1000 | addr <- addrs]}
       -- Portfolio 0 of the test wallet on Bitcoin, its pool there, with the
       -- first receiving address of its bip44 account, externalAddr 0
       account = do
@@ -1307,20 +1330,16 @@ spec = do
     it "refuses a store whose chain ends below it, and tells how to follow that store" $
       inDatabaseE $ do
         pool <- syncedTo800002
-        lift
-          $ dbShouldFailWith
-            ( "The store at https://api.haskoin.com/btc/ has reached block 799901 of btc only, and the wallet synced as far as block 800002. "
-                <> "A store that is new or still reads the chain is that far behind, and so is another server than the one of the last sync. "
-                <> "hw did not sync btc with it. If the chain of this store is the right one, as after a test network was reset or when the server of the last sync was wrong, follow it with:\n  hw sync --network btc --new-chain"
-            )
-          $ syncWith (emptyStore {fakeBest = blockAt 799901 1, fakeBlocks = [blockAt 799901 1]}) pool
+        lift $
+          dbShouldFailWith storeBehindRefusal $
+            syncWith (emptyStore {fakeBest = blockAt 799901 1, fakeBlocks = [blockAt 799901 1]}) pool
 
     -- The store lists no payment: a sync that followed it would mark the
     -- payment of the wallet dead
     it "leaves the wallet as it was when it refuses a store" $
       inDatabaseE $ do
         pool <- syncedTo800002
-        lift $ dbShouldFail $ syncWith (emptyStore {fakeBest = blockAt 799901 1, fakeBlocks = [blockAt 799901 1]}) pool
+        lift $ dbShouldFailWith storeBehindRefusal $ syncWith (emptyStore {fakeBest = blockAt 799901 1, fakeBlocks = [blockAt 799901 1]}) pool
         summaries pool `dbShouldBeE` [(Just realPaymentId, Store.BlockRef 800000 1, 50000)]
         deadSummaries pool `dbShouldBeE` []
         syncedBlock pool `dbShouldBeE` Just (SyncedBlock (headerHash (blockAt 800002 1).header) 800002)
@@ -2144,9 +2163,10 @@ spec = do
     it "fails when the user answers no to a question, though the store of another network was synced" $
       inDatabaseE $ do
         (mainPool, cashPool) <- twoNetworks
+        lyingStore <- everyAddressUsed
         let storeOn net
               | net == bch = toStore cashPaymentStore
-              | otherwise = everyAddressUsed
+              | otherwise = lyingStore
         lift $
           dbShouldFailWith "The store reports used addresses as far as 1019 past the 1 receiving address the bip44 account of portfolio0 on btc has, and more beyond. The scan stopped there, and nothing of what was found was kept. If the report is right for this wallet, answer yes the next time." $
             syncPools cfg storeOn [cashPool, mainPool] Incremental stopLooking
@@ -2276,15 +2296,17 @@ spec = do
     -- again. The first answer goes on, the second stops.
     it "asks whether to go on after a thousand addresses the store reports used in a row, saying where, and asks again as many further" $ do
       asked <- newIORef []
-      result <- runExceptT $ scanChain everyAddressUsed Bip44 testAccountPub extDeriv 3 newChain "on the receiving chain of the bip44 account of portfolio0 on btc" (answering asked 1)
+      store <- everyAddressUsed
+      result <- runExceptT $ scanChain store Bip44 testAccountPub extDeriv 3 newChain "on the receiving chain of the bip44 account of portfolio0 on btc" (answering asked 1)
       readIORef asked
         `shouldReturn` [ "The store reports used addresses as far as 1002 on the receiving chain of the bip44 account of portfolio0 on btc, and more beyond.",
                          "The store reports used addresses as far as 2004 on the receiving chain of the bip44 account of portfolio0 on btc, and more beyond."
                        ]
       result `shouldBe` Left "The store reports used addresses as far as 2004 on the receiving chain of the bip44 account of portfolio0 on btc, and more beyond. The scan stopped there, and nothing of what was found was kept. If the report is right for this wallet, answer yes the next time."
 
-    it "stops at the limit when the answer is no" $
-      runExceptT (scanChain everyAddressUsed Bip44 testAccountPub extDeriv 3 newChain "on the chain" stopLooking)
+    it "stops at the limit when the answer is no" $ do
+      store <- everyAddressUsed
+      runExceptT (scanChain store Bip44 testAccountPub extDeriv 3 newChain "on the chain" stopLooking)
         `shouldReturn` Left "The store reports used addresses as far as 1002 on the chain, and more beyond. The scan stopped there, and nothing of what was found was kept. If the report is right for this wallet, answer yes the next time."
 
     it "recovers a portfolio on its first sync, as a restored one is: every used address, its transactions and coins" $
@@ -2623,10 +2645,11 @@ spec = do
         found [btc] paidAccounts seedWithoutIndex1 1 `dbShouldBeE` [0, 2]
 
     it "asks on the receiving chain of an account of the seed, named by its path and its network" $
-      inDatabaseE $
+      inDatabaseE $ do
+        store <- everyAddressUsed
         lift $
           dbShouldFailWith "The store reports used addresses as far as 1000 on the receiving chain of the account /44'/0'/0' of the seed on btc, and more beyond. The scan stopped there, and nothing of what was found was kept. If the report is right for this wallet, answer yes the next time." $
-            recoverSeed cfg (const everyAddressUsed) [btc] testSeed 1 stopLooking
+            recoverSeed cfg (const store) [btc] testSeed 1 stopLooking
 
     -- The store reports the portfolios 0 to 39 of the seed paid at the
     -- first receiving address of their bip44 account on Bitcoin. The
@@ -2648,7 +2671,7 @@ spec = do
     it "creates nothing when the answer is no" $
       inDatabaseE $ do
         let firstAddrs = firstAddrsOfAccounts 20
-        lift $ dbShouldFail $ recoverSeed cfg (const (toStore (paidStore [(addr, 1000) | addr <- firstAddrs]))) [btc] testSeed 1 stopLooking
+        lift $ dbShouldFailWith "The store reports payments to 20 portfolios of the seed, as far as portfolio19. The search stopped there, and nothing of what was found was kept. If the report is right for this wallet, answer yes the next time." $ recoverSeed cfg (const (toStore (paidStore [(addr, 1000) | addr <- firstAddrs]))) [btc] testSeed 1 stopLooking
         walletsHeld `dbShouldBeE` []
 
     -- The store reports the portfolios 0 to 20 of the seed paid: 21, one
@@ -2837,8 +2860,9 @@ spec = do
       runExceptT (foreignFunds smallGap ((toStore emptyStore) {storeBalances = \_ -> throwError "The store is down"}) (networkForeignKinds btc) btc testSeed 1 noQuestion)
         `shouldReturn` Left "The store is down"
 
-    it "asks on the chains of an account of a kind hw does not hold, named by its path and its network" $
-      runExceptT (foreignFunds cfg everyAddressUsed (networkForeignKinds btc) btc testSeed 1 stopLooking)
+    it "asks on the chains of an account of a kind hw does not hold, named by its path and its network" $ do
+      store <- everyAddressUsed
+      runExceptT (foreignFunds cfg store (networkForeignKinds btc) btc testSeed 1 stopLooking)
         `shouldReturn` Left "The store reports used addresses as far as 1000 on the receiving chain of the account /49'/0'/0' of the seed on btc, and more beyond. The scan stopped there, and nothing of what was found was kept. If the report is right for this wallet, answer yes the next time."
 
     -- The store reports the bip49 accounts 0 to 19 of the seed paid at
@@ -3010,12 +3034,13 @@ spec = do
     it "asks before generating a thousand addresses the store reports used past the ones an account has, naming the account, and generates none when the answer is no" $
       inDatabaseE $ do
         pool <- account
+        store <- everyAddressUsed
         asked <- liftIO $ newIORef []
         lift $
           -- The scan has asked about the addresses 0 to 1001: 1001 past
           -- the one the account has
           dbShouldFailWith "The store reports used addresses as far as 1001 past the 1 receiving address the bip44 account of portfolio0 on btc has, and more beyond. The scan stopped there, and nothing of what was found was kept. If the report is right for this wallet, answer yes the next time." $
-            sync smallGap everyAddressUsed pool Incremental (answering asked 0)
+            sync smallGap store pool Incremental (answering asked 0)
         liftIO $ readIORef asked `shouldReturn` ["The store reports used addresses as far as 1001 past the 1 receiving address the bip44 account of portfolio0 on btc has, and more beyond."]
         addressCounts pool Bip44 `dbShouldBeE` (1, 0)
 

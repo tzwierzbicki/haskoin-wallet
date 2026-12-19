@@ -18,7 +18,7 @@ import Data.Aeson (FromJSON (..), eitherDecodeFileStrict, encode, object, withOb
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as C8
 import Data.Default (def)
-import Data.Either (fromRight, isLeft)
+import Data.Either (fromRight)
 import Data.IORef (IORef, modifyIORef, newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import Data.List (find, genericTake, isSuffixOf, sort, sortOn)
@@ -330,12 +330,6 @@ dbShouldBeE :: (HasCallStack, Eq a, Show a) => ExceptT String (DB IO) a -> a -> 
 dbShouldBeE action expected = do
   actual <- action
   liftIO $ actual `shouldBe` expected
-
--- | The database action must fail
-dbShouldFail :: (HasCallStack, Show a) => ExceptT String (DB IO) a -> DB IO ()
-dbShouldFail action = do
-  result <- runExceptT action
-  liftIO $ result `shouldSatisfy` isLeft
 
 -- | The database action must fail with the given message
 dbShouldFailWith :: (HasCallStack, Eq a, Show a) => String -> ExceptT String (DB IO) a -> DB IO ()
