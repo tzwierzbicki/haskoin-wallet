@@ -27,15 +27,15 @@ packages:
     commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
     git: https://github.com/jprupp/secp256k1-haskell.git
 - completed:
-    commit: ecf9999aa5687b0750b343c04104128814e901d2
+    commit: 1cf93a3d595fc4745f5e70c16c0d7a9bb1874d2a
     git: https://github.com/jprupp/warpy.git
     name: warpy
     pantry-tree:
-      sha256: 01a3d0d46eba05e08a7395f4bc50371d3617ad2192fa29ee232017aa689faa3b
-      size: 3152
+      sha256: e5247b7b6bf57663ffcdc7645f61850b1ab4bf39f5b7fd73b777c8e868d4b1cf
+      size: 3151
     version: 0.1.0
   original:
-    commit: ecf9999aa5687b0750b343c04104128814e901d2
+    commit: 1cf93a3d595fc4745f5e70c16c0d7a9bb1874d2a
     git: https://github.com/jprupp/warpy.git
 - completed:
     commit: ecba30df3ae3651e8af1d5c1022dd05fe0746df5

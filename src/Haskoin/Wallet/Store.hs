@@ -702,15 +702,6 @@ closedUnanswered why = why `elem` ["NoResponseDataReceived", "ConnectionClosed",
 lostBySystem :: Text -> Bool
 lostBySystem = Text.isPrefixOf "InternalException"
 
--- | Whether a request failed because its connection ended before any
--- answer: closed by the server, or broken by the system. A request
--- written on a connection that the server closed a moment before ends
--- that way. A store that takes too long to answer does not.
-connectionDropped :: StoreFailure -> Bool
-connectionDropped = \case
-  Warpy.Unanswered why -> closedUnanswered why || lostBySystem why
-  _ -> False
-
 -- | What the system said of a failure, the words in the last brackets of
 -- a message of the network library, as "Connection refused" in
 -- @Network.Socket.connect: \<socket: 12\>: does not exist (Connection
@@ -800,9 +791,17 @@ storeClient = clientCarrying Questions
 -- A store closes a connection on which nothing came for a while, thirty
 -- seconds for a haskoin-store and for the indexer of hw, and hw keeps one
 -- about as long. A user who types a mnemonic takes that long. The request
--- written on such a connection gets no answer, and hw cannot tell it from
--- a request that the store read before its answer was lost: it would take
--- a transaction that never left the computer for one the network may
+-- written on such a connection gets no answer, and nothing tells it from
+-- a request that the store read before its answer was lost.
+--
+-- A question changes nothing in the store, and each one goes as a @GET@.
+-- So the client library (warpy) sends it again on a new connection when a
+-- kept one fails it before any answer, and hw sees the answer alone. The
+-- library knows a kept connection from a new one, which hw does not.
+--
+-- A transaction must not go twice, and the library never sends a @POST@
+-- again. Written on a closed connection, it would be a transaction that
+-- never left the computer, which hw would take for one the network may
 -- have ('publishFailure'). On a connection of its own, a sending that
 -- gets no answer is one the store was there to read.
 sendingClient :: Connections -> Network -> Text -> IO (Either Text StoreClient)
@@ -1118,27 +1117,15 @@ webStore connections net host =
       storeFailed = const (return ())
     }
   where
-    -- The question to the store at the address, through the client of
-    -- the run, made by the first question. An address that is no web
-    -- address is Left, the same for every question, and nothing is sent.
-    --
-    -- A question changes nothing in the store, so it is asked once more
-    -- when the connection ended before any answer ('connectionDropped'):
-    -- the store closes a connection that waited too long for the user
-    -- ('sendingClient'), and the second request opens a new one. A store
-    -- that is gone fails the second request too.
-    --
-    -- It is asked once more and no more. With several connections kept
-    -- (parallel-requests above 1), the second request can take another
-    -- closed one. The client library is the place for more: it knows a
-    -- kept connection from a new one, which hw does not.
+    -- A question to the store at the address, through the client of the
+    -- run that keeps its connections ('storeClient'). hw asks it once: the
+    -- client sends it again by itself, on a new connection, when the store
+    -- had closed the kept one ('sendingClient' says when).
     askWith :: (StoreClient -> IO (Either StoreFailure o)) -> IO (Either (Either Text StoreFailure) o)
-    askWith question = askOn storeClient $ \client ->
-      question client >>= \case
-        Left failure | connectionDropped failure -> question client
-        answer -> return answer
-    -- A request to the store at the address, once, through the client
-    -- given
+    askWith = askOn storeClient
+    -- A request to the store at the address, through the client given,
+    -- made by the first request of its kind. An address that is no web
+    -- address is Left, the same for every request, and nothing is sent.
     askOn :: (Connections -> Network -> Text -> IO (Either Text StoreClient)) -> (StoreClient -> IO (Either StoreFailure o)) -> IO (Either (Either Text StoreFailure) o)
     askOn clientOf request =
       clientOf connections net host >>= \case

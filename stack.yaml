@@ -32,16 +32,20 @@ extra-deps:
   # which Hackage does not have
   - git: https://github.com/jprupp/secp256k1-haskell.git
     commit: 86f03dbf5494f6be22ba083a9ee38788076dace3
-  # warpy 0.1.0, on which the client of haskoin-core 4.0.0 is built: a
-  # commit of its master from before its release on Hackage
+  # warpy, on which the client of haskoin-core 4.0.0 is built: a commit of
+  # its master from after its release 0.1.0 on Hackage. It sends a GET again
+  # when the store closed the connection that hw kept, which the release
+  # does not: hw counts on it (sendingClient, Store.hs). The next release
+  # of warpy must replace it. haskoin-indexer still pins the commit from
+  # before, and loses nothing: it does not use the client of warpy.
   - git: https://github.com/jprupp/warpy.git
-    commit: ecf9999aa5687b0750b343c04104128814e901d2
+    commit: 1cf93a3d595fc4745f5e70c16c0d7a9bb1874d2a
   # haskoin-indexer, which runs the indexer of hw (Haskoin.Wallet.Indexer),
   # is not on Hackage: a commit of its master stands in for it. Its copy of
   # recv, the receiving of Warp, comes with it (its vendor/README.md says
   # why), and so do the versions it is measured with: warpy-server, which
-  # haskoin-store pins too, and time-manager. A pin of haskoin-core,
-  # warpy or secp256k1-haskell moves in both repositories together.
+  # haskoin-store pins too, and time-manager. A pin of haskoin-core
+  # or secp256k1-haskell moves in both repositories together.
   - git: https://github.com/tzwierzbicki/haskoin-indexer.git
     commit: ecba30df3ae3651e8af1d5c1022dd05fe0746df5
     subdirs:

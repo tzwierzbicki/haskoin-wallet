@@ -381,6 +381,8 @@ connectionsSpec =
             runExceptT (storePublish (storeOn btc) tx) `shouldReturn` Right ()
             asked `shouldReturn` ["GET /block/best", "POST /transactions"]
 
+    -- hw asks once: the client library sends a question again, on a new
+    -- connection, when the kept one was closed
     it "get the answer to a question from a store that closed the connection of the question before" $
       withServerClosingIdle (cs (Json.encode (marshalValue btc (blockAt 499999999 1)))) $ \url _ -> do
         storeOn <- uncheckedWebStores (storesAt (cs url))

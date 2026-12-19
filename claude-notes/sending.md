@@ -12,8 +12,8 @@ Building the payment: `payments.md`. A file: `transaction-files.md`.
   is data down there, and a failure in `sendTxRead` alone. `syncPending` too.
 - A transaction goes on a connection of its own (`sendingClient`, `Store.hs`):
   a store closes an idle connection after 30 s, and a request on one hw kept
-  gets no answer, as a lost answer does. A question is then asked once more
-  (`askWith`, `connectionDropped`). Test server: `withServerClosingIdle`.
+  gets no answer, as a lost answer does. warpy sends a question (always a
+  `GET`) again by itself, never a `POST`. Test server: `withServerClosingIdle`.
 - A request that went with no readable answer is sent too: `publishFailure`
   (`Store.hs`) sorts each failure of the client into the three cases of
   `PublishFailure`, and `handOver` turns `MaybePublished` into `MaybeTaken`.
