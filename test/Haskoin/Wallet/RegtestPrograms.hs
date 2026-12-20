@@ -10,12 +10,11 @@
 --
 -- The nodes and Valkey are packages of the flake: the very
 -- programs that the tests of haskoin-store run. The binary caches that the
--- flake names hold them, so Nix may not compile them ('BuildsRefused'): a
--- program that no cache holds fails at once, instead of compiling Bitcoin
--- Core for an hour. The store may be compiled: the cache of haskoin-store
--- may lack the store of the commit, and some of its libraries, and Nix
--- then compiles them on the first run of a computer, in up to half an
--- hour.
+-- flake names hold the four programs, so Nix may not compile any of them
+-- ('BuildsRefused'): a program that no cache holds fails at once. A
+-- compilation would cost an hour for a node, and half an hour for the
+-- store, whose build also runs the test suite of haskoin-store: on a busy
+-- computer, as in CI, its timed tests fail, and the regtests with them.
 --
 -- One commit pins the four programs, and the lock file of the flake pins
 -- what each is built from. The store at that commit is built on the
@@ -33,14 +32,15 @@ import Testbed.Container (Builds (..), FlakeProgram (..), Image (..), flakeProgr
 
 -- | The commit of haskoin-store whose flake gives the programs. It must
 -- pin the haskoin-core of @stack.yaml@, or a commit of it with the same
--- library: 31cd0039, from after the release 3.0.0 of the store, pins
--- haskoin-core 4.0.0.
+-- library: 07e974cb, the release 3.0.0 of the store, pins haskoin-core
+-- 4.0.0. The cache of haskoin-store must hold its four programs, as it
+-- holds those of a release; a later commit may have none there.
 --
 -- Not every commit will do: from 15cbd158 to eb8ce92f, a store never moves
 -- the tip of its fleet from none, so on a new Valkey it answers from no
 -- block, and every regtest waits for it in vain.
 storeCommit :: String
-storeCommit = "31cd003922683b232363af7fd6f06bb27e7798c1"
+storeCommit = "07e974cb50fa7d0029b14b6a0414e1d461244d2d"
 
 -- | The flake of haskoin-store at 'storeCommit', as Nix fetches it
 storeFlake :: String
@@ -48,11 +48,11 @@ storeFlake = "github:jprupp/haskoin-store/" <> storeCommit
 
 -- | @bitcoind@ of Bitcoin Core
 coreImage :: Image
-coreImage = Flake (testProgram "bitcoind" "bin/bitcoind")
+coreImage = Flake (cachedProgram "bitcoind" "bin/bitcoind")
 
 -- | @bitcoind@ of Bitcoin Cash Node
 cashNodeImage :: Image
-cashNodeImage = Flake (testProgram "bitcoin-cash-node" "bin/bitcoind")
+cashNodeImage = Flake (cachedProgram "bitcoin-cash-node" "bin/bitcoind")
 
 -- | @valkey-server@
 valkeyImage :: Image
@@ -60,18 +60,17 @@ valkeyImage = Flake valkeyProgram
 
 -- | The program of 'valkeyImage'
 valkeyProgram :: FlakeProgram
-valkeyProgram = testProgram "valkey" "bin/valkey-server"
+valkeyProgram = cachedProgram "valkey" "bin/valkey-server"
 
--- | @haskoin-store@, the package of the flake: the build that haskoin-store
--- releases
+-- | @haskoin-store@, the build that haskoin-store releases
 storeImage :: Image
-storeImage = Flake (flakeProgram storeFlake "haskoin-store" "bin/haskoin-store")
+storeImage = Flake (cachedProgram "haskoin-store" "bin/haskoin-store")
 
 -- | A program of the package of the flake given, by its path in the output
 -- of the package, which a cache must hold. The attribute starts with a
 -- dot, which tells Nix to take it as it is.
-testProgram :: String -> FilePath -> FlakeProgram
-testProgram attribute path =
+cachedProgram :: String -> FilePath -> FlakeProgram
+cachedProgram attribute path =
   (flakeProgram storeFlake (".packages." <> arch <> "-linux." <> attribute) path)
     { builds = BuildsRefused
     }

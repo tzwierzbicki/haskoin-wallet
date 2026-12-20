@@ -105,21 +105,34 @@ from the volume, mounted read-only, on a small BusyBox image. The volume
 keeps every download and every build between runs; `podman volume rm`
 gives the space back, and the next run fills it again.
 
-The nodes and Valkey come from the binary caches that the flake names:
-`cache.nixos.org` and the cache of haskoin-store. Nix may not compile them,
-so a program that no cache holds fails at once, instead of compiling a node
-for an hour. The cache of haskoin-store may lack the store of the commit,
-and some of its libraries: Nix then compiles them on the first run, in up
-to half an hour. A compilation that fails fails the tests of that spec,
-with the end of the log of Nix; the next run compiles again what is
-missing.
+The four programs come from the binary caches that the flake names:
+`cache.nixos.org` and the cache of haskoin-store. Nix may not compile any
+of them, so a program that no cache holds fails at once, with Nix's "local
+builds are disabled". A compilation would take an hour for a node. For the
+store it takes half an hour, and it also runs the test suite of
+haskoin-store: on a busy computer, as in CI, timed tests of that suite
+fail, and with them every regtest.
 
 ## Change the commit of haskoin-store
 
 The commit is `storeCommit` of `test/Haskoin/Wallet/RegtestPrograms.hs`. It
 must pin the haskoin-core that `stack.yaml` pins, or a commit of it with the
-same library: move them together. The next run fetches the programs of the
-new commit.
+same library: move them together. The cache of haskoin-store must hold the
+four programs of the commit. It holds those of a release; a commit after
+one may have none there. To check, print the path of each program with Nix
+in Podman, then ask the cache for it:
+
+```console
+$ podman run --rm docker.io/nixos/nix nix --extra-experimental-features 'nix-command flakes' \
+    eval --raw github:jprupp/haskoin-store/COMMIT#packages.x86_64-linux.haskoin-store.outPath
+/nix/store/HASH-haskoin-store-3.0.0
+$ curl -s -o /dev/null -w '%{http_code}\n' https://packages.haskoin.com/nix/HASH.narinfo
+200
+```
+
+Do the same for `bitcoind` and `bitcoin-cash-node`. Valkey comes from
+nixpkgs: ask `https://cache.nixos.org/HASH.narinfo` for it. The next run
+fetches the programs of the new commit.
 
 Not every commit of haskoin-store gives a store that the tests can use:
 its comment names commits whose store never answers its best block on a
