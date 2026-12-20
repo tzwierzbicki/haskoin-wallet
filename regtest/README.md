@@ -106,12 +106,16 @@ keeps every download and every build between runs; `podman volume rm`
 gives the space back, and the next run fills it again.
 
 The four programs come from the binary caches that the flake names:
-`cache.nixos.org` and the cache of haskoin-store. Nix may not compile any
-of them, so a program that no cache holds fails at once, with Nix's "local
-builds are disabled". A compilation would take an hour for a node. For the
-store it takes half an hour, and it also runs the test suite of
-haskoin-store: on a busy computer, as in CI, timed tests of that suite
-fail, and with them every regtest.
+`cache.nixos.org` and the cache of haskoin-store. Nix may not compile the
+nodes or Valkey, so one that no cache holds fails at once, with Nix's "local
+builds are disabled", instead of compiling a node for an hour. Nix may
+build for the store: the flake reads its Haskell packages with
+`callCabal2nix`, whose small derivations Nix builds in seconds while it
+evaluates the flake, and no cache holds them. Nix then fetches the store
+from the cache. If the cache lacks the store, Nix compiles it in half an
+hour, and the build runs the test suite of haskoin-store: on a busy
+computer, as in CI, timed tests of that suite fail, and with them every
+regtest.
 
 ## Change the commit of haskoin-store
 
@@ -119,8 +123,8 @@ The commit is `storeCommit` of `test/Haskoin/Wallet/RegtestPrograms.hs`. It
 must pin the haskoin-core that `stack.yaml` pins, or a commit of it with the
 same library: move them together. The cache of haskoin-store must hold the
 four programs of the commit. It holds those of a release; a commit after
-one may have none there. To check, print the path of each program with Nix
-in Podman, then ask the cache for it:
+one may lack the store there. To check, print the path of each program
+with Nix in Podman, then ask the cache for it:
 
 ```console
 $ podman run --rm docker.io/nixos/nix nix --extra-experimental-features 'nix-command flakes' \
@@ -133,6 +137,17 @@ $ curl -s -o /dev/null -w '%{http_code}\n' https://packages.haskoin.com/nix/HASH
 Do the same for `bitcoind` and `bitcoin-cash-node`. Valkey comes from
 nixpkgs: ask `https://cache.nixos.org/HASH.narinfo` for it. The next run
 fetches the programs of the new commit.
+
+A run on this computer proves little: the Podman volume of Nix keeps what
+earlier runs fetched and built. To see what CI will do, run Nix in a new
+container, with no volume. `--dry-run` lists what Nix would build beyond
+the `cabal2nix` steps, and what it would fetch:
+
+```console
+$ podman run --rm docker.io/nixos/nix nix --extra-experimental-features 'nix-command flakes' \
+    build --accept-flake-config --no-link --dry-run \
+    github:jprupp/haskoin-store/COMMIT#.packages.x86_64-linux.haskoin-store
+```
 
 Not every commit of haskoin-store gives a store that the tests can use:
 its comment names commits whose store never answers its best block on a

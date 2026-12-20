@@ -94,10 +94,10 @@ are in the working notes of `CLAUDE.md`.
   volume and runs the program as entry point, as testbed does: never an
   `entrypoint` of the spec. Its base is BusyBox: a tool is called by its Nix path.
   Why a run left the regtests pending: `regtest/README.md` › Run the tests.
-- Regtests fail in CI alone with a `FlakeError` that quotes failed tests of
-  haskoin-store: Nix compiled the store, which the cache lacked, and its build
-  ran the store's timed tests on a busy runner. Pin a `storeCommit` whose
-  programs the cache holds: `regtest/README.md` › Change the commit.
+- Regtests fail in CI alone with a `FlakeError`: the cache lacks a program
+  of `storeCommit`, and the local Nix volume hides it. The store needs builds
+  allowed (`callCabal2nix` during evaluation). Check a commit in a fresh
+  Nix container: `regtest/README.md` › Change the commit.
 - `regtestOf` fetches every program once, in one thread. A first `realise`
   while another thread starts a container leaks testbed's Nix lock into that
   container's `conmon` before testbed `2321f23`: every run then hung, idle
