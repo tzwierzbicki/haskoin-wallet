@@ -86,12 +86,15 @@ impl SyncBar {
     /// Show when the active portfolio last synced. A sync more than a day
     /// old turns the dot from green to amber.
     pub fn refresh(&self) {
-        let Some(app) = self.app.upgrade() else { return };
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
         let (synced, now) = (app.portfolio().synced, app.data().now);
         self.status
             .set_text(&format!("Synced {}", format::ago(synced, now)));
         let old = now.0 - synced.0 > 86_400;
-        self.dot.set_css_classes(&["sync-dot", if old { "old" } else { "ok" }]);
+        self.dot
+            .set_css_classes(&["sync-dot", if old { "old" } else { "ok" }]);
     }
 
     pub fn start(self: &Rc<Self>) {
@@ -118,14 +121,23 @@ impl SyncBar {
                 pause(700).await;
             }
             Step::Counted(text, total, what) => {
-                for done in (0..=total).step_by((total as usize / 12).max(1)).chain([total]) {
-                    self.show(&format!("{text}  {done}/{total}{what}"), Some(f64::from(done) / f64::from(total)));
+                for done in (0..=total)
+                    .step_by((total as usize / 12).max(1))
+                    .chain([total])
+                {
+                    self.show(
+                        &format!("{text}  {done}/{total}{what}"),
+                        Some(f64::from(done) / f64::from(total)),
+                    );
                     pause(60).await;
                 }
             }
             Step::Scan(found) => {
                 for n in (0..=found).step_by(50) {
-                    self.show(&format!("portfolio0 on btc: looking for used addresses, {n} found"), None);
+                    self.show(
+                        &format!("portfolio0 on btc: looking for used addresses, {n} found"),
+                        None,
+                    );
                     pause(40).await;
                 }
             }
@@ -143,7 +155,9 @@ impl SyncBar {
     /// yes is for a report that is right for the wallet, and a no keeps
     /// nothing of what was found.
     fn ask_to_keep_looking(self: &Rc<Self>) {
-        let Some(app) = self.app.upgrade() else { return };
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
         let dialog = adw::AlertDialog::new(
             Some("Keep looking?"),
             Some(
@@ -164,13 +178,19 @@ impl SyncBar {
     }
 
     fn finish(self: &Rc<Self>, kept: bool) {
-        let Some(app) = self.app.upgrade() else { return };
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
         self.running.set(false);
         self.details.set_reveal_child(false);
         if kept {
             let now = app.data().now;
             app.update(|data| {
-                for portfolio in data.wallets.iter_mut().flat_map(|w| w.portfolios.iter_mut()) {
+                for portfolio in data
+                    .wallets
+                    .iter_mut()
+                    .flat_map(|w| w.portfolios.iter_mut())
+                {
                     portfolio.synced = now;
                 }
             });
@@ -187,8 +207,16 @@ fn steps() -> Vec<Step> {
     vec![
         Step::Plain("Checking the health of the store of btc".into()),
         Step::Plain("Checking the health of the store of bch".into()),
-        Step::Counted("portfolio0 on btc: reading balances".into(), 40, " addresses"),
-        Step::Counted("portfolio0 on btc: listing transactions".into(), 12, " addresses"),
+        Step::Counted(
+            "portfolio0 on btc: reading balances".into(),
+            40,
+            " addresses",
+        ),
+        Step::Counted(
+            "portfolio0 on btc: listing transactions".into(),
+            12,
+            " addresses",
+        ),
         Step::Counted("portfolio0 on btc: fetching transactions".into(), 3, ""),
         Step::Scan(1000),
     ]

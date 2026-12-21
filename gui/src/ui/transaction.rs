@@ -7,7 +7,10 @@ use std::rc::Rc;
 use adw::prelude::*;
 
 use super::App;
-use super::widgets::{self, Sign, amount, button, column, copy_button, direction_badge, group, hbox, label, property, tag_pills, vbox};
+use super::widgets::{
+    self, Sign, amount, button, column, copy_button, direction_badge, group, hbox, label, property,
+    tag_pills, vbox,
+};
 use crate::format;
 use crate::model::{Direction, Line, Status, Transaction};
 
@@ -39,7 +42,11 @@ pub fn summary(app: &Rc<App>, tx: &Transaction) -> gtk::Box {
         Direction::Incoming => "Incoming",
         Direction::Outgoing => "Outgoing",
     };
-    let status = format!("{direction} · {} · {}", format::status(tx.status), format::fee_rate(tx.fee_rate()));
+    let status = format!(
+        "{direction} · {} · {}",
+        format::status(tx.status),
+        format::fee_rate(tx.fee_rate())
+    );
     let head = vbox(6);
     head.add_css_class("summary");
     head.append(&badge);
@@ -80,7 +87,9 @@ fn actions(app: &Rc<App>, tx: &Transaction) -> Option<gtk::Box> {
             add("Export…", &[], export);
             add("Delete…", &["destructive-action"], delete);
         }
-        (Status::Unconfirmed, Direction::Outgoing) => add("Bump the Fee…", &["suggested-action"], bump_fee),
+        (Status::Unconfirmed, Direction::Outgoing) => {
+            add("Bump the Fee…", &["suggested-action"], bump_fee)
+        }
         _ => return None,
     }
     Some(row)
@@ -97,7 +106,11 @@ pub fn view(app: &Rc<App>, tx: &Transaction, editable: bool) -> Vec<adw::Prefere
     fields.add(&property("Types", &kinds.join(", ")));
     fields.add(&label_row(app, tx, editable));
     fields.add(&tags_row(app, tx, editable));
-    let (id_name, id_what) = if tx.status == Status::NotSigned { ("NoSigHash", "nosigHash") } else { ("Txid", "txid") };
+    let (id_name, id_what) = if tx.status == Status::NotSigned {
+        ("NoSigHash", "nosigHash")
+    } else {
+        ("Txid", "txid")
+    };
     let id = property(id_name, &tx.id);
     id.add_css_class("monospace-value");
     id.add_suffix(&copy_button(app, &tx.id, id_what));
@@ -107,7 +120,11 @@ pub fn view(app: &Rc<App>, tx: &Transaction, editable: bool) -> Vec<adw::Prefere
     let fee = property("Fee", &format::fee_rate(tx.fee_rate()));
     fee.add_suffix(&amount(app, tx.fee, network, Sign::None));
     fields.add(&fee);
-    let lock = if tx.lock_time == 0 { "none".to_string() } else { format!("block {}", tx.lock_time) };
+    let lock = if tx.lock_time == 0 {
+        "none".to_string()
+    } else {
+        format!("block {}", tx.lock_time)
+    };
     fields.add(&property("Lock time", &lock));
 
     let mut groups = vec![fields];
@@ -126,7 +143,15 @@ pub fn view(app: &Rc<App>, tx: &Transaction, editable: bool) -> Vec<adw::Prefere
 fn label_row(app: &Rc<App>, tx: &Transaction, editable: bool) -> gtk::Widget {
     let text = tx.label.clone().unwrap_or_default();
     if !editable {
-        return property("Label", &if text.is_empty() { "none".into() } else { format!("“{text}”") }).upcast();
+        return property(
+            "Label",
+            &if text.is_empty() {
+                "none".into()
+            } else {
+                format!("“{text}”")
+            },
+        )
+        .upcast();
     }
     let row = adw::EntryRow::builder()
         .title("Label")
@@ -167,13 +192,30 @@ fn add_tag_button(app: &Rc<App>, tx: &Transaction, row: &adw::ActionRow) -> gtk:
         .valign(gtk::Align::Center)
         .build();
     menu.add_css_class("flat");
-    let names: Vec<String> = app.data().tags.iter().map(|t| t.name.clone()).filter(|t| !tx.tags.contains(t)).collect();
+    let names: Vec<String> = app
+        .data()
+        .tags
+        .iter()
+        .map(|t| t.name.clone())
+        .filter(|t| !tx.tags.contains(t))
+        .collect();
     for name in names {
-        let choice = gtk::Button::builder().child(&widgets::tag_pill(app, &name)).build();
+        let choice = gtk::Button::builder()
+            .child(&widgets::tag_pill(app, &name))
+            .build();
         choice.add_css_class("flat");
-        let (weak, id, menu_weak, row) = (Rc::downgrade(app), tx.id.clone(), menu.downgrade(), row.downgrade());
+        let (weak, id, menu_weak, row) = (
+            Rc::downgrade(app),
+            tx.id.clone(),
+            menu.downgrade(),
+            row.downgrade(),
+        );
         choice.connect_clicked(move |_| {
-            let (Some(app), Some(menu), Some(row)) = (weak.upgrade(), menu_weak.upgrade(), row.upgrade()) else { return };
+            let (Some(app), Some(menu), Some(row)) =
+                (weak.upgrade(), menu_weak.upgrade(), row.upgrade())
+            else {
+                return;
+            };
             menu.popdown();
             app.update_portfolio(|p| {
                 if let Some(tx) = p.transactions.iter_mut().find(|tx| tx.id == id) {
@@ -211,9 +253,19 @@ fn line_row(app: &Rc<App>, tx: &Transaction, line: &Line) -> adw::ActionRow {
 
 /// Ask for the mnemonic and the passphrase, hidden. They are passed on and
 /// never kept: the entries are cleared when the dialog closes.
-pub fn ask_mnemonic(app: &Rc<App>, heading: &str, warning: &str, confirm: &str, signed: impl Fn() + 'static) {
-    let mnemonic = adw::PasswordEntryRow::builder().title("Mnemonic, or a share of a backup").build();
-    let passphrase = adw::PasswordEntryRow::builder().title("Passphrase, or nothing if the seed has none").build();
+pub fn ask_mnemonic(
+    app: &Rc<App>,
+    heading: &str,
+    warning: &str,
+    confirm: &str,
+    signed: impl Fn() + 'static,
+) {
+    let mnemonic = adw::PasswordEntryRow::builder()
+        .title("Mnemonic, or a share of a backup")
+        .build();
+    let passphrase = adw::PasswordEntryRow::builder()
+        .title("Passphrase, or nothing if the seed has none")
+        .build();
     let secrets = group("");
     secrets.add(&mnemonic);
     secrets.add(&passphrase);
@@ -307,7 +359,10 @@ pub fn send_signed(app: &Rc<App>, id: &str) {
 
 /// The prototype writes no file
 pub fn export(app: &Rc<App>, id: &str) {
-    app.toast(&format!("The prototype writes no file: hw would save {} for the offline computer", format::short_id(id)));
+    app.toast(&format!(
+        "The prototype writes no file: hw would save {} for the offline computer",
+        format::short_id(id)
+    ));
 }
 
 /// Delete a pending transaction and free its coins, with an Undo
@@ -315,7 +370,9 @@ fn delete(app: &Rc<App>, id: &str) {
     let short = format::short_id(id).to_string();
     let dialog = adw::AlertDialog::new(
         Some("Delete the Pending Transaction?"),
-        Some(&format!("Deleting {short} frees the coins it spends. A signed copy that was sent may still be confirmed.")),
+        Some(&format!(
+            "Deleting {short} frees the coins it spends. A signed copy that was sent may still be confirmed."
+        )),
     );
     dialog.add_responses(&[("cancel", "Cancel"), ("delete", "Delete")]);
     dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
@@ -326,7 +383,9 @@ fn delete(app: &Rc<App>, id: &str) {
         if answer != "delete" {
             return;
         }
-        let Some(tx) = app.portfolio().transaction(&id).cloned() else { return };
+        let Some(tx) = app.portfolio().transaction(&id).cloned() else {
+            return;
+        };
         app.update_portfolio(|p| p.transactions.retain(|t| t.id != id));
         app.reload();
         let undo = Rc::downgrade(&app);
@@ -342,7 +401,9 @@ fn delete(app: &Rc<App>, id: &str) {
 
 /// Replace an unconfirmed payment with one of a higher fee rate
 fn bump_fee(app: &Rc<App>, id: &str) {
-    let Some(tx) = app.portfolio().transaction(id).cloned() else { return };
+    let Some(tx) = app.portfolio().transaction(id).cloned() else {
+        return;
+    };
     let rate = adw::SpinRow::with_range((tx.fee_rate() + 1) as f64, 500.0, 1.0);
     rate.set_title("New fee rate, in sat/vB");
     rate.set_value((tx.fee_rate() * 2) as f64);
@@ -365,7 +426,10 @@ fn bump_fee(app: &Rc<App>, id: &str) {
     let weak = Rc::downgrade(app);
     dialog.connect_response(None, move |_, answer| {
         if let (Some(app), "bump") = (weak.upgrade(), answer) {
-            app.toast(&format!("The prototype sends nothing: hw would replace it at {}", format::fee_rate(rate.value() as u64)));
+            app.toast(&format!(
+                "The prototype sends nothing: hw would replace it at {}",
+                format::fee_rate(rate.value() as u64)
+            ));
         }
     });
     dialog.present(Some(&app.window));

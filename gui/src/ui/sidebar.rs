@@ -50,7 +50,12 @@ impl Sidebar {
         list.add_css_class("navigation-sidebar");
         let rows: Vec<(Page, gtk::ListBoxRow)> = Page::ALL
             .iter()
-            .map(|&page| (page, page_row(page, (page == Page::Activity).then_some(&badge))))
+            .map(|&page| {
+                (
+                    page,
+                    page_row(page, (page == Page::Activity).then_some(&badge)),
+                )
+            })
             .collect();
         for (_, row) in &rows {
             list.append(row);
@@ -98,7 +103,9 @@ impl Sidebar {
     pub fn refresh(&self) {
         self.switcher.refresh();
         self.sync.refresh();
-        let Some(app) = self.switcher.app.upgrade() else { return };
+        let Some(app) = self.switcher.app.upgrade() else {
+            return;
+        };
         let pending = app
             .portfolio()
             .transactions
@@ -165,7 +172,9 @@ impl Switcher {
     }
 
     fn refresh(&self) {
-        let Some(app) = self.app.upgrade() else { return };
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
         let active = app.active();
         {
             let data = app.data();
@@ -191,7 +200,10 @@ impl Switcher {
             heading.set_margin_top(if w == 0 { 4 } else { 12 });
             heading.set_margin_start(8);
             heading.append(&label(&wallet.name, &["heading"]));
-            heading.append(&label(&format!("fingerprint {}", wallet.fingerprint), &["caption", "dim-label"]));
+            heading.append(&label(
+                &format!("fingerprint {}", wallet.fingerprint),
+                &["caption", "dim-label"],
+            ));
             self.choices.append(&heading);
             if let Some(description) = &wallet.description {
                 let description = label(&format!("“{description}”"), &["caption", "dim-label"]);
@@ -208,14 +220,30 @@ impl Switcher {
                     .filter(|n| portfolio.networks.contains(n))
                     .map(|&n| format::amount(portfolio.holdings(n).total, app.unit(), n))
                     .collect();
-                let summary = if held.is_empty() { "no addresses yet".to_string() } else { held.join(" · ") };
-                self.choices
-                    .append(&self.choice(app, choice, &portfolio.name, portfolio.description.as_deref(), &summary));
+                let summary = if held.is_empty() {
+                    "no addresses yet".to_string()
+                } else {
+                    held.join(" · ")
+                };
+                self.choices.append(&self.choice(
+                    app,
+                    choice,
+                    &portfolio.name,
+                    portfolio.description.as_deref(),
+                    &summary,
+                ));
             }
         }
     }
 
-    fn choice(&self, app: &Rc<App>, choice: Active, name: &str, description: Option<&str>, summary: &str) -> gtk::Button {
+    fn choice(
+        &self,
+        app: &Rc<App>,
+        choice: Active,
+        name: &str,
+        description: Option<&str>,
+        summary: &str,
+    ) -> gtk::Button {
         let title = hbox(6);
         title.append(&label(name, &["heading"]));
         if let Some(description) = description {

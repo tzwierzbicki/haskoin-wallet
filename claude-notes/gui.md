@@ -4,6 +4,12 @@ The desktop app in `gui/`: Rust, GTK4, libadwaita. Its design and its
 decisions are in `gui/design.md`. The prototype shows invented data
 (`gui/src/mock.rs`) and does not run `hw`.
 
+## Checks
+
+- In `gui/`, before a commit: `cargo fmt --check`, `cargo clippy --all-targets
+  -- -D warnings` and `cargo test`. `haskell-format` and `haskell-dev` do not
+  see `gui/`.
+
 ## Seeing the screens
 
 - `HW_GUI_SCREENSHOTS=DIR` makes the app show each screen, write it to a PNG

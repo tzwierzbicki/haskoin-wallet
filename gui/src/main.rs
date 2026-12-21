@@ -44,7 +44,11 @@ fn load_style() {
     let dark = add("");
     let styles = adw::StyleManager::default();
     let follow = move |styles: &adw::StyleManager| {
-        let css = if styles.is_dark() { include_str!("style-dark.css") } else { "" };
+        let css = if styles.is_dark() {
+            include_str!("style-dark.css")
+        } else {
+            ""
+        };
         dark.load_from_string(css);
     };
     follow(&styles);

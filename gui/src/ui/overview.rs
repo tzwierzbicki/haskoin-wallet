@@ -54,14 +54,30 @@ fn no_addresses(app: &Rc<App>) -> adw::StatusPage {
 fn balance_card(app: &Rc<App>, network: Network) -> gtk::Box {
     let (holdings, history) = {
         let portfolio = app.portfolio();
-        (portfolio.holdings(network), portfolio.balance_history(network))
+        (
+            portfolio.holdings(network),
+            portfolio.balance_history(network),
+        )
     };
-    let title = label(&format!("Balance on {} · {}", network.chain(), network.name()), &["caption-heading", "dim-label"]);
+    let title = label(
+        &format!("Balance on {} · {}", network.chain(), network.name()),
+        &["caption-heading", "dim-label"],
+    );
     title.set_hexpand(true);
     let top = hbox(8);
     top.append(&title);
-    top.append(&page_button(app, "Receive", Page::Receive, &["pill", "small-pill"]));
-    top.append(&page_button(app, "Send", Page::Send, &["pill", "small-pill", "suggested-action"]));
+    top.append(&page_button(
+        app,
+        "Receive",
+        Page::Receive,
+        &["pill", "small-pill"],
+    ));
+    top.append(&page_button(
+        app,
+        "Send",
+        Page::Send,
+        &["pill", "small-pill", "suggested-action"],
+    ));
 
     let figure = amount(app, holdings.total, network, Sign::None);
     figure.add_css_class("hero-amount");
@@ -69,8 +85,17 @@ fn balance_card(app: &Rc<App>, network: Network) -> gtk::Box {
 
     let chips = hbox(18);
     chips.append(&chip(app, "ok", "spendable", holdings.spendable, network));
-    chips.append(&chip(app, "warning", "unspendable", holdings.unspendable(), network));
-    chips.append(&label(&format::plural(holdings.coins as i64, "coin"), &["caption", "dim-label"]));
+    chips.append(&chip(
+        app,
+        "warning",
+        "unspendable",
+        holdings.unspendable(),
+        network,
+    ));
+    chips.append(&label(
+        &format::plural(holdings.coins as i64, "coin"),
+        &["caption", "dim-label"],
+    ));
 
     let card = vbox(10);
     card.add_css_class("card");
@@ -125,7 +150,11 @@ fn network_cards(app: &Rc<App>, networks: &[Network], hero: &gtk::Box) -> gtk::B
         content.append(&name);
         content.append(&total);
         content.append(&label(
-            &format!("{}, {} spendable", format::plural(holdings.coins as i64, "coin"), format::amount(holdings.spendable, app.unit(), network)),
+            &format!(
+                "{}, {} spendable",
+                format::plural(holdings.coins as i64, "coin"),
+                format::amount(holdings.spendable, app.unit(), network)
+            ),
             &["caption", "dim-label"],
         ));
         let card = gtk::ToggleButton::builder().child(&content).build();
@@ -134,7 +163,9 @@ fn network_cards(app: &Rc<App>, networks: &[Network], hero: &gtk::Box) -> gtk::B
         card.set_active(first.is_none());
         let (weak, hero) = (Rc::downgrade(app), hero.downgrade());
         card.connect_toggled(move |card| {
-            let (Some(app), Some(hero)) = (weak.upgrade(), hero.upgrade()) else { return };
+            let (Some(app), Some(hero)) = (weak.upgrade(), hero.upgrade()) else {
+                return;
+            };
             if card.is_active() {
                 if let Some(old) = hero.first_child() {
                     hero.remove(&old);
@@ -169,11 +200,18 @@ fn needs_attention(app: &Rc<App>) -> adw::PreferencesGroup {
     group
 }
 
+/// What a button of an attention row does to the app
+type AppAction = Box<dyn Fn(&Rc<App>)>;
+
 fn attention_row(app: &Rc<App>, item: Attention) -> adw::ActionRow {
     let row = adw::ActionRow::builder().use_markup(false).build();
     let weak = Rc::downgrade(app);
-    let act = |text: &str, suggested: bool, run: Box<dyn Fn(&Rc<App>)>| {
-        let classes: &[&str] = if suggested { &["suggested-action"] } else { &[] };
+    let act = |text: &str, suggested: bool, run: AppAction| {
+        let classes: &[&str] = if suggested {
+            &["suggested-action"]
+        } else {
+            &[]
+        };
         let action = button(text, classes);
         let weak = weak.clone();
         action.connect_clicked(move |_| {
@@ -190,29 +228,64 @@ fn attention_row(app: &Rc<App>, item: Attention) -> adw::ActionRow {
     };
     match item {
         Attention::NotSigned(id) => {
-            let Some((title, tx)) = tx_title(&id) else { return row };
+            let Some((title, tx)) = tx_title(&id) else {
+                return row;
+            };
             row.set_title(&format!("{title} waits for a signature"));
-            row.set_subtitle(&format!("Prepared at {} · {}", format::clock(tx.time), format::short_id(&id)));
+            row.set_subtitle(&format!(
+                "Prepared at {} · {}",
+                format::clock(tx.time),
+                format::short_id(&id)
+            ));
             row.add_prefix(&icon_badge("document-edit-symbolic", "pending"));
             let export = id.clone();
-            act("Export…", false, Box::new(move |app| transaction::export(app, &export)));
-            act("Sign…", true, Box::new(move |app| transaction::sign(app, &id)));
+            act(
+                "Export…",
+                false,
+                Box::new(move |app| transaction::export(app, &export)),
+            );
+            act(
+                "Sign…",
+                true,
+                Box::new(move |app| transaction::sign(app, &id)),
+            );
         }
         Attention::NotSent(id) => {
-            let Some((title, tx)) = tx_title(&id) else { return row };
+            let Some((title, tx)) = tx_title(&id) else {
+                return row;
+            };
             row.set_title(&format!("{title} is signed and not sent"));
-            row.set_subtitle(&format!("Signed on {} · {}", format::date(tx.time), format::short_id(&id)));
+            row.set_subtitle(&format!(
+                "Signed on {} · {}",
+                format::date(tx.time),
+                format::short_id(&id)
+            ));
             row.add_prefix(&icon_badge("mail-send-symbolic", "pending"));
-            act("Send", true, Box::new(move |app| transaction::send_signed(app, &id)));
+            act(
+                "Send",
+                true,
+                Box::new(move |app| transaction::send_signed(app, &id)),
+            );
         }
         Attention::Untagged(count) => {
-            row.set_title(&format!("{} have no tag", format::plural(count as i64, "transaction")));
+            row.set_title(&format!(
+                "{} have no tag",
+                format::plural(count as i64, "transaction")
+            ));
             row.set_subtitle("A tag sorts a payment for your accounts and reports.");
             row.add_prefix(&icon_badge("user-bookmarks-symbolic", "outgoing"));
-            act("Sort Them", false, Box::new(|app| app.show_activity(Filter::Untagged)));
+            act(
+                "Sort Them",
+                false,
+                Box::new(|app| app.show_activity(Filter::Untagged)),
+            );
         }
         Attention::NotSynced(network, days) => {
-            row.set_title(&format!("{} last synced {} ago", network.name(), format::plural(days, "day")));
+            row.set_title(&format!(
+                "{} last synced {} ago",
+                network.name(),
+                format::plural(days, "day")
+            ));
             row.set_subtitle("Its balance and its coins may be out of date.");
             row.add_prefix(&icon_badge("view-refresh-symbolic", "warning"));
             act("Sync", false, Box::new(|app| app.sync()));
@@ -233,7 +306,12 @@ fn latest(app: &Rc<App>) -> adw::PreferencesGroup {
     group.set_header_suffix(Some(&all));
     let (txs, balances) = {
         let portfolio = app.portfolio();
-        let txs: Vec<_> = portfolio.newest_first().into_iter().take(5).cloned().collect();
+        let txs: Vec<_> = portfolio
+            .newest_first()
+            .into_iter()
+            .take(5)
+            .cloned()
+            .collect();
         (txs, portfolio.balances_after())
     };
     for tx in &txs {

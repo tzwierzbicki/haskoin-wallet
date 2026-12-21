@@ -6,7 +6,9 @@ use std::rc::Rc;
 use adw::prelude::*;
 
 use super::App;
-use super::widgets::{self, Sign, amount, column, direction_badge, group, hbox, label, tag_pills, vbox};
+use super::widgets::{
+    self, Sign, amount, column, direction_badge, group, hbox, label, tag_pills, vbox,
+};
 use crate::format;
 use crate::model::{Filter, Transaction, search_matches};
 
@@ -89,7 +91,10 @@ impl Choice {
 
     fn widget(&self) -> gtk::Box {
         // On a narrow window, the tags go under the toggles
-        let filters = adw::WrapBox::builder().child_spacing(8).line_spacing(8).build();
+        let filters = adw::WrapBox::builder()
+            .child_spacing(8)
+            .line_spacing(8)
+            .build();
         self.toggles.set_can_shrink(false);
         filters.append(&self.toggles);
         filters.append(&self.tags);
@@ -174,7 +179,11 @@ pub fn row(app: &Rc<App>, tx: &Transaction, balance: Option<u64>, dated: bool) -
     };
     let row = adw::ActionRow::builder()
         .title(&title)
-        .subtitle(format!("{when} · {} · {}", format::short_id(&tx.id), format::status(tx.status)))
+        .subtitle(format!(
+            "{when} · {} · {}",
+            format::short_id(&tx.id),
+            format::status(tx.status)
+        ))
         .use_markup(false)
         .title_lines(1)
         .subtitle_lines(1)

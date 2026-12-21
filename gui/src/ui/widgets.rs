@@ -221,7 +221,12 @@ pub fn logo(square: i32) -> gtk::Box {
         for (row, byte) in bits.iter().enumerate() {
             for (col, &set) in byte.iter().enumerate() {
                 let alpha = if set { 1.0 } else { 0.22 };
-                cr.set_source_rgba(colour.red().into(), colour.green().into(), colour.blue().into(), alpha);
+                cr.set_source_rgba(
+                    colour.red().into(),
+                    colour.green().into(),
+                    colour.blue().into(),
+                    alpha,
+                );
                 let (x, y) = (col as f64 * (s + g), row as f64 * (s + g));
                 rounded_rect(cr, x, y, s, s, s * 0.22);
                 cr.fill().ok();
@@ -283,20 +288,31 @@ pub fn qr_code(text: &str, size: i32) -> gtk::DrawingArea {
 /// The balance after each transaction as a step line over a soft fill,
 /// from the creation of the portfolio to now. A tooltip gives the balance
 /// under the pointer.
-pub fn balance_chart(app: &Rc<App>, network: Network, points: Vec<(Time, u64)>, now: Time) -> gtk::DrawingArea {
+pub fn balance_chart(
+    app: &Rc<App>,
+    network: Network,
+    points: Vec<(Time, u64)>,
+    now: Time,
+) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::new();
     area.set_content_height(170);
     area.set_hexpand(true);
     area.add_css_class("chart");
     let chart = Rc::new(Chart { points, now });
     let drawn = chart.clone();
-    area.set_draw_func(move |area, cr, w, h| drawn.draw(cr, area.color(), f64::from(w), f64::from(h)));
+    area.set_draw_func(move |area, cr, w, h| {
+        drawn.draw(cr, area.color(), f64::from(w), f64::from(h))
+    });
     area.set_has_tooltip(true);
     let weak = Rc::downgrade(app);
     area.connect_query_tooltip(move |area, x, _, _, tooltip| {
         let text = weak.upgrade().and_then(|app| {
             let (time, balance) = chart.at(f64::from(x), f64::from(area.width()))?;
-            Some(format!("{}\n{}", format::date(time), format::amount(balance, app.unit(), network)))
+            Some(format!(
+                "{}\n{}",
+                format::date(time),
+                format::amount(balance, app.unit(), network)
+            ))
         });
         tooltip.set_text(text.as_deref());
         text.is_some()
@@ -338,8 +354,14 @@ impl Chart {
     }
 
     fn draw(&self, cr: &cairo::Context, colour: gdk::RGBA, w: f64, h: f64) {
-        let (r, g, b) = (colour.red().into(), colour.green().into(), colour.blue().into());
-        let Some(&(_, first)) = self.points.first() else { return };
+        let (r, g, b) = (
+            colour.red().into(),
+            colour.green().into(),
+            colour.blue().into(),
+        );
+        let Some(&(_, first)) = self.points.first() else {
+            return;
+        };
         let bottom = h - AXIS;
         let trace = |cr: &cairo::Context| {
             cr.move_to(self.x(self.start(), w), self.y(first, h));
@@ -385,7 +407,11 @@ impl Chart {
         cr.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
         cr.set_font_size(11.0);
         loop {
-            (year, month) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
+            (year, month) = if month == 12 {
+                (year + 1, 1)
+            } else {
+                (year, month + 1)
+            };
             let first = Time::at(year, month, 1, 0, 0);
             if first > self.now {
                 break;

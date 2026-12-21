@@ -13,8 +13,7 @@ use crate::model::{Contact, Network, Transaction, Unit};
 use crate::{format, mock};
 
 /// What hw says before it asks for the mnemonic of a payment
-const SIGN_AND_SEND: &str =
-    "Typing the mnemonic signs this transaction and sends it to the network. This cannot be undone.";
+const SIGN_AND_SEND: &str = "Typing the mnemonic signs this transaction and sends it to the network. This cannot be undone.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Step {
@@ -182,7 +181,9 @@ impl Flow {
         let payment = group("Pay From");
         payment.add(&self.network);
         let about = group("About the Payment");
-        about.set_description(Some("The label and the tag go with the payment into the wallet."));
+        about.set_description(Some(
+            "The label and the tag go with the payment into the wallet.",
+        ));
         about.add(&self.label);
         about.add(&self.tag);
         let add = button("Add a Recipient", &["flat"]);
@@ -194,7 +195,8 @@ impl Flow {
         recipients.append(&self.recipients_box);
         recipients.append(&add);
         recipients.append(&about);
-        self.stack.add_named(&recipients, Some(Step::Recipients.name()));
+        self.stack
+            .add_named(&recipients, Some(Step::Recipients.name()));
         self.buttons
             .add_named(&nav(None, &[&self.to_fee]), Some(Step::Recipients.name()));
 
@@ -227,7 +229,8 @@ impl Flow {
         let sign = button("Sign and Send…", &["pill", "suggested-action"]);
         let ask = self.on(|flow| flow.sign_and_send());
         sign.connect_clicked(move |_| ask());
-        self.stack.add_named(&self.review, Some(Step::Review.name()));
+        self.stack
+            .add_named(&self.review, Some(Step::Review.name()));
         let buttons = nav(Some(self.back_to(Step::Fee)), &[&offline, &sign]);
         self.buttons.add_named(&buttons, Some(Step::Review.name()));
 
@@ -290,7 +293,13 @@ impl Flow {
         let address = adw::EntryRow::builder().title("Address or contact").build();
         address.add_css_class("monospace-entry");
         group.add(&address);
-        let contacts: Vec<Contact> = app.data().contacts.iter().filter(|c| c.network == network).cloned().collect();
+        let contacts: Vec<Contact> = app
+            .data()
+            .contacts
+            .iter()
+            .filter(|c| c.network == network)
+            .cloned()
+            .collect();
         let suggestions: Vec<(Contact, adw::ActionRow)> = contacts
             .into_iter()
             .map(|contact| {
@@ -299,7 +308,10 @@ impl Flow {
                 (contact, row)
             })
             .collect();
-        let units: Vec<&str> = Unit::ALL.iter().map(|&u| format::unit_name(u, network)).collect();
+        let units: Vec<&str> = Unit::ALL
+            .iter()
+            .map(|&u| format::unit_name(u, network))
+            .collect();
         let unit = gtk::DropDown::from_strings(&units);
         unit.set_valign(gtk::Align::Center);
         unit.add_css_class("flat");
@@ -394,13 +406,26 @@ impl Flow {
             .filter(|r| !std::ptr::eq(r.as_ref(), recipient))
             .filter_map(|r| r.payment().map(|p| p.1))
             .sum();
-        let fee = mock::prepared(network, &self.payments(), mock::fee_rates(network)[1], None, Vec::new()).fee;
+        let fee = mock::prepared(
+            network,
+            &self.payments(),
+            mock::fee_rates(network)[1],
+            None,
+            Vec::new(),
+        )
+        .fee;
         let max = spendable.saturating_sub(fee + others);
-        recipient.amount.set_text(&format::typed_amount(max, recipient.unit()));
+        recipient
+            .amount
+            .set_text(&format::typed_amount(max, recipient.unit()));
     }
 
     fn payments(&self) -> Vec<(String, u64)> {
-        self.recipients.borrow().iter().filter_map(|r| r.payment()).collect()
+        self.recipients
+            .borrow()
+            .iter()
+            .filter_map(|r| r.payment())
+            .collect()
     }
 
     /// The fee step opens once every recipient has an address and an amount
@@ -432,8 +457,21 @@ impl Flow {
         self.indicator.set_visible(step != Step::Done);
         let at = steps.iter().position(|s| *s == step).unwrap_or(steps.len());
         for (i, title) in ["Recipients", "Fee Rate", "Review"].iter().enumerate() {
-            let state = if i < at { "done" } else if i == at { "current" } else { "next" };
-            let number = label(&if i < at { "✓".to_string() } else { (i + 1).to_string() }, &["step-number"]);
+            let state = if i < at {
+                "done"
+            } else if i == at {
+                "current"
+            } else {
+                "next"
+            };
+            let number = label(
+                &if i < at {
+                    "✓".to_string()
+                } else {
+                    (i + 1).to_string()
+                },
+                &["step-number"],
+            );
             number.set_xalign(0.5);
             let item = hbox(8);
             item.set_css_classes(&["step", state]);
@@ -463,7 +501,12 @@ impl Flow {
             self.rate.set(rates[1]);
         }
         let mut group: Option<gtk::ToggleButton> = None;
-        let choices = [("Low", Some(rates[0])), ("Median", Some(rates[1])), ("High", Some(rates[2])), ("Custom", None)];
+        let choices = [
+            ("Low", Some(rates[0])),
+            ("Median", Some(rates[1])),
+            ("High", Some(rates[2])),
+            ("Custom", None),
+        ];
         let custom_rate = !rates.contains(&self.rate.get());
         for (name, rate) in choices {
             let content = vbox(4);
@@ -520,7 +563,13 @@ impl Flow {
             .cloned()
             .into_iter()
             .collect();
-        let tx = mock::prepared(self.network(), &self.payments(), self.rate.get(), (!note.is_empty()).then_some(note), tags);
+        let tx = mock::prepared(
+            self.network(),
+            &self.payments(),
+            self.rate.get(),
+            (!note.is_empty()).then_some(note),
+            tags,
+        );
         while let Some(child) = self.review.first_child() {
             self.review.remove(&child);
         }
@@ -542,20 +591,16 @@ impl Flow {
     pub fn sign_and_send(&self) {
         let app = self.app();
         let sent = self.on(|flow| flow.sent());
-        transaction::ask_mnemonic(
-            &app,
-            "Sign and Send",
-            SIGN_AND_SEND,
-            "Sign and Send",
-            sent,
-        );
+        transaction::ask_mnemonic(&app, "Sign and Send", SIGN_AND_SEND, "Sign and Send", sent);
     }
 
     /// The payment is sent: it joins the wallet, and the flow ends on a
     /// short animation
     pub fn sent(&self) {
         let app = self.app();
-        let Some(tx) = self.prepared.take() else { return };
+        let Some(tx) = self.prepared.take() else {
+            return;
+        };
         let tx = mock::sent(tx);
         let id = tx.id.clone();
         app.update_portfolio(|p| {
@@ -570,7 +615,10 @@ impl Flow {
         let title = label("Sent", &["title-1"]);
         title.set_xalign(0.5);
         self.done.append(&title);
-        let txid = label(&format!("txid {}", format::short_id(&id)), &["monospace", "dim-label"]);
+        let txid = label(
+            &format!("txid {}", format::short_id(&id)),
+            &["monospace", "dim-label"],
+        );
         txid.set_xalign(0.5);
         self.done.append(&txid);
         let note = label(
@@ -638,7 +686,11 @@ fn success_mark() -> gtk::DrawingArea {
     area.set_draw_func(move |area, cr, w, h| {
         let p: f64 = drawn.get();
         let colour = area.color();
-        let (r, g, b) = (colour.red().into(), colour.green().into(), colour.blue().into());
+        let (r, g, b) = (
+            colour.red().into(),
+            colour.green().into(),
+            colour.blue().into(),
+        );
         let (cx, cy) = (f64::from(w) / 2.0, f64::from(h) / 2.0);
         let pop = (p * 1.8).min(1.0);
         let radius = 44.0 * ease_out_back(pop);
@@ -656,7 +708,11 @@ fn success_mark() -> gtk::DrawingArea {
         // The check, drawn from its left end
         let stroke = ((p - 0.45) / 0.45).clamp(0.0, 1.0);
         if stroke > 0.0 {
-            let points = [(cx - 18.0, cy + 1.0), (cx - 5.0, cy + 14.0), (cx + 20.0, cy - 12.0)];
+            let points = [
+                (cx - 18.0, cy + 1.0),
+                (cx - 5.0, cy + 14.0),
+                (cx + 20.0, cy - 12.0),
+            ];
             let first = 18.4;
             let second = 35.4;
             let length = stroke * (first + second);
@@ -666,10 +722,16 @@ fn success_mark() -> gtk::DrawingArea {
             cr.set_line_join(gtk::cairo::LineJoin::Round);
             cr.move_to(points[0].0, points[0].1);
             let t = (length / first).min(1.0);
-            cr.line_to(lerp(points[0], points[1], t).0, lerp(points[0], points[1], t).1);
+            cr.line_to(
+                lerp(points[0], points[1], t).0,
+                lerp(points[0], points[1], t).1,
+            );
             if length > first {
                 let t = (length - first) / second;
-                cr.line_to(lerp(points[1], points[2], t).0, lerp(points[1], points[2], t).1);
+                cr.line_to(
+                    lerp(points[1], points[2], t).0,
+                    lerp(points[1], points[2], t).1,
+                );
             }
             cr.stroke().ok();
         }

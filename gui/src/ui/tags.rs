@@ -39,8 +39,16 @@ fn card(app: &Rc<App>, tag: &Tag) -> gtk::Button {
         let data = app.data();
         let portfolio = data.portfolio(app.active());
         let filter = Filter::Tag(tag.name.clone());
-        let transactions = portfolio.transactions.iter().filter(|tx| filter.keeps(&data, tx)).count();
-        let contacts = data.contacts.iter().filter(|c| c.tags.contains(&tag.name)).count();
+        let transactions = portfolio
+            .transactions
+            .iter()
+            .filter(|tx| filter.keeps(&data, tx))
+            .count();
+        let contacts = data
+            .contacts
+            .iter()
+            .filter(|c| c.tags.contains(&tag.name))
+            .count();
         (transactions, contacts)
     };
     let top = hbox(8);
@@ -57,8 +65,15 @@ fn card(app: &Rc<App>, tag: &Tag) -> gtk::Button {
         top.append(&lock);
     }
     let counts = vbox(2);
-    counts.append(&label(&format::plural(transactions as i64, "transaction"), &["heading"]));
-    let others = format!("{}, {}", format::plural(tag.addresses as i64, "address"), format::plural(contacts as i64, "contact"));
+    counts.append(&label(
+        &format::plural(transactions as i64, "transaction"),
+        &["heading"],
+    ));
+    let others = format!(
+        "{}, {}",
+        format::plural(tag.addresses as i64, "address"),
+        format::plural(contacts as i64, "contact")
+    );
     counts.append(&label(&others, &["caption", "dim-label"]));
     if tag.locks_coins {
         counts.append(&label("locks its coins", &["caption", "dim-label"]));
