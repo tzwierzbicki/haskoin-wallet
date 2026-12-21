@@ -97,7 +97,9 @@ pub fn new_contact(app: &Rc<App>) {
 
     let ready = {
         let (name, address, add) = (name.clone(), address.clone(), add.clone());
-        move || add.set_sensitive(!name.text().trim().is_empty() && !address.text().trim().is_empty())
+        move || {
+            add.set_sensitive(!name.text().trim().is_empty() && !address.text().trim().is_empty())
+        }
     };
     let ready = Rc::new(ready);
     let again = ready.clone();

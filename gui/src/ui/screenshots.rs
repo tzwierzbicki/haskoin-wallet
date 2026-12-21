@@ -56,7 +56,11 @@ impl Tour {
         self.sync().await;
         preferences::present(app);
         self.shoot("20-preferences").await;
-        if let Some(dialog) = app.window.visible_dialog().and_downcast::<adw::PreferencesDialog>() {
+        if let Some(dialog) = app
+            .window
+            .visible_dialog()
+            .and_downcast::<adw::PreferencesDialog>()
+        {
             dialog.set_visible_page_name("networks");
         }
         self.shoot("20-preferences-networks").await;
@@ -104,7 +108,11 @@ impl Tour {
     }
 
     fn send_flow(&self) -> Rc<super::send::Flow> {
-        self.app.send.borrow().clone().expect("the send page is built")
+        self.app
+            .send
+            .borrow()
+            .clone()
+            .expect("the send page is built")
     }
 
     /// Pay the landlord, picked among the contacts offered
@@ -112,7 +120,11 @@ impl Tour {
         let flow = self.send_flow();
         let recipient = flow.recipients.borrow()[0].clone();
         recipient.address.set_text("land");
-        if let Some((_, row)) = recipient.suggestions.iter().find(|(_, row)| row.is_visible()) {
+        if let Some((_, row)) = recipient
+            .suggestions
+            .iter()
+            .find(|(_, row)| row.is_visible())
+        {
             ActionRowExt::activate(row);
         }
         recipient.amount.set_text("0.0002");
@@ -213,7 +225,9 @@ impl Tour {
         let (w, h) = (f64::from(window.width()), f64::from(window.height()));
         let snapshot = gtk::Snapshot::new();
         gtk::WidgetPaintable::new(Some(window)).snapshot(&snapshot, w, h);
-        if let Some((popover, (x, y))) = popover.and_then(|p| popover_origin(window, p).map(|at| (p, at))) {
+        if let Some((popover, (x, y))) =
+            popover.and_then(|p| popover_origin(window, p).map(|at| (p, at)))
+        {
             snapshot.save();
             snapshot.translate(&graphene::Point::new(x, y));
             let (pw, ph) = (popover.width() as f64, popover.height() as f64);
@@ -227,7 +241,10 @@ impl Tour {
         let window = &self.app.window;
         let (w, h) = (window.width() as f32, window.height() as f32);
         let renderer = gsk::CairoRenderer::new();
-        if renderer.realize_for_display(&WidgetExt::display(window)).is_err() {
+        if renderer
+            .realize_for_display(&WidgetExt::display(window))
+            .is_err()
+        {
             eprintln!("No renderer for {name}");
             return;
         }

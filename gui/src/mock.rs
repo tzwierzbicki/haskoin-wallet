@@ -111,7 +111,15 @@ impl Ledger {
         if path.starts_with("bip84") { 141 } else { 226 }
     }
 
-    fn receive(&mut self, id: &str, time: Time, amount: u64, from: &str, at: Own, label: Option<&str>) {
+    fn receive(
+        &mut self,
+        id: &str,
+        time: Time,
+        amount: u64,
+        from: &str,
+        at: Own,
+        label: Option<&str>,
+    ) {
         let vsize = self.vsize(at.1);
         let fee = vsize * 3;
         self.txs.push(Transaction {
@@ -140,7 +148,17 @@ impl Ledger {
     /// A payment, from a coin rounded up to the next 0.005 coin, the rest
     /// back as change
     #[allow(clippy::too_many_arguments)]
-    fn pay(&mut self, id: &str, time: Time, amount: u64, to: &str, rate: u64, from: Own, change: Own, label: Option<&str>) {
+    fn pay(
+        &mut self,
+        id: &str,
+        time: Time,
+        amount: u64,
+        to: &str,
+        rate: u64,
+        from: Own,
+        change: Own,
+        label: Option<&str>,
+    ) {
         let vsize = self.vsize(from.1);
         let fee = vsize * rate;
         let input = (amount + fee).div_ceil(500_000) * 500_000;
@@ -189,7 +207,11 @@ fn height_at(time: Time) -> u32 {
 }
 
 fn kind_of(path: &str) -> Kind {
-    if path.starts_with("bip84") { Kind::Bip84 } else { Kind::Bip44 }
+    if path.starts_with("bip84") {
+        Kind::Bip84
+    } else {
+        Kind::Bip44
+    }
 }
 
 fn own_line(own: Own, amount: u64) -> Line {
@@ -322,8 +344,18 @@ fn settle_last_coins(portfolio: &mut Portfolio) {
             .balance_history(network)
             .last()
             .map_or(0, |point| point.1);
-        let others: u64 = portfolio.coins.iter().filter(|c| c.network == network).map(|c| c.amount).sum();
-        if let Some(last) = portfolio.coins.iter_mut().rev().find(|c| c.network == network) {
+        let others: u64 = portfolio
+            .coins
+            .iter()
+            .filter(|c| c.network == network)
+            .map(|c| c.amount)
+            .sum();
+        if let Some(last) = portfolio
+            .coins
+            .iter_mut()
+            .rev()
+            .find(|c| c.network == network)
+        {
             last.amount = balance + last.amount - others;
         }
     }
@@ -407,16 +439,35 @@ pub fn fee_rates(network: Network) -> [u64; 3] {
 
 /// A transaction the send flow builds, as `hw send` shows it before the
 /// mnemonic: prepared, not signed, with its nosigHash
-pub fn prepared(network: Network, to: &[(String, u64)], rate: u64, label: Option<String>, tags: Vec<String>) -> Transaction {
+pub fn prepared(
+    network: Network,
+    to: &[(String, u64)],
+    rate: u64,
+    label: Option<String>,
+    tags: Vec<String>,
+) -> Transaction {
     let (from, change): (Own, Own) = match network {
-        Network::Btc => (C1, ("bc1qd205vvtzfkty6e6jsv0f3ul88mm6n7pm7kgjvc", "bip84/1/3")),
+        Network::Btc => (
+            C1,
+            ("bc1qd205vvtzfkty6e6jsv0f3ul88mm6n7pm7kgjvc", "bip84/1/3"),
+        ),
         Network::Bch => (
-            ("bitcoincash:qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy", "bip44/1/0"),
-            ("bitcoincash:qr95sy3j9xwd2ap32xkykttr4cvcu7as4y0qverfuy", "bip44/1/1"),
+            (
+                "bitcoincash:qp3wjpa3tjlj042z2wv7hahsldgwhwy0rq9sywjpyy",
+                "bip44/1/0",
+            ),
+            (
+                "bitcoincash:qr95sy3j9xwd2ap32xkykttr4cvcu7as4y0qverfuy",
+                "bip44/1/1",
+            ),
         ),
     };
     // One input and an output for each recipient, plus the change
-    let vsize = if network == Network::Btc { 110 + 31 * to.len() as u64 } else { 192 + 34 * to.len() as u64 };
+    let vsize = if network == Network::Btc {
+        110 + 31 * to.len() as u64
+    } else {
+        192 + 34 * to.len() as u64
+    };
     let fee = vsize * rate;
     let paid: u64 = to.iter().map(|(_, amount)| amount).sum();
     let input = (paid + fee).div_ceil(500_000) * 500_000;

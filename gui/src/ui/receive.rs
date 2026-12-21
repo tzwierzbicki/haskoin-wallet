@@ -49,7 +49,12 @@ pub fn page(app: &Rc<App>) -> adw::NavigationPage {
     };
     fill_kinds();
     let show = {
-        let (weak, network, kind, shown) = (Rc::downgrade(app), network.clone(), kind.clone(), shown.clone());
+        let (weak, network, kind, shown) = (
+            Rc::downgrade(app),
+            network.clone(),
+            kind.clone(),
+            shown.clone(),
+        );
         move || {
             let Some(app) = weak.upgrade() else { return };
             let chosen = networks[network.selected() as usize];
@@ -91,13 +96,18 @@ fn show_addresses(app: &Rc<App>, shown: &gtk::Box, network: Network, kind: Kind,
     }
     let addresses = unused(app, network, kind);
     let Some(address) = addresses.get(index) else {
-        shown.append(&label("No unused address of this kind yet.", &["dim-label"]));
+        shown.append(&label(
+            "No unused address of this kind yet.",
+            &["dim-label"],
+        ));
         return;
     };
     shown.append(&address_card(app, shown, &addresses, index));
     shown.append(&about(app, address));
     let others = group("Unused Addresses");
-    others.set_description(Some("Each address is for one payment. hw gives out at most 20 unused addresses in a row."));
+    others.set_description(Some(
+        "Each address is for one payment. hw gives out at most 20 unused addresses in a row.",
+    ));
     for (i, other) in addresses.iter().enumerate() {
         let row = adw::ActionRow::builder()
             .title(format::address_groups(&other.address))
@@ -132,8 +142,14 @@ fn address_card(app: &Rc<App>, shown: &gtk::Box, addresses: &[Address], index: u
     let text = vbox(12);
     text.set_valign(gtk::Align::Center);
     text.set_hexpand(true);
-    text.append(&label(&format!("{} · unused", address.path), &["caption-heading", "dim-label"]));
-    let groups = label(&format::address_groups(&address.address), &["address-large", "monospace"]);
+    text.append(&label(
+        &format!("{} · unused", address.path),
+        &["caption-heading", "dim-label"],
+    ));
+    let groups = label(
+        &format::address_groups(&address.address),
+        &["address-large", "monospace"],
+    );
     groups.set_wrap(true);
     groups.set_selectable(true);
     text.append(&groups);
@@ -148,7 +164,12 @@ fn address_card(app: &Rc<App>, shown: &gtk::Box, addresses: &[Address], index: u
     let next = button("New Address", &["pill"]);
     let next_index = (index + 1) % addresses.len();
     let next_path = addresses[next_index].path.clone();
-    let (weak, shown, network, kind) = (Rc::downgrade(app), shown.downgrade(), address.network, address.kind);
+    let (weak, shown, network, kind) = (
+        Rc::downgrade(app),
+        shown.downgrade(),
+        address.network,
+        address.kind,
+    );
     next.connect_clicked(move |_| {
         if let (Some(app), Some(shown)) = (weak.upgrade(), shown.upgrade()) {
             show_addresses(&app, &shown, network, kind, next_index);
@@ -171,7 +192,9 @@ fn address_card(app: &Rc<App>, shown: &gtk::Box, addresses: &[Address], index: u
 /// The label and the tags of the address
 fn about(app: &Rc<App>, address: &Address) -> adw::PreferencesGroup {
     let about = group("About This Address");
-    about.set_description(Some("A label says who pays this address, and comes back on the payment."));
+    about.set_description(Some(
+        "A label says who pays this address, and comes back on the payment.",
+    ));
     let entry = adw::EntryRow::builder()
         .title("Label")
         .text(address.label.as_deref().unwrap_or(""))

@@ -64,7 +64,11 @@ fn lock_words(coin: &Coin) -> Option<String> {
 }
 
 fn subtitle(coin: &Coin) -> String {
-    let mut parts = vec![format::cut_address(&coin.address), coin.path.clone(), format::plural(coin.confirmations, "confirmation")];
+    let mut parts = vec![
+        format::cut_address(&coin.address),
+        coin.path.clone(),
+        format::plural(coin.confirmations, "confirmation"),
+    ];
     parts.extend(lock_words(coin));
     parts.join(" · ")
 }
@@ -88,18 +92,36 @@ fn coin_row(app: &Rc<App>, coin: &Coin) -> adw::ActionRow {
         .build();
     // Only a tag or the pending transaction frees a coin that it locks
     switch.set_sensitive(matches!(coin.lock, Lock::Free | Lock::ByUser));
-    let (weak, txid, index, row_weak) = (Rc::downgrade(app), coin.txid.clone(), coin.index, row.downgrade());
+    let (weak, txid, index, row_weak) = (
+        Rc::downgrade(app),
+        coin.txid.clone(),
+        coin.index,
+        row.downgrade(),
+    );
     switch.connect_active_notify(move |switch| {
-        let (Some(app), Some(row)) = (weak.upgrade(), row_weak.upgrade()) else { return };
-        let lock = if switch.is_active() { Lock::ByUser } else { Lock::Free };
+        let (Some(app), Some(row)) = (weak.upgrade(), row_weak.upgrade()) else {
+            return;
+        };
+        let lock = if switch.is_active() {
+            Lock::ByUser
+        } else {
+            Lock::Free
+        };
         set_lock(&app, &txid, index, lock.clone(), &row);
         let undo = switch.downgrade();
-        let words = if lock == Lock::Free { "unlocked" } else { "locked" };
-        app.toast_with_undo(&format!("Coin {}:{index} is {words}", format::short_id(&txid)), move || {
-            if let Some(switch) = undo.upgrade() {
-                switch.set_active(!switch.is_active());
-            }
-        });
+        let words = if lock == Lock::Free {
+            "unlocked"
+        } else {
+            "locked"
+        };
+        app.toast_with_undo(
+            &format!("Coin {}:{index} is {words}", format::short_id(&txid)),
+            move || {
+                if let Some(switch) = undo.upgrade() {
+                    switch.set_active(!switch.is_active());
+                }
+            },
+        );
     });
     row.add_suffix(&switch);
     row
@@ -108,7 +130,11 @@ fn coin_row(app: &Rc<App>, coin: &Coin) -> adw::ActionRow {
 fn set_lock(app: &App, txid: &str, index: u32, lock: Lock, row: &adw::ActionRow) {
     let mut changed = None;
     app.update_portfolio(|p| {
-        if let Some(coin) = p.coins.iter_mut().find(|c| c.txid == txid && c.index == index) {
+        if let Some(coin) = p
+            .coins
+            .iter_mut()
+            .find(|c| c.txid == txid && c.index == index)
+        {
             coin.lock = lock;
             changed = Some(coin.clone());
         }

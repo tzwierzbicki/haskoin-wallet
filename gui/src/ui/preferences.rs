@@ -33,7 +33,11 @@ fn general(app: &Rc<App>) -> adw::PreferencesPage {
     let unit = adw::ComboRow::builder()
         .title("Unit")
         .subtitle("A click on an amount also changes it")
-        .model(&gtk::StringList::new(&["btc or bch, whole coins", "bit, a millionth of a coin", "sat"]))
+        .model(&gtk::StringList::new(&[
+            "btc or bch, whole coins",
+            "bit, a millionth of a coin",
+            "sat",
+        ]))
         .build();
     let index = Unit::ALL.iter().position(|u| *u == app.unit()).unwrap_or(0);
     unit.set_selected(index as u32);

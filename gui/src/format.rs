@@ -54,7 +54,9 @@ pub fn typed_amount(sat: u64, unit: Unit) -> String {
 pub fn amount_markup(sat: u64, unit: Unit, network: Network, sign: &str) -> String {
     let (significant, zeros) = amount_parts(sat, unit);
     let name = unit_name(unit, network);
-    format!("{sign}{significant}<span alpha=\"35%\">{zeros}</span> <span alpha=\"60%\" size=\"80%\">{name}</span>")
+    format!(
+        "{sign}{significant}<span alpha=\"35%\">{zeros}</span> <span alpha=\"60%\" size=\"80%\">{name}</span>"
+    )
 }
 
 /// An amount typed in a unit, in sat. It has digits, and a point followed
@@ -72,9 +74,15 @@ pub fn parse_amount(text: &str, unit: Unit) -> Option<u64> {
     if empty || !digits(whole) || !digits(decimals) || decimals.len() > places {
         return None;
     }
-    let whole: u64 = if whole.is_empty() { 0 } else { whole.parse().ok()? };
+    let whole: u64 = if whole.is_empty() {
+        0
+    } else {
+        whole.parse().ok()?
+    };
     let decimals: u64 = format!("{decimals:0<places$}").parse().unwrap_or(0);
-    whole.checked_mul(10u64.pow(places as u32))?.checked_add(decimals)
+    whole
+        .checked_mul(10u64.pow(places as u32))?
+        .checked_add(decimals)
 }
 
 fn group_thousands(n: u64) -> String {
@@ -283,10 +291,7 @@ mod tests {
     #[test]
     fn an_amount_on_bitcoin_cash_is_in_bch() {
         // 50000 sat is 0.00050000 bch
-        assert_eq!(
-            amount(50_000, Unit::Coin, Network::Bch),
-            "0.00050000 bch"
-        );
+        assert_eq!(amount(50_000, Unit::Coin, Network::Bch), "0.00050000 bch");
     }
 
     #[test]

@@ -8,7 +8,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{gio, glib};
 
-use super::{about, preferences, sidebar, App, Page};
+use super::{App, Page, about, preferences, sidebar};
 use crate::mock;
 use crate::model::{Active, Unit};
 
@@ -51,8 +51,10 @@ pub fn build(application: &adw::Application) -> Rc<App> {
         unit_watchers: RefCell::new(Vec::new()),
     });
     let side = sidebar::Sidebar::new(&app, primary_menu());
-    app.split
-        .set_sidebar(Some(&adw::NavigationPage::new(&side.widget, "Haskoin Wallet")));
+    app.split.set_sidebar(Some(&adw::NavigationPage::new(
+        &side.widget,
+        "Haskoin Wallet",
+    )));
     *app.sidebar.borrow_mut() = Some(side);
     let weak = Rc::downgrade(&app);
     app.content.connect_popped(move |_, _| {
