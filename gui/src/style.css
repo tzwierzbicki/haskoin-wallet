@@ -1,0 +1,290 @@
+/* The style of Haskoin Wallet, over the one of libadwaita. */
+
+/* The cyan of the logo of hw is the accent colour of the app.
+   style-dark.css changes the colours for the dark style. */
+:root {
+  --accent-bg-color: #0b7f8b;
+  --accent-fg-color: #ffffff;
+  --accent-color: #006b75;
+}
+
+/* The logo */
+.logo,
+.logo-name {
+  color: var(--accent-color);
+}
+
+.logo-name {
+  font-family: monospace;
+  font-weight: 800;
+  font-size: 1.2em;
+}
+
+.about-logo {
+  margin: 12px 0 8px;
+}
+
+.about-logo .logo-name {
+  font-size: 44px;
+}
+
+.about-name {
+  margin-top: 6px;
+}
+
+.about-text {
+  margin: 10px 0 4px;
+}
+
+/* The sidebar */
+.switcher {
+  margin: 4px 8px 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: alpha(currentColor, 0.05);
+}
+
+.switcher-popover contents {
+  min-width: 320px;
+}
+
+.portfolio-choice {
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.badge {
+  background-color: var(--accent-bg-color);
+  color: var(--accent-fg-color);
+  border-radius: 9999px;
+  padding: 0 7px;
+  font-size: 0.8em;
+  font-weight: 700;
+}
+
+.sync-button {
+  margin: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+
+.sync-status {
+  font-weight: 600;
+}
+
+.sync-dot,
+.dot {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 9999px;
+}
+
+.sync-dot.ok,
+.dot.ok {
+  background-color: var(--success-color);
+}
+
+.sync-dot.ok {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success-color) 25%, transparent);
+}
+
+.sync-dot.old,
+.dot.warning {
+  background-color: var(--warning-color);
+}
+
+.sync-dot.busy {
+  background-color: var(--accent-color);
+  animation: pulse 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  from { opacity: 1; }
+  to { opacity: 0.25; }
+}
+
+/* Amounts */
+.amount.incoming {
+  color: var(--success-color);
+}
+
+.hero-amount {
+  font-size: 36px;
+  font-weight: 800;
+}
+
+.detail-amount {
+  font-size: 30px;
+  font-weight: 800;
+}
+
+.balance-card {
+  padding: 20px 22px 12px;
+}
+
+.chart {
+  color: var(--accent-color);
+  margin-top: 8px;
+}
+
+.small-pill {
+  padding: 3px 16px;
+  min-height: 26px;
+}
+
+/* Cards that are buttons: a network, a fee rate */
+.network-card,
+.fee-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background-color: var(--card-bg-color);
+  box-shadow: 0 0 0 1px var(--card-shade-color), 0 1px 3px 1px rgb(0 0 0 / 0.04);
+}
+
+.network-card:hover,
+.fee-card:hover {
+  background-color: color-mix(in srgb, currentColor 4%, var(--card-bg-color));
+}
+
+.network-card:checked,
+.fee-card:checked {
+  color: inherit;
+  background-color: color-mix(in srgb, var(--accent-bg-color) 10%, var(--card-bg-color));
+  box-shadow: 0 0 0 2px var(--accent-bg-color);
+}
+
+/* The direction of a transaction, and the icons of what needs the user */
+.direction {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 9999px;
+}
+
+.direction.large {
+  min-width: 60px;
+  min-height: 60px;
+}
+
+.direction.large image {
+  -gtk-icon-size: 26px;
+}
+
+.direction.incoming {
+  background-color: color-mix(in srgb, var(--success-color) 16%, transparent);
+  color: var(--success-color);
+}
+
+.direction.outgoing {
+  background-color: color-mix(in srgb, var(--accent-color) 14%, transparent);
+  color: var(--accent-color);
+}
+
+.direction.pending,
+.direction.warning {
+  background-color: color-mix(in srgb, var(--warning-color) 18%, transparent);
+  color: var(--warning-color);
+}
+
+.summary {
+  margin-top: 4px;
+}
+
+/* Tags, each in its colour, readable in both styles */
+.tag-pill {
+  border-radius: 9999px;
+  padding: 1px 9px;
+  font-size: 0.82em;
+  font-weight: 700;
+}
+
+.tag-pill.large {
+  font-size: 1.05em;
+  padding: 3px 12px;
+}
+
+.tag-plain { background-color: alpha(currentColor, 0.1); }
+.tag-orange { color: #a14000; background-color: alpha(#e66100, 0.14); }
+.tag-green { color: #19713a; background-color: alpha(#2ec27e, 0.16); }
+.tag-purple { color: #6f3699; background-color: alpha(#9141ac, 0.14); }
+.tag-teal { color: #0c6a6e; background-color: alpha(#2190a4, 0.15); }
+.tag-pink { color: #a82a63; background-color: alpha(#e01b8a, 0.12); }
+
+box.tag-stripe {
+  min-height: 5px;
+  border-radius: 3px;
+  background-color: currentColor;
+}
+
+.tag-card {
+  padding: 16px 18px;
+}
+
+/* The steps of Send */
+.step-number {
+  min-width: 26px;
+  min-height: 26px;
+  border-radius: 9999px;
+  font-weight: 800;
+  font-size: 0.85em;
+  background-color: alpha(currentColor, 0.1);
+}
+
+.step.current .step-number {
+  background-color: var(--accent-bg-color);
+  color: var(--accent-fg-color);
+}
+
+.step.done .step-number {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 20%, transparent);
+  color: var(--accent-color);
+}
+
+.step.next {
+  opacity: 0.55;
+}
+
+.step-title {
+  font-weight: 700;
+}
+
+.suggestion {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 6%, transparent);
+}
+
+.warning-card {
+  padding: 14px 18px;
+  background-color: color-mix(in srgb, var(--warning-bg-color) 14%, var(--card-bg-color));
+}
+
+.warning-card image {
+  color: var(--warning-color);
+}
+
+.success-mark {
+  color: var(--success-color);
+}
+
+/* Addresses and ids, in a font of one width */
+.address-row label.title,
+.monospace-value label.subtitle,
+.monospace-entry text {
+  font-family: monospace;
+}
+
+.address-large {
+  font-size: 21px;
+  font-weight: 600;
+}
+
+.receive-card {
+  padding: 22px;
+}
+
+/* Dialogs and bars */
+.dialog-content {
+  margin: 12px 24px 24px;
+}
+
+.step-buttons {
+  padding: 10px 16px;
+}

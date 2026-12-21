@@ -1,0 +1,13 @@
+/* The colours of the dark style, over style.css. The app loads this sheet
+   while libadwaita shows the dark style. */
+
+:root {
+  --accent-bg-color: #12919d;
+  --accent-color: #5fd3dd;
+}
+
+.tag-orange { color: #ffb066; background-color: alpha(#ff7800, 0.2); }
+.tag-green { color: #8ff0b0; background-color: alpha(#2ec27e, 0.2); }
+.tag-purple { color: #dfa6f0; background-color: alpha(#c061cb, 0.2); }
+.tag-teal { color: #7fe3e6; background-color: alpha(#33c7d1, 0.18); }
+.tag-pink { color: #ffa3cc; background-color: alpha(#e01b8a, 0.24); }
