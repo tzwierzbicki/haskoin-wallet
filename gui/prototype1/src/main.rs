@@ -1,5 +1,6 @@
 //! Haskoin Wallet: a desktop app for hw. This prototype shows the screens
-//! with invented data; it does not run hw yet. See design.md.
+//! with invented data; it does not run hw yet. See README.md, and
+//! ../design.md for the decisions shared by the prototypes.
 
 mod format;
 mod mock;
@@ -11,7 +12,7 @@ use gtk::{gdk, glib};
 
 fn main() -> glib::ExitCode {
     let application = adw::Application::builder()
-        .application_id("com.haskoin.Wallet")
+        .application_id("com.haskoin.Wallet.Prototype1")
         .build();
     application.connect_startup(|_| load_style());
     application.connect_activate(|application| {

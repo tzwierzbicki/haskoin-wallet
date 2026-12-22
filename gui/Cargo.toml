@@ -1,16 +1,15 @@
-[package]
-name = "haskoin-wallet-gui"
-version = "0.1.0"
+# The prototypes of the desktop app of hw, one crate each. They share the
+# versions of their dependencies, one Cargo.lock and one target folder.
+[workspace]
+resolver = "3"
+members = ["prototype1"]
+
+[workspace.package]
 edition = "2024"
-description = "A desktop app for hw, the Haskoin Wallet (prototype with invented data)"
 license = "MIT"
 publish = false
 
-[[bin]]
-name = "hw-gui"
-path = "src/main.rs"
-
-[dependencies]
+[workspace.dependencies]
 gtk = { package = "gtk4", version = "0.11", features = ["v4_22"] }
 adw = { package = "libadwaita", version = "0.9", features = ["v1_9"] }
 qrcode = { version = "0.14", default-features = false }
