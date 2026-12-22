@@ -131,6 +131,8 @@ invented data and no call to `hw`. Each tries a look for the same screens:
 
 - `prototype1/`: cards, large figures and a friendly look ("modern, smart
   and fun"). Kept for its ideas.
+- `prototype2/`: the look of professional accounting software: tables in
+  columns, an inspector beside them, sober colours.
 
 Each one's `README.md` describes its look and its screens.
 

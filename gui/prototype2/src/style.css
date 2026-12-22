@@ -1,0 +1,400 @@
+/* The style of prototype 2, over the one of libadwaita: neutral surfaces
+   apart by hairlines, small radii, no shadow but on popovers and dialogs,
+   and colour only where it means something. style-dark.css changes the
+   colours of this file while libadwaita shows its dark style. */
+
+:root {
+  --accent-bg-color: #0f6b74;
+  --accent-fg-color: #ffffff;
+  --accent-color: #0b5f67;
+  --window-bg-color: #ffffff;
+  --view-bg-color: #ffffff;
+  --headerbar-bg-color: #ffffff;
+  --headerbar-backdrop-color: #ffffff;
+  --sidebar-bg-color: #f5f5f6;
+  --sidebar-backdrop-color: #f5f5f6;
+  --secondary-sidebar-bg-color: #fafafb;
+  --secondary-sidebar-backdrop-color: #fafafb;
+  --hairline: color-mix(in srgb, currentColor 9%, transparent);
+  --sidebar-border-color: var(--hairline);
+  --secondary-sidebar-border-color: var(--hairline);
+  --dim-opacity: 58%;
+  --waiting-text: #a65f00;
+  --waiting-mark: #e8a317;
+  --bar-out: #9a9aa1;
+  --row-selected: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
+  --row-selected-hover: color-mix(in srgb, var(--accent-bg-color) 16%, transparent);
+}
+
+/* No weight above 700 */
+.title-1, .title-2,
+statuspage > scrolledwindow > viewport > box > clamp > box > .title {
+  font-weight: 700;
+}
+
+/* Small radii: 6 pixels for buttons and fields, 10 for popovers and
+   dialogs. Round buttons stay round. */
+button, entry, spinbutton, tooltip, checkbutton,
+popover.menu modelbutton, popover.menu list > row, popover.menu listview > row {
+  border-radius: 6px;
+}
+windowcontrols > button, button.circular, toast button {
+  border-radius: 9999px;
+}
+toggle-group {
+  ---group-padding: 2px;
+  border-radius: 6px;
+}
+toggle-group > toggle {
+  border-radius: 4px;
+  font-weight: 600;
+  min-height: 28px;
+}
+popover > contents {
+  border-radius: 10px;
+}
+floating-sheet > sheet, dialog-host > dialog.alert sheet {
+  border-radius: 10px;
+}
+dialog.alert .response-area > button {
+  border-radius: 6px;
+  padding: 8px 16px;
+}
+list.boxed-list, list.content, .card {
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+toast {
+  border-radius: 6px;
+}
+
+/* Pane borders and the line under each header */
+.content-pane headerbar, .inspector headerbar, .navigation headerbar {
+  box-shadow: inset 0 -1px var(--hairline);
+}
+.page-title {
+  margin-left: 6px;
+}
+
+/* The navigation */
+sidebar .navigation-sidebar > row {
+  border-radius: 6px;
+}
+sidebar .navigation-sidebar > row > box {
+  min-height: 32px;
+  padding: 0 12px;
+}
+.nav-total {
+  font-size: 0.85em;
+}
+.switcher {
+  padding: 2px 6px;
+}
+.switcher .caption {
+  opacity: var(--dim-opacity);
+}
+
+/* Tables: rows about 34 pixels high, 12 pixels at the sides of a cell, the
+   first and the last cell 24 from the edge, as the pages */
+columnview.data-table > listview > row > cell {
+  padding: 7px 12px;
+}
+columnview.data-table > header > button {
+  padding: 6px 12px;
+  border-left-width: 0;
+}
+columnview.data-table > listview > row > cell:first-child,
+columnview.data-table > header > button:first-child {
+  padding-left: 24px;
+}
+columnview.data-table > listview > row > cell:last-child,
+columnview.data-table > header > button:last-child {
+  padding-right: 24px;
+}
+columnview.data-table > header {
+  box-shadow: inset 0 -1px var(--hairline), inset 0 1px var(--hairline);
+}
+columnview.data-table > header > button > box {
+  color: color-mix(in srgb, currentColor 58%, transparent);
+}
+columnview.data-table > listview.separators > row:not(.separator) {
+  border-top-color: var(--hairline);
+}
+columnview.data-table > listview > row:first-child {
+  border-top-color: transparent;
+}
+/* The selected row: a light tint of the accent, under text that keeps
+   its colour */
+columnview.data-table > listview > row:selected {
+  background-color: var(--row-selected);
+  color: inherit;
+}
+columnview.data-table > listview > row:selected:hover {
+  background-color: var(--row-selected-hover);
+}
+columnview.data-table > listview > row.total {
+  font-weight: 600;
+}
+.total {
+  font-weight: 600;
+}
+.table-totals {
+  padding: 8px 24px;
+  box-shadow: inset 0 1px var(--hairline);
+}
+.table-note {
+  padding: 10px 24px;
+  box-shadow: inset 0 1px var(--hairline);
+}
+.waiting {
+  color: var(--waiting-text);
+}
+
+/* Marks: a square for a tag, a dot for a state */
+.mark {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 2px;
+  background-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+.mark.status-waiting, .mark.sync-old {
+  border-radius: 9999px;
+  background-color: var(--waiting-mark);
+}
+.mark.status-unconfirmed {
+  min-width: 5px;
+  min-height: 5px;
+  border-radius: 9999px;
+  background: none;
+  border: 1.5px solid color-mix(in srgb, currentColor 58%, transparent);
+}
+.mark.sync-ok {
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+.mark.sync-busy {
+  border-radius: 9999px;
+  background-color: var(--accent-bg-color);
+}
+.mark.tag-orange { background-color: #d9822b; }
+.mark.tag-green { background-color: #3d8f4f; }
+.mark.tag-purple { background-color: #8a4fa8; }
+.mark.tag-blue { background-color: #3a6fc4; }
+.mark.tag-pink { background-color: #c75a8f; }
+.mark.tag-brown { background-color: #8f6a48; }
+.mark.bar-in { background-color: var(--accent-bg-color); }
+.mark.bar-out { background-color: var(--bar-out); }
+
+/* Pages: sections one under the other; their content 24 pixels from the
+   edges, but tables, which reach the edges */
+.page {
+  padding: 16px 0 32px;
+}
+.section {
+  margin-top: 28px;
+}
+.section:first-child {
+  margin-top: 0;
+}
+.section > :not(columnview):not(.table-note):not(.full-width) {
+  margin-left: 24px;
+  margin-right: 24px;
+}
+.section-heading {
+  min-height: 34px;
+  margin-bottom: 4px;
+}
+
+/* A strip of figures */
+.strip {
+  padding: 16px 24px 18px;
+}
+.page .strip {
+  padding-top: 4px;
+}
+.strip-figure {
+  min-width: 132px;
+  margin-right: 36px;
+}
+.figure {
+  font-size: 1.4em;
+  font-weight: 600;
+}
+
+/* The bars of a network page */
+.view-bar {
+  padding: 0 24px 10px;
+}
+.filter-bar {
+  padding: 0 24px 10px;
+}
+
+/* The inspector */
+.inspector-head {
+  padding: 16px 20px 14px;
+}
+.inspector-title, .inspector-amount {
+  font-size: 1.4em;
+  font-weight: 600;
+}
+.inspector-part {
+  padding: 14px 20px;
+  box-shadow: inset 0 1px var(--hairline);
+}
+.inspector-part > .caption-heading {
+  margin-bottom: 10px;
+}
+.inspector-note {
+  padding: 0 20px 12px;
+}
+.inspector-actions {
+  padding: 10px 16px;
+  box-shadow: inset 0 1px var(--hairline);
+  background-color: var(--secondary-sidebar-bg-color);
+}
+.field {
+  margin-bottom: 10px;
+}
+.field:last-child {
+  margin-bottom: 0;
+}
+.entries {
+  margin-top: 2px;
+}
+.invoice {
+  padding-top: 4px;
+}
+.invoice separator {
+  margin: 2px 0;
+}
+
+/* The status bar */
+.statusbar {
+  min-height: 28px;
+  padding: 0 12px 0 16px;
+  font-size: 0.85em;
+  background-color: var(--sidebar-bg-color);
+  box-shadow: inset 0 1px var(--hairline);
+}
+.units {
+  ---group-padding: 1px;
+  background: none;
+}
+.units > toggle {
+  min-height: 20px;
+  min-width: 0;
+  padding: 0 8px;
+  font-weight: 400;
+}
+.units > toggle:checked {
+  font-weight: 600;
+}
+
+/* The chart of the months */
+.chart {
+  margin: 0 24px 16px;
+}
+.chart-area {
+  min-height: 112px;
+  box-shadow: inset 0 -1px var(--hairline);
+}
+.bar {
+  border-radius: 2px 2px 0 0;
+}
+.chart-line {
+  min-height: 1px;
+  background-color: var(--hairline);
+}
+.bar.bar-in { background-color: var(--accent-bg-color); }
+.bar.bar-out { background-color: var(--bar-out); }
+
+/* Forms */
+.form-table-titles {
+  padding-bottom: 6px;
+  box-shadow: inset 0 -1px var(--hairline);
+}
+.form-table-row {
+  padding: 8px 0;
+  box-shadow: inset 0 -1px var(--hairline);
+}
+.add-row {
+  margin-top: 8px;
+}
+.form-name {
+  min-height: 34px;
+}
+.command {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, currentColor 5%, transparent);
+}
+.report-kind {
+  margin-bottom: 4px;
+}
+.suggestions {
+  background: none;
+}
+
+/* Dialogs */
+.dialog-form {
+  padding: 12px 24px 24px;
+}
+.warning-note {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, var(--waiting-mark) 14%, transparent);
+}
+.receive-address-box {
+  padding: 16px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+/* The portfolio switcher */
+.switcher-body {
+  padding: 8px 4px 4px;
+}
+.switcher-table {
+  background: none;
+}
+.switcher-table > row {
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.switcher-wallet {
+  margin-top: 8px;
+}
+
+/* A button in a row of a table stays within the height of the row */
+button.small-button {
+  min-height: 24px;
+  padding: 2px 10px;
+}
+
+/* The section titles of the navigation, smaller than its items */
+sidebar .heading {
+  font-size: 0.85em;
+  color: color-mix(in srgb, currentColor 58%, transparent);
+}
+
+/* The filter of a ledger: lighter than the view switcher above it */
+.filter-bar toggle-group {
+  background: none;
+}
+.filter-bar toggle-group > toggle {
+  font-weight: 400;
+}
+.filter-bar toggle-group > toggle:checked {
+  background-color: color-mix(in srgb, currentColor 9%, transparent);
+  box-shadow: none;
+  font-weight: 600;
+}
+
+/* The dialog that signs: what it signs above, the secrets below */
+.dialog-review {
+  padding-bottom: 8px;
+}
+.dialog-secrets {
+  padding-top: 16px;
+  box-shadow: inset 0 1px var(--hairline);
+}
