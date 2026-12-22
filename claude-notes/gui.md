@@ -16,10 +16,19 @@ prototypes show invented data (`src/mock.rs`) and do not run `hw`.
 - `HW_GUI_SCREENSHOTS=DIR` makes a prototype show each screen, write it to a
   PNG in DIR and quit (`src/ui/screenshots.rs`). Run it on Xvfb, never on the
   desktop of the user, whose `WAYLAND_DISPLAY` is set: in `gui/`,
-  `env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a -s "-screen 0 1400x900x24" cargo run -p hw-gui-prototype1`.
+  `env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a -s "-screen 0 1400x900x24" cargo run -p CRATE`
+  (`hw-gui-prototype1`, `hw-gui-prototype2`).
 - On the Broadway backend, dialogs are missing from the captures: use Xvfb.
 - A popover captures as a square panel at the left edge of the window. The
   app shows it normally: the capture is wrong, not the layout.
+
+## Layout
+
+- An `AdwBreakpoint` of a window or `AdwBreakpointBin` applies one at a time:
+  the narrower one must repeat every setter of the wider one, or the wider
+  one's changes come back below it.
+- "GtkBox exceeds AdwBreakpointBin width" on stderr: a page is wider than
+  its pane at some width. Fold or drop columns at a breakpoint.
 
 ## Style
 

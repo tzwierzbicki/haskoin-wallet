@@ -1,0 +1,21 @@
+/* The colours of the dark style, over style.css */
+
+:root {
+  --accent-bg-color: #1b8b95;
+  --accent-fg-color: #ffffff;
+  --accent-color: #6fd0d8;
+  --window-bg-color: #1f1f21;
+  --view-bg-color: #1f1f21;
+  --headerbar-bg-color: #1f1f21;
+  --headerbar-backdrop-color: #1f1f21;
+  --sidebar-bg-color: #18181a;
+  --sidebar-backdrop-color: #18181a;
+  --secondary-sidebar-bg-color: #242427;
+  --secondary-sidebar-backdrop-color: #242427;
+  --waiting-text: #f0b543;
+  --waiting-mark: #f0b543;
+  --bar-out: #6b6b72;
+  /* A dark surface needs more of the accent for the same tint */
+  --row-selected: color-mix(in srgb, var(--accent-bg-color) 24%, transparent);
+  --row-selected-hover: color-mix(in srgb, var(--accent-bg-color) 30%, transparent);
+}

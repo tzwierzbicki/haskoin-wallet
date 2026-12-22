@@ -1,0 +1,16 @@
+[package]
+name = "hw-gui-prototype2"
+version = "0.1.0"
+description = "The second prototype of a desktop app for hw: the ledger, the look of accounting software, on invented data"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hw-gui-prototype2"
+path = "src/main.rs"
+
+[dependencies]
+gtk.workspace = true
+adw.workspace = true
+qrcode.workspace = true
