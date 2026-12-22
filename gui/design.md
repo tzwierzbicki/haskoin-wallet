@@ -2,7 +2,7 @@
 
 Status: draft, at the prototype stage (December 2026). This page records the
 decisions about the desktop app of `hw` and the reasons for them. The
-prototype in this folder shows the screens with invented data: it does not
+prototypes in this folder show the screens with invented data: they do not
 run `hw` yet.
 
 ## What the GUI is
@@ -105,8 +105,9 @@ What we reject:
 
 ## The structure of the program
 
-The prototype starts the structure that the real GUI keeps. The views stay;
-the invented data gives way to the answers of `hw`.
+Each prototype starts the structure that the real GUI keeps. The views
+stay; the invented data gives way to the answers of `hw`. The paths below
+are in the folder of a prototype.
 
 - `src/model.rs`: the data the screens show, as plain types. Later, the
   types of the JSON answers of `hw`. Pure code.
@@ -123,46 +124,21 @@ Later, `src/hw/` holds the client of `hw`: it runs a command, passes the
 secrets on stdin, reads the questions and the progress, and decodes the
 answer. It is the only IO part that touches `hw`, and it stays small.
 
-## The look and feel
+## The prototypes
 
-The brief: modern, smart and fun to use.
+Each prototype is a crate of the Cargo workspace in this folder, with
+invented data and no call to `hw`. Each tries a look for the same screens:
 
-- **Modern.** libadwaita and the GNOME guidelines: a sidebar that folds on a
-  narrow window, header bars, cards, toasts with Undo, light and dark styles.
-  Amounts use figures of one width, so the columns line up.
-- **Smart.** The overview says what needs the user: a transaction that waits
-  for a signature, transactions without a tag, a wallet not synced for days.
-  Each comes with the button that does it. The send screen offers contacts as
-  you type, and the fee rates of recent blocks (`fees`) as three choices.
-  Before signing, it shows the transaction as `hw` shows it.
-- **Fun.** A click on an amount changes the unit (btc, bit, sat). The balance
-  chart follows the payments. Tags have their colours. The logo of `hw`, the
-  bits of h and w in cyan, gives the app its colour. A payment sent ends on a
-  short animation.
-- **Safe.** The mnemonic and the passphrase are typed in a dialog, hidden,
-  and are never kept. A command that cannot be undone says so before the
-  user confirms, in the words of `hw`.
+- `prototype1/`: cards, large figures and a friendly look ("modern, smart
+  and fun"). Kept for its ideas.
 
-## The screens of the prototype
-
-- **Overview**: the balance, by network; what needs attention; a chart of the
-  balance; the last transactions.
-- **Activity**: the transactions by day, with a search and filters (incoming,
-  outgoing, pending, without a tag, by tag). A transaction opens its details,
-  with the actions that fit it: sign, export, delete, bump the fee.
-- **Send**: recipients and amounts, then the fee rate, then the review and
-  the mnemonic, or a file for an offline computer.
-- **Receive**: a new address with its QR code, label and tags.
-- **Coins**: the coins, with a switch to lock each one.
-- **Contacts**, **Tags**: the address book and the tags.
-- **Preferences**: the unit, the networks shown, the server of each network.
-- The **portfolio switcher** at the top of the sidebar, and the **sync** at
-  its bottom, with its progress and an example of a question of `hw`.
+Each one's `README.md` describes its look and its screens.
 
 ## Open questions
 
-- The name of the app and its application id. The prototype uses
-  "Haskoin Wallet" and `com.haskoin.Wallet` as working choices.
+- The name of the app and its application id. The prototypes use
+  "Haskoin Wallet" and `com.haskoin.Wallet.PrototypeN` as working choices:
+  each prototype has its own id, so that both can run at the same time.
 - Whether the GUI lives in this repository for good, and how it is packaged
   (a Debian package, a Flatpak).
 - The setup on a first run, and the offline computer: a GUI that only signs.

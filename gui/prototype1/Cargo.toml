@@ -1,0 +1,16 @@
+[package]
+name = "hw-gui-prototype1"
+version = "0.1.0"
+description = "The first prototype of a desktop app for hw: cards and a friendly look, on invented data"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hw-gui-prototype1"
+path = "src/main.rs"
+
+[dependencies]
+gtk.workspace = true
+adw.workspace = true
+qrcode.workspace = true
