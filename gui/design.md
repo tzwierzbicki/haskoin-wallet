@@ -71,9 +71,89 @@ The prototype does not need these. The real GUI does. Each is a change to
    answers, so a change to one can break it. They need a written description
    and a rule for changes. Before the release of 0.10, the JSON words can
    still change freely.
+5. **A command that waits for a change** (`hw wait --json`, see [How the GUI
+   learns that the wallet changed](#how-the-gui-learns-that-the-wallet-changed)),
+   and the route of haskoin-indexer behind it. It must not hold the lock of
+   the database while it waits (point 1), or no other command could run
+   beside it. When it ends without a change, its answer says why: the indexer
+   stopped, does not answer, or is still in its first sync, whose progress
+   `hw indexerstatus` gives. The GUI then knows whether to wait again, to
+   show the progress or to show an error.
 
 Secrets need no change: `hw` reads them on stdin, one line each, and that
 works through a pipe.
+
+## How the GUI learns that the wallet changed
+
+`hw` runs, answers and exits, so it always reads the state of the moment.
+The GUI stays open: it must learn that a payment came in, without a sync
+every few seconds.
+
+Decided:
+
+- **The sync stays as it is.** It compares states: `hw` asks the balances of
+  all its addresses and looks closer at those that changed. A sync repairs
+  whatever an earlier one missed, so there is no list of events to keep, to
+  number or to ask for again. A notice only says when to sync; it carries no
+  data of the wallet.
+- **The GUI talks to `hw` alone**, here too. It runs a command that waits,
+  such as `hw wait --json` (a working name), which ends when the wallet has
+  changed. Then it runs `hw sync --json`, and waits again. `hw` knows how to
+  reach the indexer; the GUI does not.
+- **The one who wants to know asks.** The GUI runs `hw`, and `hw` asks the
+  indexer. The indexer never calls `hw` or the GUI: it would be a dependency
+  in a circle.
+- **Only what touches the wallet is a change.** That is a transaction of the
+  wallet that is new, in the mempool or in a block, that moves from the
+  mempool into a block, that disappears (replaced, for example), or whose
+  block another one replaces. A block with nothing for the wallet is no
+  change.
+
+```
+GUI ── hw wait --json ──▶ hw ── GET /notify-me?seen=TOKEN ──▶ indexer of hw
+                                                              (waits for a change)
+GUI ◀──── "changed" ───── hw ◀──────── the new token ──────── indexer of hw
+GUI ── hw sync --json ──▶ hw ── the questions of any sync ──▶ indexer of hw
+```
+
+Proposed, for the indexer of `hw` (wallet mode of haskoin-indexer, which
+knows the addresses of the wallet):
+
+- **A token names a state of the wallet**, not an event: for example a hash
+  of the wallet's transactions, each with its block or as unconfirmed. `hw`
+  sends the last token that it knows. If the state is another one, the answer
+  comes at once; if not, the indexer holds the request until something
+  changes, or gives the same token after about 30 seconds, and `hw` asks
+  again.
+- **So nothing is missed.** After a lost connection, a computer that slept or
+  a restart of the indexer, the first question finds that the token is
+  another one. The indexer remembers nothing about who asks.
+- **`hw` keeps the token of its last sync** in its database, and takes it
+  before the sync asks its first question, as it does with the best block. A
+  change during the sync then causes one more sync. A change while the GUI was
+  closed ends the first `hw wait` at once, so a start is no special case.
+- **It is plain HTTP**, a request that is answered late, with no WebSocket.
+  The path `/notify-me` is a working name.
+
+What follows for the screens:
+
+- **Confirmations grow without a notice.** The GUI computes them from the
+  height of the transaction and the best height, and needs no sync for it. It
+  asks for the best height from time to time while it shows such a number.
+- **A quiet wallet is not out of date.** Its last sync may be hours old and
+  still show everything. The status bar of the prototypes says "Synced 2
+  minutes ago"; it must also say whether the GUI is waiting for changes.
+
+What we reject:
+
+- Events that carry the changes. A client that missed one must notice it and
+  ask for it again, so the server must keep them and number them.
+- The way of the Electrum protocol, where a wallet subscribes to each address
+  and gets a fingerprint of its history at each change. It compares states
+  too, but the server keeps the addresses of each connection. That is made
+  for servers with the wallets of many people; the indexer of `hw` already
+  knows the only wallet that it serves.
+- An indexer that runs `hw sync` itself: see the circle above.
 
 ## Language and toolkit
 
@@ -144,3 +224,13 @@ Each one's `README.md` describes its look and its screens.
 - Whether the GUI lives in this repository for good, and how it is packaged
   (a Debian package, a Flatpak).
 - The setup on a first run, and the offline computer: a GUI that only signs.
+- `hw wait` on a network whose server is a haskoin-store and not the indexer
+  of `hw`: it has no such route. The GUI could sync at an interval there, or
+  offer the button alone.
+- `hw wait` with several networks, each with its own indexer: one command
+  that waits on all of them and names the one that changed, or one command
+  for each network.
+- Where the GUI reads the best height for the confirmations: `hw
+  indexerstatus` has the block of the index, for a network with an indexer. A
+  mined coin that reaches its 100 confirmations also becomes spendable
+  without a notice, and `hw` counts that at its next sync.
