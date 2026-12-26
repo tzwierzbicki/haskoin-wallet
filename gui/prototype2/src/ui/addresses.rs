@@ -47,7 +47,7 @@ fn rows(app: &App, network: Network) -> Vec<Row> {
 pub fn view(app: &Rc<App>, network: Network) -> TabView {
     let table = Table::new(rows(app, network), true);
     let unit = app.unit();
-    table.column("Path", Width::Fixed(116), Align::Start, |row: &Row| {
+    let path = table.column("Path", Width::Fixed(116), Align::Start, |row: &Row| {
         Cell::text(&row.address.path).mono()
     });
     table.column("Address", Width::Fixed(162), Align::Start, |row: &Row| {
@@ -108,7 +108,7 @@ pub fn view(app: &Rc<App>, network: Network) -> TabView {
     );
     TabView {
         view,
-        leaving: vec![(TABLES_NARROW, tags)],
+        leaving: vec![(TABLES_NARROW, tags), (710, path)],
     }
 }
 

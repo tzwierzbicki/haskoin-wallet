@@ -30,7 +30,7 @@ pub fn inspect(app: &Rc<App>, id: &str) {
     body.append(&inspector_part("Entries", &entries(app, &tx)));
     app.set_selected_tx(Some(id));
     let title = if tx.status.is_pending() {
-        "Pending Transaction"
+        "Pending"
     } else {
         "Transaction"
     };

@@ -45,6 +45,15 @@ impl Tour {
         window::set_style("light");
         wait(800).await;
         self.shoot("01-summary").await;
+        if let Some(breakdown) = app
+            .page_state()
+            .and_then(|s| s.downcast::<gtk::Expander>().ok())
+        {
+            breakdown.set_expanded(true);
+            self.shoot("01-summary-balances").await;
+            breakdown.set_expanded(false);
+            wait(100).await;
+        }
         self.scroll_to_end();
         self.shoot("01-summary-activity").await;
         self.network_views().await;
@@ -102,6 +111,27 @@ impl Tour {
         self.shoot("23-narrow-transactions").await;
         app.reveal_details();
         self.shoot("24-narrow-inspector").await;
+        self.compact().await;
+    }
+
+    /// The smallest window must still offer review and export when
+    /// both side panes are folded.
+    async fn compact(&self) {
+        let app = &self.app;
+        app.panes.fold_inspector();
+        app.window.set_default_size(640, 480);
+        wait(400).await;
+        app.show(Page::Summary);
+        self.shoot("26-compact-summary").await;
+        app.ledger.borrow_mut().tab = Tab::Coins;
+        app.show(Page::Network(Network::Btc));
+        app.focus_search();
+        self.shoot("27-compact-search").await;
+        self.payment("28-compact-payment", false).await;
+        app.reveal_details();
+        self.shoot("28-compact-totals").await;
+        app.show(Page::Reports);
+        self.shoot("29-compact-reports").await;
     }
 
     /// The ledger of Bitcoin with a transaction selected, a pending one,

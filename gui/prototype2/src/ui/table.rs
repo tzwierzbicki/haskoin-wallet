@@ -373,3 +373,43 @@ pub fn tag_cell(name: Option<&str>, class: Option<&'static str>, more: usize) ->
 pub fn escape(text: &str) -> String {
     glib::markup_escape_text(text).to_string()
 }
+
+/// A table or a set of tabs in a bin that leaves out columns as it narrows. One breakpoint
+/// applies at a time, the last that fits: each one, from the widest to the
+/// narrowest, leaves out the columns of the wider ones too.
+pub fn responsive(
+    content: &impl IsA<gtk::Widget>,
+    leaving: &[(i32, gtk::ColumnViewColumn)],
+) -> adw::BreakpointBin {
+    let bin = adw::BreakpointBin::builder()
+        .width_request(600)
+        .height_request(300)
+        .child(content)
+        .build();
+    let mut widths: Vec<i32> = leaving.iter().map(|(width, _)| *width).collect();
+    widths.sort_unstable_by(|a, b| b.cmp(a));
+    widths.dedup();
+    for width in widths {
+        let columns: Vec<_> = leaving
+            .iter()
+            .filter(|(below, _)| *below >= width)
+            .map(|(_, column)| column.clone())
+            .collect();
+        leave_out(&bin, width, &columns);
+    }
+    bin
+}
+
+/// Hide columns while the page is narrower than `width` pixels
+fn leave_out(bin: &adw::BreakpointBin, width: i32, columns: &[gtk::ColumnViewColumn]) {
+    let condition = adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        f64::from(width - 1),
+        adw::LengthUnit::Px,
+    );
+    let breakpoint = adw::Breakpoint::new(condition);
+    for column in columns {
+        breakpoint.add_setter(column, "visible", Some(&false.to_value()));
+    }
+    bin.add_breakpoint(breakpoint);
+}

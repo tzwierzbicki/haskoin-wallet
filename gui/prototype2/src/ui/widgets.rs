@@ -163,7 +163,8 @@ fn figure_cell(figure: &Figure) -> gtk::Box {
         unit.set_valign(gtk::Align::Baseline);
         value.append(&unit);
     }
-    let cell = vbox(2);
+    let cell = vbox(5);
+    cell.set_hexpand(figure.unit.is_some());
     cell.add_css_class("strip-figure");
     cell.append(&label(figure.caption, &["caption", "dim-label"]));
     cell.append(&value);
@@ -174,7 +175,7 @@ fn figure_cell(figure: &Figure) -> gtk::Box {
 pub fn amount(sat: u64, unit: Unit, network: Network) -> gtk::Label {
     let name = escape(format::unit_name(unit, network));
     let text = format!(
-        "{} <span alpha=\"58%\">{name}</span>",
+        "{} <span alpha=\"75%\">{name}</span>",
         format::figure_markup(sat, unit)
     );
     markup(&text, &["numeric"])
@@ -323,7 +324,11 @@ pub fn status_mark(status: Status) -> Option<&'static str> {
 /// A status in words, with its mark
 pub fn status_line(status: Status) -> gtk::Box {
     let line = hbox(8);
-    if let Some(class) = status_mark(status) {
+    if matches!(status, Status::Confirmed(_)) {
+        let confirmed = gtk::Image::from_icon_name("object-select-symbolic");
+        confirmed.add_css_class("accent");
+        line.append(&confirmed);
+    } else if let Some(class) = status_mark(status) {
         line.append(&mark(class));
     }
     let classes: &[&str] = if status.is_pending() {
@@ -424,4 +429,44 @@ pub fn empty_state(title: &str, description: &str) -> gtk::Widget {
         .vexpand(true)
         .build()
         .upcast()
+}
+
+/// One drawing for the small network symbols in the navigation and
+/// summary. Draw the strokes so they are independent of font coverage.
+pub fn network_icon(network: Network) -> gtk::gdk::Paintable {
+    let snapshot = gtk::Snapshot::new();
+    let cr = snapshot.append_cairo(&gtk::graphene::Rect::new(0., 0., 24., 24.));
+    let angle = match network {
+        Network::Btc => {
+            cr.set_source_rgb(0.96, 0.57, 0.10);
+            0.24
+        }
+        Network::Bch => {
+            cr.set_source_rgb(0.04, 0.71, 0.55);
+            -0.24
+        }
+    };
+    let fill = cr.source();
+    cr.translate(12., 12.);
+    cr.arc(0., 0., 12., 0., std::f64::consts::TAU);
+    cr.fill().ok();
+    cr.rotate(angle);
+    cr.set_source_rgb(1., 1., 1.);
+    for x in [-2.5, 0.5] {
+        cr.rectangle(x, -8., 1.4, 16.);
+    }
+    cr.rectangle(-5., -6., 6., 12.);
+    cr.fill().ok();
+    cr.move_to(1., -6.);
+    cr.curve_to(6., -6., 6., -1.5, 3.5, -0.5);
+    cr.curve_to(7., 0., 6., 6., 1., 6.);
+    cr.fill().ok();
+    cr.set_source(&fill).ok();
+    for y in [-4., 1.] {
+        cr.move_to(-1.5, y);
+        cr.curve_to(3.5, y - 0.4, 3.5, y + 3.4, -1.5, y + 3.);
+        cr.fill().ok();
+    }
+    drop(cr);
+    snapshot.to_paintable(None).expect("a network symbol")
 }

@@ -67,7 +67,7 @@ pub fn view(app: &Rc<App>, network: Network) -> TabView {
     let path = table.column("Path", Width::Fixed(108), Align::Start, |row: &Row| {
         Cell::text(&row.coin.path).mono()
     });
-    table.column(
+    let confirmations = table.column(
         "Confirmations",
         Width::Fixed(120),
         Align::End,
@@ -122,7 +122,11 @@ pub fn view(app: &Rc<App>, network: Network) -> TabView {
     );
     TabView {
         view,
-        leaving: vec![(TABLES_NARROW, path), (TABLES_NARROW, tag)],
+        leaving: vec![
+            (TABLES_NARROW, path),
+            (TABLES_NARROW, tag),
+            (690, confirmations),
+        ],
     }
 }
 

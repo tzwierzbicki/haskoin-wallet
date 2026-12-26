@@ -8,7 +8,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 
 use super::widgets::{Figure, hbox, spacer, strip, vbox};
-use super::{App, View, addresses, coins, transactions};
+use super::{App, View, addresses, coins, table, transactions};
 use crate::figures;
 use crate::model::Network;
 
@@ -58,7 +58,8 @@ pub struct TabView {
 pub fn page(app: &Rc<App>, network: Network) -> View {
     let search = gtk::SearchEntry::builder()
         .placeholder_text("Search transactions")
-        .width_chars(22)
+        .width_chars(18)
+        .valign(gtk::Align::Center)
         .build();
     search.set_tooltip_text(Some("Search by description, tag, address or id (Ctrl+F)"));
     let tabs = [
@@ -81,40 +82,21 @@ pub fn page(app: &Rc<App>, network: Network) -> View {
     content.append(&network_strip(app, network));
     content.append(&bar);
     content.append(&stack);
-    let bin = narrowing(&tabs, &content);
+    let leaving: Vec<_> = tabs.iter().flat_map(|t| t.leaving.clone()).collect();
+    let bin = table::responsive(&content, &leaving);
 
     let tab = app.ledger.borrow().tab;
     stack.set_visible_child_name(tab.name());
     search.set_visible(tab == Tab::Transactions);
     follow_tab(app, &stack, &search);
     let mut view = View::new(&bin, network.chain());
-    view.search = Some(search);
+    let pages = stack.clone();
+    view.search = Some(Box::new(move || {
+        pages.set_visible_child_name(Tab::Transactions.name());
+        search.grab_focus();
+    }));
     delegate(&mut view, tabs.map(|t| t.view), stack);
     view
-}
-
-/// The page in a bin that leaves out columns as it narrows. One breakpoint
-/// applies at a time, the last that fits: each one, from the widest to the
-/// narrowest, leaves out the columns of the wider ones too.
-fn narrowing(tabs: &[TabView], content: &gtk::Box) -> adw::BreakpointBin {
-    let bin = adw::BreakpointBin::builder()
-        .width_request(600)
-        .height_request(300)
-        .child(content)
-        .build();
-    let leaving: Vec<_> = tabs.iter().flat_map(|t| t.leaving.clone()).collect();
-    let mut widths: Vec<i32> = leaving.iter().map(|(width, _)| *width).collect();
-    widths.sort_unstable_by(|a, b| b.cmp(a));
-    widths.dedup();
-    for width in widths {
-        let columns: Vec<_> = leaving
-            .iter()
-            .filter(|(below, _)| *below >= width)
-            .map(|(_, column)| column.clone())
-            .collect();
-        leave_out(&bin, width, &columns);
-    }
-    bin
 }
 
 /// The tab shown, as one of `Tab::ALL`
@@ -154,20 +136,6 @@ fn delegate(view: &mut View, views: [View; 3], stack: adw::ViewStack) {
     view.inspect = Box::new(move || (inspect[shown()].inspect)());
     view.selected = Box::new(move || (selected[again()].selected)());
     view.select = Box::new(move |key| select.iter().any(|v| (v.select)(key)));
-}
-
-/// Hide columns while the page is narrower than `width` pixels
-fn leave_out(bin: &adw::BreakpointBin, width: i32, columns: &[gtk::ColumnViewColumn]) {
-    let condition = adw::BreakpointCondition::new_length(
-        adw::BreakpointConditionLengthType::MaxWidth,
-        f64::from(width - 1),
-        adw::LengthUnit::Px,
-    );
-    let breakpoint = adw::Breakpoint::new(condition);
-    for column in columns {
-        breakpoint.add_setter(column, "visible", Some(&false.to_value()));
-    }
-    bin.add_breakpoint(breakpoint);
 }
 
 /// Total, Spendable, Unspendable, Coins

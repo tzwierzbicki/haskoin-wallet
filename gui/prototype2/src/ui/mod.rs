@@ -63,7 +63,7 @@ pub struct View {
     /// Select the row of a key, and say whether there is one
     pub select: Box<dyn Fn(&str) -> bool>,
     /// The search of the page, which Ctrl+F focuses
-    pub search: Option<gtk::SearchEntry>,
+    pub search: Option<Box<dyn Fn()>>,
     /// Update the page in place after a change of unit, instead of
     /// building it again: a form keeps what was typed in it
     pub update: Option<Box<dyn Fn()>>,
@@ -258,7 +258,11 @@ impl App {
 
     /// Build a page and show it, with the details of its selection
     pub fn show(self: &Rc<Self>, page: Page) {
-        self.page.set(page);
+        if self.page.replace(page) != page {
+            self.panes.fold_inspector();
+        }
+        self.panes
+            .new_payment_available(self.payment_network().is_some());
         let view = self.build_page(page);
         self.panes.show_page(page, &view);
         *self.view.borrow_mut() = Some(view);
@@ -336,8 +340,9 @@ impl App {
 
     /// Focus the search of the page, if it has one
     pub fn focus_search(&self) {
-        if let Some(search) = self.view.borrow().as_ref().and_then(|v| v.search.clone()) {
-            search.grab_focus();
+        if let Some(search) = self.view.borrow().as_ref().and_then(|v| v.search.as_ref()) {
+            self.panes.fold_inspector();
+            search();
         }
     }
 

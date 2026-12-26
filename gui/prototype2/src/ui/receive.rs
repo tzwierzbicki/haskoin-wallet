@@ -28,7 +28,7 @@ pub fn present(app: &Rc<App>) {
     let tag = choice("No tag", &tag_names);
     tag.set_halign(gtk::Align::Start);
 
-    let content = vbox(20);
+    let content = vbox(16);
     content.add_css_class("dialog-form");
     content.append(&form(&[
         ("Network", network.upcast()),
@@ -39,9 +39,14 @@ pub fn present(app: &Rc<App>) {
         ("Label", label_entry.upcast()),
         ("Tag", tag.upcast()),
     ]));
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .child(&content)
+        .build();
     let view = adw::ToolbarView::new();
     view.add_top_bar(&adw::HeaderBar::new());
-    view.set_content(Some(&content));
+    view.set_content(Some(&scroll));
     adw::Dialog::builder()
         .title("Receive")
         .content_width(560)
@@ -79,12 +84,21 @@ fn follow_choices(
     account: &gtk::DropDown,
     shown: &gtk::Box,
 ) {
-    let (weak, choices) = (Rc::downgrade(app), (network.clone(), account.clone()));
-    let shown = shown.clone();
+    let app = Rc::downgrade(app);
+    let (network_widget, account_widget, address_box) =
+        (network.downgrade(), account.downgrade(), shown.downgrade());
     let follow = Rc::new(move |network_changed: bool| {
-        let Some(app) = weak.upgrade() else { return };
-        let (network, account) = &choices;
-        let chosen = networks[network.selected() as usize];
+        let (Some(app), Some(network), Some(account), Some(shown)) = (
+            app.upgrade(),
+            network_widget.upgrade(),
+            account_widget.upgrade(),
+            address_box.upgrade(),
+        ) else {
+            return;
+        };
+        let Some(&chosen) = networks.get(network.selected() as usize) else {
+            return;
+        };
         let kinds = chosen.kinds();
         if network_changed {
             let names: Vec<String> = kinds.iter().map(|k| kind_title(*k)).collect();
@@ -125,26 +139,27 @@ fn show_address(app: &Rc<App>, shown: &gtk::Box, network: Network, kind: Kind) {
         shown.remove(&child);
     }
     let Some(address) = unused(app, network, kind) else {
-        shown.append(&label(
-            "The prototype invents no new address here: hw would give out the next one.",
+        let empty = label(
+            "No unused address is available in this account.",
             &["dim-label"],
-        ));
+        );
+        empty.set_wrap(true);
+        shown.append(&empty);
         return;
     };
     let text = vbox(8);
     text.set_valign(gtk::Align::Center);
-    text.append(&label("Address", &["caption", "dim-label"]));
+    text.append(&label("Receiving address", &["heading"]));
     let full = mono_label(&format::address_groups(&address.address));
     full.add_css_class("receive-address");
     text.append(&full);
-    let line = hbox(8);
-    line.append(&label(
-        &format!("Path {}", address.path),
-        &["dim-label", "monospace"],
-    ));
-    text.append(&line);
+    let path = vbox(2);
+    path.append(&label("Derivation path", &["caption", "dim-label"]));
+    path.append(&mono_label(&address.path));
+    text.append(&path);
     let copy = copy_button(app, &address.address, "address");
     copy.remove_css_class("flat");
+    copy.add_css_class("suggested-action");
     copy.set_halign(gtk::Align::Start);
     copy.set_child(Some(
         &adw::ButtonContent::builder()
@@ -153,9 +168,11 @@ fn show_address(app: &Rc<App>, shown: &gtk::Box, network: Network, kind: Kind) {
             .build(),
     ));
     text.append(&copy);
-    let card = hbox(24);
-    card.add_css_class("receive-address-box");
-    card.append(&qr_code(&address.address, 176));
-    card.append(&text);
-    shown.append(&card);
+    let details = hbox(20);
+    details.add_css_class("receive-address-box");
+    let qr = qr_code(&address.address, 156);
+    qr.set_valign(gtk::Align::Center);
+    details.append(&qr);
+    details.append(&text);
+    shown.append(&details);
 }

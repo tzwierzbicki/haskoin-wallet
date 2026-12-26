@@ -20,6 +20,7 @@ impl Inspector {
     /// An empty inspector
     pub fn new() -> Inspector {
         let title = label("", &["heading"]);
+        title.add_css_class("pane-title");
         title.set_ellipsize(gtk::pango::EllipsizeMode::End);
         let close = gtk::Button::builder()
             .icon_name("sidebar-show-right-symbolic")
@@ -58,6 +59,7 @@ impl Inspector {
             self.actions.remove(&child);
         }
         for action in actions {
+            action.set_hexpand(true);
             self.actions.append(action);
         }
         self.actions.set_visible(!actions.is_empty());

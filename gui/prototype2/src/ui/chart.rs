@@ -51,7 +51,6 @@ pub fn monthly(months: &[MonthFigures], unit: Unit, network: Network) -> gtk::Bo
     layers.attach(&plot, 0, 0, 1, 1);
     let chart = vbox(8);
     chart.add_css_class("chart");
-    chart.append(&legend());
     chart.append(&layers);
     chart
 }
@@ -83,7 +82,8 @@ fn bar_height(value: u64, scale: u64) -> i32 {
     (value as f64 / scale as f64 * HEIGHT).round() as i32
 }
 
-fn legend() -> gtk::Box {
+/// Key for the two series, beside the network selector.
+pub fn legend() -> gtk::Box {
     let legend = hbox(16);
     legend.set_halign(gtk::Align::End);
     for (class, name) in [("bar-in", "Incoming"), ("bar-out", "Outgoing")] {

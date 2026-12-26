@@ -8,8 +8,8 @@ use std::rc::{Rc, Weak};
 use adw::prelude::*;
 
 use super::widgets::{
-    button, choice, copy_button, form, hbox, inspector_head, inspector_part, label, markup,
-    mono_label, scrolled_page, section, vbox,
+    button, choice, form, hbox, inspector_head, inspector_part, label, markup, mono_label,
+    scrolled_page, section, vbox,
 };
 use super::{App, View};
 use crate::figures::{self, Period};
@@ -30,6 +30,8 @@ struct Form {
     tag_names: Vec<String>,
     holder: gtk::Entry,
     command: gtk::Label,
+    copy: gtk::Button,
+    date_error: gtk::Label,
     /// The period and the day, each a row of the form shown for the kinds
     /// it fits
     period: gtk::Box,
@@ -41,7 +43,9 @@ pub fn page(app: &Rc<App>) -> View {
     let form = Form::new(app);
     let sections = [form.kind_choice(), form.fields(), form.command_section()];
     let mut view = View::new(&scrolled_page(&sections), "Reports");
+    let update = form.clone();
     view.inspect = Box::new(move || form.show_contents());
+    view.update = Some(Box::new(move || update.show_contents()));
     view
 }
 
@@ -53,8 +57,9 @@ impl Form {
         let entry = |time: Time| {
             gtk::Entry::builder()
                 .text(format::iso_date(time))
-                .width_chars(11)
-                .max_width_chars(11)
+                .width_chars(12)
+                .max_width_chars(12)
+                .placeholder_text("YYYY-MM-DD")
                 .css_classes(["numeric"])
                 .build()
         };
@@ -67,15 +72,20 @@ impl Form {
             entry(to),
             entry(last),
         );
-        let period = hbox(10);
+        preset.set_halign(gtk::Align::Start);
+        let period = vbox(10);
         period.append(&preset);
-        period.append(&label("from", &["dim-label"]));
-        period.append(&from);
-        period.append(&label("to", &["dim-label"]));
-        period.append(&to);
+        let dates = hbox(12);
+        dates.append(&date_field("Start date", &from));
+        dates.append(&date_field("End date", &to));
+        period.append(&dates);
         let day = hbox(10);
         day.append(&date);
-        day.append(&label("at the end of the day", &["dim-label"]));
+        let end_of_day = label("Balance at the end of this day", &["dim-label"]);
+        end_of_day.set_wrap(true);
+        day.append(&end_of_day);
+        let date_error = label("", &["waiting"]);
+        date_error.set_wrap(true);
         let form = Rc::new_cyclic(|me| Form {
             app: Rc::downgrade(app),
             me: me.clone(),
@@ -92,6 +102,16 @@ impl Form {
                 .hexpand(true)
                 .build(),
             command: mono_label(""),
+            copy: gtk::Button::builder()
+                .child(
+                    &adw::ButtonContent::builder()
+                        .icon_name("edit-copy-symbolic")
+                        .label("Copy Command")
+                        .build(),
+                )
+                .halign(gtk::Align::Start)
+                .build(),
+            date_error,
             period,
             day,
         });
@@ -125,6 +145,14 @@ impl Form {
         }
         let changed = self.on(|form| form.changed());
         self.tag.connect_selected_notify(move |_| changed());
+        let command = self.command.downgrade();
+        let app = self.app.clone();
+        self.copy.connect_clicked(move |button| {
+            if let (Some(command), Some(app)) = (command.upgrade(), app.upgrade()) {
+                button.clipboard().set_text(&command.text());
+                app.toast("Command copied");
+            }
+        });
     }
 
     fn kind(&self) -> ReportKind {
@@ -139,7 +167,7 @@ impl Form {
         self.about.set_wrap(true);
         self.about.set_xalign(0.0);
         choice.append(&self.about);
-        section("Report", None, &choice)
+        section("Report type", None, &choice)
     }
 
     /// The fields of the form, each shown for the kinds it fits
@@ -151,36 +179,19 @@ impl Form {
             ("Tag", self.tag.clone().upcast()),
             ("Holder", self.holder.clone().upcast()),
         ]);
-        section("Options", None, &grid)
+        let content = vbox(8);
+        content.append(&grid);
+        content.append(&self.date_error);
+        section("Report options", None, &content)
     }
 
     fn command_section(&self) -> gtk::Widget {
-        let line = hbox(8);
-        self.command.set_hexpand(true);
-        // A command breaks between its words
-        self.command.set_wrap_mode(gtk::pango::WrapMode::WordChar);
         self.command.add_css_class("command");
-        line.append(&self.command);
-        let app = self.app.upgrade().expect("the app outlives its pages");
-        let copy = copy_button(&app, "", "command");
-        // The copy button copies the command of the moment
-        let command = self.command.downgrade();
-        copy.connect_clicked(move |button| {
-            if let Some(command) = command.upgrade() {
-                button.clipboard().set_text(&command.text());
-            }
-        });
-        copy.set_valign(gtk::Align::Start);
-        line.append(&copy);
-        let note = label(
-            "The command of hw that writes this file. The app runs it when you save.",
-            &["caption", "dim-label"],
-        );
-        let content = vbox(8);
-        content.append(&line);
-        content.append(&note);
+        let content = vbox(10);
+        content.append(&self.command);
+        content.append(&self.copy);
         self.changed();
-        section("Command", None, &content)
+        section("Export command", None, &content)
     }
 
     fn preset_chosen(&self) {
@@ -194,23 +205,29 @@ impl Form {
     }
 
     /// The request the form gives, if its dates read
-    fn request(&self) -> Option<Request> {
-        let app = self.app.upgrade()?;
+    fn request(&self, app: &App) -> Result<Request, &'static str> {
         let kind = self.kind();
+        let parse = |entry: &gtk::Entry| {
+            format::parse_date(&entry.text()).ok_or("Enter dates in YYYY-MM-DD format.")
+        };
         let (from, to) = if kind.has_date() {
-            let day = format::parse_date(&self.date.text())?;
+            let day = parse(&self.date)?;
             (day, day)
+        } else if kind.has_period() {
+            let (from, to) = (parse(&self.from)?, parse(&self.to)?);
+            if from > to {
+                return Err("The end date must be on or after the start date.");
+            }
+            (from, to)
         } else {
-            (
-                format::parse_date(&self.from.text())?,
-                format::parse_date(&self.to.text())?,
-            )
+            let today = app.data().now;
+            (today, today)
         };
         let tag = (self.tag.selected() as usize)
             .checked_sub(1)
             .and_then(|i| self.tag_names.get(i).cloned());
         let active = app.active();
-        Some(Request {
+        Ok(Request {
             kind,
             from,
             to,
@@ -227,12 +244,6 @@ impl Form {
         self.period.set_visible(kind.has_period());
         self.day.set_visible(kind.has_date());
         self.holder.set_visible(kind.has_holder());
-        match self.request() {
-            Some(request) => self.command.set_text(&request.command()),
-            None => self
-                .command
-                .set_text("A date reads as YYYY-MM-DD, as 2026-12-31."),
-        }
         self.show_contents();
     }
 
@@ -243,12 +254,22 @@ impl Form {
         };
         app.set_selected_tx(None);
         let body = vbox(0);
-        let request = self.request();
+        let request = self.request(&app);
+        self.command
+            .set_text(&request.as_ref().map(Request::command).unwrap_or_default());
+        self.command.set_visible(request.is_ok());
+        self.copy.set_sensitive(request.is_ok());
+        self.date_error.set_visible(request.is_err());
+        if let Err(message) = request {
+            self.date_error.set_text(message);
+        }
         let save = button("Save…", &["suggested-action"]);
-        save.set_sensitive(request.is_some());
-        let Some(request) = request else {
-            body.append(&label("The dates of the form do not read.", &["dim-label"]));
-            app.show_details("Contents", &body, &[save]);
+        save.set_sensitive(request.is_ok());
+        let Ok(request) = request else {
+            let note = label(&self.date_error.text(), &["dim-label"]);
+            note.set_wrap(true);
+            body.append(&inspector_head("Check the report dates", &note));
+            app.show_details("Report Preview", &body, &[save]);
             return;
         };
         // The name of the file wraps, so that it does not widen the inspector
@@ -260,18 +281,21 @@ impl Form {
             ReportKind::Statement => {
                 for network in networks {
                     let period = self.period(&app, &request, network);
-                    body.append(&inspector_part(network.chain(), &statement(&app, period)));
+                    body.append(&inspector_part(
+                        &network_heading(&app, network),
+                        &statement(&app, period),
+                    ));
                 }
             }
             ReportKind::Balances => {
                 for network in networks {
                     let (name, held) = self.holdings(&app, &request, network);
                     let grid = invoice(&[(&name, format::figure_markup(held, app.unit()), true)]);
-                    body.append(&inspector_part(network.chain(), &grid));
+                    body.append(&inspector_part(&network_heading(&app, network), &grid));
                 }
             }
             ReportKind::Journal | ReportKind::Sheet => {
-                body.append(&inspector_part("Every wallet", &whole_wallet(&app)));
+                body.append(&inspector_part("All wallets", &whole_wallet(&app)));
             }
         }
         let weak = Rc::downgrade(&app);
@@ -283,7 +307,7 @@ impl Form {
                 ));
             }
         });
-        app.show_details("Contents", &body, &[save]);
+        app.show_details("Report Preview", &body, &[save]);
     }
 
     /// What a balance statement holds on a network: the balance of the
@@ -315,6 +339,25 @@ impl Form {
     }
 }
 
+/// A date entry with a persistent field name.
+fn date_field(name: &str, entry: &gtk::Entry) -> gtk::Box {
+    let field = vbox(4);
+    let name = label(name, &["caption-heading", "dim-label"]);
+    name.set_mnemonic_widget(Some(entry));
+    field.append(&name);
+    field.append(entry);
+    field
+}
+
+/// Name the unit for each network's figures.
+fn network_heading(app: &App, network: Network) -> String {
+    format!(
+        "{} · {}",
+        network.chain(),
+        format::unit_name(app.unit(), network)
+    )
+}
+
 /// The opening balance, what moved, and the closing balance
 fn statement(app: &App, period: Period) -> gtk::Grid {
     let unit = app.unit();
@@ -327,9 +370,9 @@ fn statement(app: &App, period: Period) -> gtk::Grid {
             figure(period.flows.outgoing),
             false,
         ),
-        ("Closing balance", figure(period.closing), true),
         ("Fees", figure(period.flows.fees), false),
         ("Transactions", period.flows.transactions.to_string(), false),
+        ("Closing balance", figure(period.closing), true),
     ])
 }
 
@@ -341,16 +384,24 @@ fn invoice(lines: &[(&str, String, bool)]) -> gtk::Grid {
         .build();
     grid.add_css_class("invoice");
     for (row, (name, value, total)) in lines.iter().enumerate() {
+        let row = (row * 2) as i32;
         let classes: &[&str] = if *total { &["total"] } else { &[] };
         let name = label(name, classes);
+        name.set_wrap(true);
+        name.set_valign(gtk::Align::Start);
+        name.set_hexpand(true);
         let value = markup(value, &["numeric"]);
         value.set_xalign(1.0);
-        value.set_hexpand(true);
+        value.set_valign(gtk::Align::Start);
         if *total {
             value.add_css_class("total");
+            if row > 0 {
+                let rule = gtk::Separator::new(gtk::Orientation::Horizontal);
+                grid.attach(&rule, 0, row - 1, 2, 1);
+            }
         }
-        grid.attach(&name, 0, row as i32, 1, 1);
-        grid.attach(&value, 1, row as i32, 1, 1);
+        grid.attach(&name, 0, row, 1, 1);
+        grid.attach(&value, 1, row, 1, 1);
     }
     grid
 }
