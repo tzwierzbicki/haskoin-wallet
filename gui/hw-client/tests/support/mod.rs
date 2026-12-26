@@ -65,16 +65,15 @@ impl Drop for FakeHw {
     }
 }
 
+pub const ACTIVE_ARGS: &str = "showconfig --portfolio --json";
+pub const ACTIVE: &str =
+    r#"{"type":"showconfig","settings":[],"activeportfolio":{"wallet":1,"portfolio":2}}"#;
 pub const HISTORY: &str = include_str!("../fixtures/txs.json");
 pub const PENDING: &str = include_str!("../fixtures/pendingtxs.json");
 
 pub fn ledger(history: &str, pending: &str) -> FakeHw {
     FakeHw::serving(&[
-        (
-            "showconfig --portfolio --json",
-            r#"{"type":"showconfig","settings":[],"activeportfolio":{"wallet":1,"portfolio":2}}"#,
-            0,
-        ),
+        (ACTIVE_ARGS, ACTIVE, 0),
         ("txs --network btc --json", history, 0),
         ("pendingtxs --network btc --json", pending, 0),
     ])
@@ -85,4 +84,26 @@ pub fn ledger_rows() -> Vec<hw_client::Transaction> {
         .client()
         .transactions(1, 2, "btc")
         .unwrap()
+}
+
+pub const BALANCES: &str = include_str!("../fixtures/balances.json");
+pub const COINS: &str = include_str!("../fixtures/coins.json");
+
+pub fn holdings(balances: &str, coins: &str) -> FakeHw {
+    FakeHw::serving(&[
+        (ACTIVE_ARGS, ACTIVE, 0),
+        ("balances --json", balances, 0),
+        ("coins --network btc --json", coins, 0),
+    ])
+}
+
+pub fn coin_rows() -> Vec<hw_client::Coin> {
+    holdings(BALANCES, COINS)
+        .client()
+        .coins(1, 2, "btc")
+        .unwrap()
+}
+
+pub fn balances() -> std::collections::BTreeMap<String, hw_client::CoinBalance> {
+    holdings(BALANCES, COINS).client().balances(1, 2).unwrap()
 }

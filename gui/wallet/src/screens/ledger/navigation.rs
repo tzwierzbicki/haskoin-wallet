@@ -1,17 +1,34 @@
 //! Keep keyboard focus on the same record as the inspector, including
 //! when the details pane temporarily covers the register.
 
-use super::Register;
+use super::Toolbar;
 use adw::prelude::*;
 use gtk::glib;
 
-impl Register {
-    pub(super) fn connect_inspector(&self, details: &gtk::Button, close: &gtk::Button) {
+pub(super) struct Sheet {
+    pub panes: adw::OverlaySplitView,
+    pub table: gtk::ColumnView,
+    pub selection: gtk::SingleSelection,
+    pub search: gtk::SearchEntry,
+    pub focus: gtk::Widget,
+}
+
+impl Sheet {
+    pub fn show_details(&self) -> bool {
+        self.panes.is_collapsed() || self.panes.shows_sidebar() || self.selection.n_items() == 0
+    }
+
+    pub fn connect(&self, toolbar: &Toolbar, previous: Option<&Self>) {
+        self.connect_inspector(&toolbar.details, &toolbar.close);
+        self.restore(&toolbar.compact, previous);
+    }
+
+    fn connect_inspector(&self, details: &gtk::Button, close: &gtk::Button) {
         let Self {
             table,
             panes,
             selection,
-            inspector_tabs: tabs,
+            focus,
             ..
         } = self;
         panes
@@ -29,10 +46,10 @@ impl Register {
             #[weak]
             panes,
             #[weak]
-            tabs,
+            focus,
             move |_| {
                 panes.set_show_sidebar(true);
-                tabs.grab_focus();
+                focus.grab_focus();
             }
         ));
         let selection = selection.clone();
@@ -54,7 +71,7 @@ impl Register {
                 reveal(&table, true);
             }
         ));
-        let search = &self.filters.search;
+        let search = &self.search;
         search.connect_activate(glib::clone!(
             #[weak]
             table,
@@ -66,7 +83,7 @@ impl Register {
 
     fn shortcuts(&self, details: &gtk::Button, close: &gtk::Button) {
         let panes = &self.panes;
-        let search = &self.filters.search;
+        let search = &self.search;
         let keys = gtk::ShortcutController::new();
         keys.set_scope(gtk::ShortcutScope::Global);
         keys.add_shortcut(shortcut(
@@ -117,7 +134,7 @@ impl Register {
         inspector.add_controller(escape);
     }
 
-    pub(super) fn restore(&self, compact: &gtk::ToggleButton, previous: Option<&Self>) {
+    fn restore(&self, compact: &gtk::ToggleButton, previous: Option<&Self>) {
         let table = &self.table;
         compact.connect_toggled(glib::clone!(
             #[weak]
@@ -134,8 +151,8 @@ impl Register {
         if let Some(old) = previous {
             compact.set_active(old.table.has_css_class("compact"));
             let focus_row = focused(&old.table);
-            let focus_search = focused(&old.filters.search);
-            let search = self.filters.search.clone();
+            let focus_search = focused(&old.search);
+            let search = self.search.clone();
             let table = table.clone();
             // The new page needs a viewport before GTK can reveal a distant row.
             self.panes.add_tick_callback(move |_, _| {

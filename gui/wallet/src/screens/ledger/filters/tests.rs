@@ -54,7 +54,7 @@ fn pending_shows_only_pending_amounts_and_clear_restores_both_sets() {
         .find(|grid| grid.has_css_class("ledger-totals"))
         .unwrap();
     register.filters.kinds.set_active_name(Some("Pending"));
-    assert_eq!(register.selection.n_items(), 1);
+    assert_eq!(register.sheet.selection.n_items(), 1);
     assert_eq!(
         labels(&footer),
         [
@@ -91,11 +91,11 @@ fn pending_shows_only_pending_amounts_and_clear_restores_both_sets() {
 fn changing_units_preserves_the_filtered_selection_and_its_full_history_balance() {
     let rows = ledger_rows();
     let (_page, register) = view(&network(), Unit::Coin, rows.clone(), None);
-    register.selection.set_selected(1);
+    register.sheet.selection.set_selected(1);
     register.filters.search.set_text("VENDOR payment");
     register.filters.kinds.set_active_name(Some("Outgoing"));
     register.filters.tags.set_selected(1);
-    assert_eq!(register.selection.n_items(), 2);
+    assert_eq!(register.sheet.selection.n_items(), 2);
     assert_eq!(
         register.selected_id(),
         Some("a94ab55b668b0e2b42edd7d2dcead11137f4b8431d6816245da1b004f83836b1")
@@ -123,10 +123,10 @@ fn choosing_untagged_and_a_specific_tag_replaces_the_other_choice() {
     controls.tags.set_selected(1);
     controls.kinds.set_active_name(Some("Untagged"));
     assert_eq!(controls.selected_tag(), None);
-    assert_eq!(register.selection.n_items(), 1);
+    assert_eq!(register.sheet.selection.n_items(), 1);
     controls.tags.set_selected(2);
     assert_eq!(controls.kinds.active_name().as_deref(), Some("All"));
-    assert_eq!(register.selection.n_items(), 3);
+    assert_eq!(register.sheet.selection.n_items(), 3);
 }
 
 #[gtk::test]
@@ -142,10 +142,10 @@ fn a_removed_tag_stays_selected_after_refresh_until_cleared() {
         Some(register),
     );
     assert_eq!(next.filters.selected_tag().as_deref(), Some("vendor"));
-    assert_eq!(next.selection.n_items(), 0);
+    assert_eq!(next.sheet.selection.n_items(), 0);
     assert_eq!(next.selected_id(), None);
     next.filters.clear.emit_clicked();
-    assert_eq!(next.selection.n_items(), 1);
+    assert_eq!(next.sheet.selection.n_items(), 1);
 }
 
 #[gtk::test]
@@ -154,14 +154,14 @@ async fn search_can_narrow_incoming_to_no_matches_and_clear_returns_to_all() {
     let (page, register) = view(&network(), Unit::Sat, ledger_rows(), None);
     let controls = &register.filters;
     controls.kinds.set_active_name(Some("Incoming"));
-    assert_eq!(register.selection.n_items(), 1);
+    assert_eq!(register.sheet.selection.n_items(), 1);
     assert_eq!(
         register.selected_id(),
         Some("a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e")
     );
     controls.search.set_text("Workshop");
     gtk::glib::timeout_future(std::time::Duration::from_millis(300)).await;
-    assert_eq!(register.selection.n_items(), 0);
+    assert_eq!(register.sheet.selection.n_items(), 0);
     assert!(
         labels(&page)
             .iter()
@@ -169,7 +169,7 @@ async fn search_can_narrow_incoming_to_no_matches_and_clear_returns_to_all() {
     );
     assert!(!register.inspector_tabs.is_sensitive());
     controls.clear.emit_clicked();
-    assert_eq!(register.selection.n_items(), 4);
+    assert_eq!(register.sheet.selection.n_items(), 4);
     assert!(controls.search.text().is_empty());
     assert!(register.inspector_tabs.is_sensitive());
 }
@@ -181,10 +181,10 @@ fn clearing_a_search_just_after_filtering_restores_all_incoming_rows() {
     let controls = &register.filters;
     controls.search.set_text("Workshop");
     controls.kinds.set_active_name(Some("Incoming"));
-    assert_eq!(register.selection.n_items(), 0);
+    assert_eq!(register.sheet.selection.n_items(), 0);
     controls.search.set_text("");
     controls.search.emit_activate();
-    assert_eq!(register.selection.n_items(), 1);
+    assert_eq!(register.sheet.selection.n_items(), 1);
     let strip = widgets::<adw::WrapBox>(&page)
         .into_iter()
         .find(|bar| bar.has_css_class("ledger-figures"))

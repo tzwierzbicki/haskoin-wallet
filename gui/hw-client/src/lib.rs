@@ -4,6 +4,7 @@
 //! worker thread for these blocking calls. Each call waits for its subprocess
 //! to exit, and a ledger read loads the complete transaction history in memory.
 
+mod holdings;
 mod transaction;
 mod wire;
 
@@ -12,6 +13,7 @@ use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+pub use holdings::{Coin, CoinBalance, CoinLock};
 pub use transaction::{
     BlockRef, CoinHold, Contact, NonstandardInput, NonstandardOutput, OtherPortfolio, OutPoint,
     OwnInput, OwnOutput, PastGap, Pending, Rival, Spender, Tag, Transaction,
@@ -79,6 +81,13 @@ pub struct Client {
     executable: PathBuf,
 }
 
+fn valid_network(network: &str) -> bool {
+    !network.is_empty()
+        && network
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+}
+
 impl Client {
     /// Use a path to `hw`, or a name to look up on `PATH`.
     pub fn new(executable: impl Into<PathBuf>) -> Self {
@@ -134,11 +143,7 @@ impl Client {
         portfolio: u64,
         network: &str,
     ) -> Result<Vec<Transaction>, Error> {
-        if network.is_empty()
-            || !network
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
-        {
+        if !valid_network(network) {
             return Err(Error::InvalidNetwork);
         }
         let requested = PortfolioRef { wallet, portfolio };

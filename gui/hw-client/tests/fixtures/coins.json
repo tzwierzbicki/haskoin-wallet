@@ -1,0 +1,66 @@
+{
+  "type": "coins",
+  "groups": [{
+    "wallet": 1,
+    "portfolio": 2,
+    "network": "btc",
+    "synced": true,
+    "accounts": [{"type":"bip44","external":2,"internal":1}],
+    "coins": [
+      {
+        "outpoint": {"txid":"0000000000000000000000000000000000000000000000000000000000000003","index":1},
+        "address": "17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn",
+        "value": 7000,
+        "block": {"mempool":1700000000},
+        "confirmations": 0,
+        "lock": null,
+        "lockedby": null,
+        "spendable": true,
+        "immature": false,
+        "txlabel": "",
+        "addresslabel": "Operations",
+        "addresstags": [],
+        "change": true,
+        "path": "/1/0",
+        "type": "bip44",
+        "time": "2023-11-14T22:13:20Z"
+      },
+      {
+        "outpoint": {"txid":"0000000000000000000000000000000000000000000000000000000000000004","index":0},
+        "address": "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
+        "value": 2000,
+        "block": {"height":800001,"position":1},
+        "confirmations": 2,
+        "lock": "tag",
+        "lockedby": null,
+        "spendable": false,
+        "immature": false,
+        "txlabel": "Savings deposit",
+        "addresslabel": "Reserve",
+        "addresstags": [{"name":"reserve","color":"blue"}],
+        "change": false,
+        "path": "/0/1",
+        "type": "bip44",
+        "time": "2023-11-14T22:12:20Z"
+      },
+      {
+        "outpoint": {"txid":"a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e","index":0},
+        "address": "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj",
+        "value": 50000,
+        "block": {"height":800000,"position":0},
+        "confirmations": 3,
+        "lock": "transaction",
+        "lockedby": "0000000000000000000000000000000000000000000000000000000000000007",
+        "spendable": false,
+        "immature": false,
+        "txlabel": "Funding",
+        "addresslabel": "Workshop funds",
+        "addresstags": [],
+        "change": false,
+        "path": "/0/0",
+        "type": "bip44",
+        "time": "2023-11-14T22:11:20Z"
+      }
+    ]
+  }]
+}

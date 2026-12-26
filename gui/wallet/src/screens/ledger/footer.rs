@@ -9,7 +9,7 @@ use crate::format::{self, Unit};
 use adw::prelude::*;
 use gtk::glib;
 use hw_client::Transaction;
-use std::rc::Rc;
+use std::sync::Arc;
 
 struct Line {
     title: gtk::Label,
@@ -47,7 +47,7 @@ impl Line {
 
 pub(super) fn view(
     model: &gtk::FilterListModel,
-    rows: &Rc<[Transaction]>,
+    rows: &Arc<[Transaction]>,
     unit: Unit,
     currency: &str,
 ) -> gtk::Grid {

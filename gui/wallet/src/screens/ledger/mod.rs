@@ -1,6 +1,7 @@
 //! Network transaction history with a searchable register and record inspector.
 
 mod balance;
+pub mod coins;
 mod filters;
 mod footer;
 mod inspector;
@@ -9,9 +10,10 @@ mod record;
 mod table;
 #[cfg(test)]
 mod tests;
+mod toolbar;
 mod totals;
 
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 use adw::prelude::*;
 use gtk::glib;
@@ -21,17 +23,17 @@ use super::label;
 use crate::format::{self, Unit};
 
 use filters::Controls;
+use navigation::Sheet;
+use toolbar::{Tab, Toolbar};
 
 /// Retain the query and the selected record across a refresh or unit change.
 /// Positions alone are unstable as new entries can appear above the selection.
 pub struct Register {
     filters: Rc<Controls>,
-    panes: adw::OverlaySplitView,
-    table: gtk::ColumnView,
+    sheet: Sheet,
     inspector_tabs: adw::ToggleGroup,
     network: String,
-    selection: gtk::SingleSelection,
-    rows: Rc<[Transaction]>,
+    rows: Arc<[Transaction]>,
 }
 
 fn identity(tx: &Transaction) -> Option<&str> {
@@ -42,8 +44,25 @@ fn identity(tx: &Transaction) -> Option<&str> {
 }
 
 impl Register {
+    /// Open the exact pending row requested from a held coin, including
+    /// on a narrow window where the inspector starts folded.
+    pub fn inspect(&self, position: u32) {
+        self.sheet.selection.set_selected(position);
+        self.sheet.table.add_tick_callback(move |table, _| {
+            // The first allocation applies the narrow layout and closes the
+            // sidebar. Wait for it before opening the requested payment.
+            if table.width() == 0 {
+                return glib::ControlFlow::Continue;
+            }
+            table.scroll_to(position, None, gtk::ListScrollFlags::NONE, None);
+            table.emit_by_name::<()>("activate", &[&position]);
+            glib::ControlFlow::Break
+        });
+    }
+
     fn selected_id(&self) -> Option<&str> {
         let item = self
+            .sheet
             .selection
             .selected_item()?
             .downcast::<glib::BoxedAnyObject>()
@@ -56,7 +75,7 @@ impl Register {
 pub fn view(
     holdings: &hw_client::Network,
     unit: Unit,
-    rows: Rc<[Transaction]>,
+    rows: Arc<[Transaction]>,
     previous: Option<Register>,
 ) -> (gtk::Widget, Register) {
     let network = holdings.network.as_str();
@@ -66,65 +85,47 @@ pub fn view(
     let model = filters.model(&rows);
     let selection = select(&model, &rows, previous.as_ref());
     let table = table::columns(&rows, &selection, unit);
-    let close = gtk::Button::builder()
-        .icon_name("window-close-symbolic")
-        .tooltip_text("Close transaction details (Ctrl+I)")
-        .css_classes(["flat", "circular"])
-        .valign(gtk::Align::Center)
-        .build();
-    close.update_property(&[gtk::accessible::Property::Label(
-        "Close transaction details",
-    )]);
+    let toolbar = Toolbar::new(network, unit, Tab::Transactions, &filters.search);
     let inspector_tabs = inspector::tabs(previous.as_ref().map(|old| &old.inspector_tabs));
     let inspector = inspector::view(
         &selection,
         rows.clone(),
         unit,
         unit_name,
-        &close,
+        &toolbar.close,
         &inspector_tabs,
     );
 
-    let details = gtk::Button::builder()
-        .label("Details")
-        .tooltip_text("Show the selected transaction (Ctrl+I)")
-        .css_classes(["ledger-details-button"])
-        .valign(gtk::Align::Center)
-        .build();
-    let compact = gtk::ToggleButton::builder()
-        .label("Compact")
-        .tooltip_text("Fit more transactions by reducing row height")
-        .valign(gtk::Align::Center)
-        .build();
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    content.append(&toolbar(
-        network,
-        unit_name,
-        &details,
-        &filters.search,
-        &compact,
-    ));
+    content.append(&toolbar.bar);
     let figures = balance::view(holdings, unit);
     content.append(&figures);
     content.append(&filters.bar());
-    content.append(&table::register(&table, &model, rows.is_empty()));
+    content.append(&table::register(
+        &table,
+        &model,
+        rows.is_empty(),
+        Tab::Transactions,
+    ));
     content.append(&footer::view(&model, &rows, unit, unit_name));
-    let show_details = !rows.is_empty()
-        && previous.as_ref().is_none_or(|old| {
-            old.panes.is_collapsed() || old.panes.shows_sidebar() || old.rows.is_empty()
-        });
+    let old = previous.as_ref().map(|old| &old.sheet);
+    let show_details = !rows.is_empty() && old.is_none_or(Sheet::show_details);
     let (view, panes) = layout(&content, &figures, &inspector, show_details);
-    let register = Register {
-        filters,
+    let sheet = Sheet {
         panes,
         table,
-        inspector_tabs,
         selection,
+        search: filters.search.clone(),
+        focus: inspector_tabs.clone().upcast(),
+    };
+    sheet.connect(&toolbar, old);
+    let register = Register {
+        filters,
+        sheet,
+        inspector_tabs,
         network: network.into(),
         rows,
     };
-    register.connect_inspector(&details, &close);
-    register.restore(&compact, previous.as_ref());
     (view.upcast(), register)
 }
 
@@ -175,35 +176,6 @@ fn layout(
 struct Row {
     index: usize,
     search: String,
-}
-
-fn toolbar(
-    network: &str,
-    unit_name: &str,
-    details: &gtk::Button,
-    search: &gtk::SearchEntry,
-    compact: &gtk::ToggleButton,
-) -> gtk::Box {
-    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    bar.add_css_class("ledger-toolbar");
-
-    let title_text = format!("{} transactions", format::network_name(network));
-    let title = label(&title_text, "ledger-title");
-    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    title.set_tooltip_text(Some(&title_text));
-    title.set_hexpand(true);
-    let units = label(&format!("Amounts in {unit_name}"), "ledger-muted");
-    units.set_ellipsize(gtk::pango::EllipsizeMode::End);
-
-    let heading = gtk::Box::new(gtk::Orientation::Vertical, 3);
-    heading.set_hexpand(true);
-    heading.append(&title);
-    heading.append(&units);
-    bar.append(&heading);
-    bar.append(search);
-    bar.append(compact);
-    bar.append(details);
-    bar
 }
 
 fn select(

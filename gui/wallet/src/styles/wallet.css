@@ -88,3 +88,21 @@ windowcontrols button { border-radius: 100%; }
 .list-title { font-size: 1.18em; font-weight: 700; background: var(--panel); }
 .portfolio-row { padding: 14px 26px; }
 .active-badge { background: var(--row-selected); color: var(--accent-color); border-radius: 4px; padding: 3px 8px; font-size: 0.9em; font-weight: 650; }
+
+.balance-panel button.balance-row {
+  border-radius: 0;
+  color: var(--accent-color);
+  min-height: 0;
+}
+.balance-panel button.balance-row:hover { background: var(--row-selected-hover); }
+.balance-panel button.lock-reason {
+  background: var(--panel);
+  padding: 7px 0 7px 18px;
+  box-shadow: inset 3px 0 var(--outline);
+}
+.balance-panel .lock-amount { color: var(--ink); }
+.balance-panel .chain-balances {
+  padding-top: 12px;
+  box-shadow: inset 0 1px var(--hairline);
+  font-size: 0.95em;
+}

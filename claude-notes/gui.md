@@ -42,6 +42,9 @@ three prototypes use invented data and never run `hw`.
 - Ledger column breakpoints belong on the table's bin in `ledger/table.rs`.
   The inspector can fold or close at the same window width. Use the space
   left for the table to decide which columns fit.
+- If following a link selects the right row but hides details in a narrow
+  window, wait for the table's first nonzero width as in `Register::inspect`.
+  The first allocation applies the breakpoint that closes the sidebar.
 - If the inspector changes width with the selected row, check the horizontal
   policy of its scrolled window. `Never` passes the minimum width of the
   contents to the split view, even above its maximum. Use `Automatic` and

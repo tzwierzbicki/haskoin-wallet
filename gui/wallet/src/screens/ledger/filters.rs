@@ -5,7 +5,7 @@ use super::{Row, record};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use hw_client::Transaction;
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -142,7 +142,7 @@ impl Controls {
         bar
     }
 
-    fn apply(&self, filter: &gtk::CustomFilter, rows: Rc<[Transaction]>) {
+    fn apply(&self, filter: &gtk::CustomFilter, rows: Arc<[Transaction]>) {
         let query = Query {
             kind: self.kind(),
             tag: self.selected_tag(),
@@ -165,19 +165,8 @@ impl Controls {
         });
     }
 
-    pub fn model(self: &Rc<Self>, rows: &Rc<[Transaction]>) -> gtk::FilterListModel {
-        let source = gio::ListStore::new::<glib::BoxedAnyObject>();
-        let items: Vec<_> = rows
-            .iter()
-            .enumerate()
-            .map(|(index, tx)| {
-                glib::BoxedAnyObject::new(Row {
-                    index,
-                    search: search_text(tx),
-                })
-            })
-            .collect();
-        source.extend_from_slice(&items);
+    pub fn model(self: &Rc<Self>, rows: &Arc<[Transaction]>) -> gtk::FilterListModel {
+        let source = indexed(rows, search_text);
         let filter = gtk::CustomFilter::default();
         self.apply(&filter, rows.clone());
         let model = gtk::FilterListModel::new(Some(source), Some(filter.clone()));
@@ -185,7 +174,7 @@ impl Controls {
         model
     }
 
-    fn connect(self: &Rc<Self>, filter: gtk::CustomFilter, rows: Rc<[Transaction]>) {
+    fn connect(self: &Rc<Self>, filter: gtk::CustomFilter, rows: Arc<[Transaction]>) {
         // Enter or a filter change can precede GTK's delayed search-changed
         // signal. Apply the text immediately and skip the delayed duplicate.
         let applied = Rc::new(RefCell::new(self.search.text()));
@@ -289,3 +278,19 @@ fn tag_menu(rows: &[Transaction], previous: Option<String>) -> gtk::DropDown {
 
 #[cfg(test)]
 mod tests;
+
+pub(super) fn indexed<T>(rows: &[T], search_text: impl Fn(&T) -> String) -> gio::ListStore {
+    let source = gio::ListStore::new::<glib::BoxedAnyObject>();
+    let items: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .map(|(index, tx)| {
+            glib::BoxedAnyObject::new(Row {
+                index,
+                search: search_text(tx),
+            })
+        })
+        .collect();
+    source.extend_from_slice(&items);
+    source
+}

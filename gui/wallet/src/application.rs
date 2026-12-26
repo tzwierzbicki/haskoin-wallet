@@ -12,14 +12,19 @@ use hw_client::Client;
 use crate::{
     format::Unit,
     screens::{self, ledger, overview},
-    state::{Effect, Message, State},
+    state::{Effect, Message, Page, State, coins::Filter},
 };
+
+enum Register {
+    Transactions(ledger::Register),
+    Coins(ledger::coins::Register),
+}
 
 struct App {
     state: RefCell<State>,
     split: adw::OverlaySplitView,
     page: adw::Bin,
-    register: RefCell<Option<ledger::Register>>,
+    register: RefCell<Option<Register>>,
     identity: adw::Bin,
     refresh: gio::SimpleAction,
     spinner: gtk::Spinner,
@@ -101,6 +106,26 @@ impl App {
             }
         });
         window.add_action(&open);
+
+        let coins =
+            gio::SimpleAction::new("coins", Some(&<(String, String)>::static_variant_type()));
+        let app = self.clone();
+        coins.connect_activate(move |_, target| {
+            if let Some((network, mode)) = target.and_then(|t| t.get::<(String, String)>())
+                && let Some(filter) = Filter::from_name(&mode)
+            {
+                app.dispatch(Message::Coins(network, filter));
+            }
+        });
+        window.add_action(&coins);
+        let pending = gio::SimpleAction::new("pending", Some(glib::VariantTy::STRING));
+        let app = self.clone();
+        pending.connect_activate(move |_, target| {
+            if let Some(hash) = target.and_then(|t| t.str()) {
+                app.dispatch(Message::Pending(hash.into()));
+            }
+        });
+        window.add_action(&pending);
     }
 
     fn header(&self, window: &adw::ApplicationWindow) -> adw::HeaderBar {
@@ -165,7 +190,11 @@ impl App {
     }
 
     fn dispatch(self: &Rc<Self>, message: Message) {
-        if matches!(message, Message::Open(_) | Message::Overview) && self.split.is_collapsed() {
+        if matches!(
+            message,
+            Message::Open(_) | Message::Overview | Message::Coins(..)
+        ) && self.split.is_collapsed()
+        {
             self.split.set_show_sidebar(false);
         }
         let effect = self.state.borrow_mut().update(message);
@@ -177,8 +206,7 @@ impl App {
                 glib::spawn_future_local(async move {
                     let result = gio::spawn_blocking(move || request.run(&Client::new("hw")))
                         .await
-                        .map_err(|_| "The wallet reader stopped.".to_owned())
-                        .and_then(|result| result.map_err(|error| error.to_string()));
+                        .unwrap_or_else(|_| Err("The wallet reader stopped.".to_owned()));
                     if let Some(app) = weak.upgrade() {
                         app.dispatch(Message::Loaded(result));
                     }
@@ -225,14 +253,32 @@ impl App {
         self.status.set_text(&caption);
         self.status.set_tooltip_text(Some(&caption));
         let previous = self.register.take();
-        let page = match &snapshot.ledger {
-            Some(ledger) => {
-                let (widget, register) =
-                    ledger::view(&ledger.holdings, unit, ledger.rows.clone(), previous);
-                self.register.replace(Some(register));
+        let page = match &snapshot.page {
+            Page::Transactions(network, rows, target) => {
+                let previous = match previous {
+                    Some(Register::Transactions(old)) => Some(old),
+                    _ => None,
+                };
+                let open = previous.is_none();
+                let (widget, register) = ledger::view(network, unit, rows.clone(), previous);
+                if open && let Some(position) = target {
+                    register.inspect(*position);
+                }
+                self.register
+                    .replace(Some(Register::Transactions(register)));
                 widget
             }
-            None => overview::view(&snapshot.overview, unit),
+            Page::Coins(network, rows, filter) => {
+                let previous = match previous {
+                    Some(Register::Coins(old)) => Some(old),
+                    _ => None,
+                };
+                let (widget, register) =
+                    ledger::coins::view(network, unit, rows.clone(), *filter, previous);
+                self.register.replace(Some(Register::Coins(register)));
+                widget
+            }
+            Page::Overview(balances) => overview::view(&snapshot.overview, balances, unit),
         };
         self.page.set_child(Some(&page));
         drop(state);

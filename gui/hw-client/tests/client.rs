@@ -1,21 +1,20 @@
 #![cfg(unix)]
 
+#[path = "client/holdings.rs"]
+mod holdings;
 mod support;
 #[path = "client/transaction_details.rs"]
 mod transaction_details;
 
 use hw_client::{Client, Error};
 use std::io;
-use support::FakeHw;
+use support::{ACTIVE, ACTIVE_ARGS, FakeHw};
 
 const CONFIG_ARGS: &str = "showconfig --unit --portfolio --json";
 const PORTFOLIOS_ARGS: &str = "portfolios --json";
-const ACTIVE_ARGS: &str = "showconfig --portfolio --json";
 const TXS_ARGS: &str = "txs --network btc --json";
 const PENDING_ARGS: &str = "pendingtxs --network btc --json";
 
-const ACTIVE: &str =
-    r#"{"type":"showconfig","settings":[],"activeportfolio":{"wallet":1,"portfolio":2}}"#;
 const CONFIG: &str = r#"{
   "type":"showconfig",
   "settings":[{"key":"unit","value":"sat"}],
@@ -138,10 +137,8 @@ fn a_history_group_from_another_portfolio_is_rejected_even_when_empty() {
     ));
 }
 
-#[test]
-fn empty_results_are_rejected_after_the_active_portfolio_changes() {
-    let fake = FakeHw::new(
-        r#"
+// Switch after the last listing but before the final scope check.
+const CHANGING_PORTFOLIO: &str = r#"
 case "$*" in
   'showconfig --portfolio --json')
     portfolio=2
@@ -152,11 +149,19 @@ case "$*" in
   'pendingtxs --network btc --json')
     touch "$0.changed"
     printf '%s\n' '{"type":"pendingtxs","txs":[]}';;
+  'coins --network btc --json')
+    touch "$0.changed"
+    printf '%s\n' '{"type":"coins","groups":[]}';;
+  'balances --json')
+    touch "$0.changed"
+    printf '%s\n' '{"type":"balances","groups":[]}';;
   *) exit 91;;
 esac
-"#,
-    );
+"#;
 
+#[test]
+fn empty_results_are_rejected_after_the_active_portfolio_changes() {
+    let fake = FakeHw::new(CHANGING_PORTFOLIO);
     assert!(matches!(
         fake.client().transactions(1, 2, "btc"),
         Err(Error::ActivePortfolioChanged)

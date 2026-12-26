@@ -1,9 +1,12 @@
-//! A single read can be in flight. Publish the entire result together so a
-//! failure half way through never mixes new balances with the previous ledger.
+//! Each read publishes one complete page. Switching tabs drops the previous
+//! listing so looking at coins does not keep a large history in memory.
+
+pub mod coins;
 
 use crate::format::Unit;
-use hw_client::{Client, Error, Network, Overview, Portfolio, Transaction};
-use std::rc::Rc;
+use coins::Filter;
+use hw_client::{Client, Coin, CoinBalance, Network, Overview, Portfolio, Transaction};
+use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Default)]
 pub struct State {
@@ -15,20 +18,23 @@ pub struct State {
 
 pub struct Snapshot {
     pub overview: Overview,
-    pub ledger: Option<Ledger>,
+    pub page: Page,
 }
 
-pub struct Ledger {
-    pub holdings: Network,
-    pub rows: Rc<[Transaction]>,
+pub enum Page {
+    Overview(BTreeMap<String, CoinBalance>),
+    Transactions(Network, Arc<[Transaction]>, Option<u32>),
+    Coins(Network, Arc<[Coin]>, Filter),
 }
 
 pub enum Message {
     Refresh,
     Open(String),
+    Coins(String, Filter),
+    Pending(String),
     Overview,
     Unit(Unit),
-    Loaded(Result<Read, String>),
+    Loaded(Result<Snapshot, String>),
 }
 
 pub enum Effect {
@@ -43,11 +49,13 @@ struct Scope {
     wallet: u64,
     portfolio: u64,
     network: String,
+    tab: Tab,
 }
 
-pub struct Read {
-    overview: Overview,
-    ledger: Option<(Network, Vec<Transaction>)>,
+enum Tab {
+    Transactions,
+    Pending(String),
+    Coins(Filter),
 }
 
 impl State {
@@ -61,7 +69,10 @@ impl State {
     }
 
     pub fn network(&self) -> Option<&str> {
-        Some(&self.snapshot.as_ref()?.ledger.as_ref()?.holdings.network)
+        match &self.snapshot.as_ref()?.page {
+            Page::Transactions(n, ..) | Page::Coins(n, ..) => Some(&n.network),
+            Page::Overview(_) => None,
+        }
     }
 
     pub fn display_unit(&self) -> Unit {
@@ -78,15 +89,9 @@ impl State {
             Message::Loaded(result) => {
                 self.busy = false;
                 match result {
-                    Ok(read) => {
+                    Ok(snapshot) => {
                         self.error = None;
-                        self.snapshot = Some(Snapshot {
-                            overview: read.overview,
-                            ledger: read.ledger.map(|(holdings, rows)| Ledger {
-                                holdings,
-                                rows: rows.into(),
-                            }),
-                        });
+                        self.snapshot = Some(snapshot);
                     }
                     Err(error) => {
                         self.error = Some(error);
@@ -97,61 +102,124 @@ impl State {
                 }
             }
             _ if self.busy => return Effect::None,
-            Message::Overview => {
-                if let Some(snapshot) = &mut self.snapshot {
-                    snapshot.ledger = None;
-                }
-            }
+            Message::Overview => return self.start(None),
             Message::Unit(unit) => {
                 if self.display_unit() == unit {
                     return Effect::None;
                 }
                 self.unit = Some(unit);
             }
-            Message::Open(network) => return self.start(Some(network)),
-            Message::Refresh => return self.start(self.network().map(str::to_owned)),
+            Message::Open(network) => return self.start(Some((network, Tab::Transactions))),
+            Message::Coins(network, filter) => {
+                return self.start(Some((network, Tab::Coins(filter))));
+            }
+            Message::Pending(hash) => {
+                let Some(network) = self.network() else {
+                    return Effect::None;
+                };
+                return self.start(Some((network.into(), Tab::Pending(hash))));
+            }
+            Message::Refresh => {
+                let tab = match self.snapshot.as_ref().map(|s| &s.page) {
+                    Some(Page::Coins(_, _, filter)) => Tab::Coins(*filter),
+                    _ => Tab::Transactions,
+                };
+                return self.start(self.network().map(|network| (network.into(), tab)));
+            }
         }
         Effect::Render
     }
 
-    fn start(&mut self, network: Option<String>) -> Effect {
-        let scope = self.active().zip(network).map(|(p, network)| Scope {
+    fn start(&mut self, target: Option<(String, Tab)>) -> Effect {
+        let scope = self.active().zip(target).map(|(p, (network, tab))| Scope {
             wallet: p.wallet,
             portfolio: p.portfolio,
             network,
+            tab,
         });
         self.busy = true;
         Effect::Load(Request(scope))
     }
 }
 
+const CHANGED: &str = "The balances and coin totals disagree. Refresh to read them again.";
+
 impl Request {
-    pub fn run(self, client: &Client) -> Result<Read, Error> {
-        let overview = client.overview()?;
-        // A terminal may have switched portfolios or hidden a network since
-        // the last refresh. In either case return to the new overview.
-        let ledger = if let Some(scope) = self.0
-            && let Some(network) = scope.resolve(&overview)
+    pub fn run(self, client: &Client) -> Result<Snapshot, String> {
+        let overview = client.overview().map_err(|e| e.to_string())?;
+        let active = overview.portfolios.iter().find(|p| p.active);
+        // Return to the overview if the terminal switched portfolios or hid
+        // this network between the click and the read.
+        let page = if let Some(scope) = self.0
+            && let Some(p) =
+                active.filter(|p| p.wallet == scope.wallet && p.portfolio == scope.portfolio)
+            && let Some(network) = p
+                .networks
+                .iter()
+                .find(|n| n.synced && n.network == scope.network)
         {
-            let rows = client.transactions(scope.wallet, scope.portfolio, &scope.network)?;
-            Some((network.clone(), rows))
+            scope.read(client, network)?
         } else {
-            None
+            Page::Overview(breakdown(client, active)?)
         };
-        Ok(Read { overview, ledger })
+        Ok(Snapshot { overview, page })
     }
 }
 
-impl Scope {
-    fn resolve<'a>(&self, overview: &'a Overview) -> Option<&'a Network> {
-        overview
-            .portfolios
-            .iter()
-            .find(|p| p.active && p.wallet == self.wallet && p.portfolio == self.portfolio)?
-            .networks
-            .iter()
-            .find(|n| n.network == self.network && n.synced)
+fn breakdown(
+    client: &Client,
+    active: Option<&Portfolio>,
+) -> Result<BTreeMap<String, CoinBalance>, String> {
+    let Some(p) = active.filter(|p| p.networks.iter().any(|n| n.synced)) else {
+        return Ok(BTreeMap::new());
+    };
+    let balances = client
+        .balances(p.wallet, p.portfolio)
+        .map_err(|e| e.to_string())?;
+    if p.networks
+        .iter()
+        .filter(|n| n.synced)
+        .any(|n| !coins::consistent(n, balances.get(&n.network)))
+    {
+        return Err(CHANGED.into());
     }
+    Ok(balances)
+}
+
+impl Scope {
+    fn read(self, client: &Client, network: &Network) -> Result<Page, String> {
+        if let Tab::Coins(filter) = self.tab {
+            let coins = client
+                .coins(self.wallet, self.portfolio, &self.network)
+                .map_err(|e| e.to_string())?;
+            if !coins::complete(network, &coins) {
+                return Err(CHANGED.into());
+            }
+            return Ok(Page::Coins(network.clone(), coins.into(), filter));
+        }
+        let rows = client
+            .transactions(self.wallet, self.portfolio, &self.network)
+            .map_err(|e| e.to_string())?;
+        let target = match self.tab {
+            Tab::Pending(hash) => Some(
+                pending_position(&rows, &hash)
+                    .ok_or("The payment is no longer pending. Refresh the coin list.")?,
+            ),
+            _ => None,
+        };
+        Ok(Page::Transactions(network.clone(), rows.into(), target))
+    }
+}
+
+// hw displays the transaction ID for a signed payment and the unsigned
+// hash for a draft. A posted transaction can share the same ID.
+fn pending_position(rows: &[Transaction], hash: &str) -> Option<u32> {
+    let index = rows.iter().position(|row| {
+        row.pending
+            .as_ref()
+            .is_some_and(|p| p.nosighash == hash || row.txid.as_deref() == Some(hash))
+    })?;
+    u32::try_from(index).ok()
 }
 
 #[cfg(test)]
@@ -162,12 +230,12 @@ mod tests {
     fn a_failed_refresh_keeps_the_last_successful_view() {
         let mut state = State::default();
         state.update(Message::Refresh);
-        state.update(Message::Loaded(Ok(Read {
+        state.update(Message::Loaded(Ok(Snapshot {
             overview: Overview {
                 unit: "bit".into(),
                 portfolios: vec![],
             },
-            ledger: None,
+            page: Page::Overview(BTreeMap::new()),
         })));
         state.update(Message::Refresh);
         assert!(matches!(state.update(Message::Refresh), Effect::None));
@@ -177,5 +245,45 @@ mod tests {
         assert!(!state.busy);
         assert_eq!(state.display_unit(), Unit::Bit);
         assert!(state.snapshot.unwrap().overview.portfolios.is_empty());
+    }
+
+    #[test]
+    fn a_posted_payment_is_never_opened_as_the_holder_of_a_coin() {
+        let rows = crate::test_support::support::ledger_rows();
+        assert_eq!(
+            pending_position(
+                &rows,
+                "a94ab55b668b0e2b42edd7d2dcead11137f4b8431d6816245da1b004f83836b1"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn an_unsigned_holder_is_found_by_the_unsigned_hash() {
+        let rows = crate::test_support::support::ledger_rows();
+        assert_eq!(
+            pending_position(
+                &rows,
+                "0000000000000000000000000000000000000000000000000000000000000007"
+            ),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn a_signed_holder_is_found_by_the_transaction_id() {
+        let mut rows = crate::test_support::support::ledger_rows();
+        rows[0].pending.as_mut().unwrap().signed = true;
+        rows[0].txid =
+            Some("0000000000000000000000000000000000000000000000000000000000000008".into());
+        rows.reverse();
+        assert_eq!(
+            pending_position(
+                &rows,
+                "0000000000000000000000000000000000000000000000000000000000000008"
+            ),
+            Some(3)
+        );
     }
 }

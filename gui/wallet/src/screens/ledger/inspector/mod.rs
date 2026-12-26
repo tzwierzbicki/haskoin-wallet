@@ -1,12 +1,13 @@
 //! A fixed-width inspector. Only build the active page, so navigating a
 //! ledger never creates all the input and output widgets in the background.
 
+pub(super) mod coin;
 mod entries;
 mod order;
 mod purpose;
 mod summary;
 
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 use adw::prelude::*;
 use gtk::{
@@ -32,24 +33,13 @@ impl Amounts<'_> {
 
 pub(super) fn view(
     selection: &gtk::SingleSelection,
-    rows: Rc<[Transaction]>,
+    rows: Arc<[Transaction]>,
     unit: Unit,
     unit_name: &str,
     close: &gtk::Button,
     tabs: &adw::ToggleGroup,
 ) -> gtk::Box {
-    let heading = label("Transaction details", "ledger-inspector-title");
-    heading.set_hexpand(true);
-    let header = gtk::Box::new(Horizontal, 8);
-    header.add_css_class("ledger-inspector-header");
-    header.append(&heading);
-    header.append(close);
-
-    // Never propagate an identifier's minimum width to the split view.
-    let scroll = gtk::ScrolledWindow::builder()
-        .vexpand(true)
-        .hscrollbar_policy(gtk::PolicyType::Automatic)
-        .build();
+    let (inspector, scroll) = panel("Transaction details", close, Some(tabs));
     let unit_name = unit_name.to_owned();
     let refresh = move |selection: &gtk::SingleSelection, tabs: &adw::ToggleGroup| {
         let selected = selection
@@ -71,9 +61,6 @@ pub(super) fn view(
             section("Select a transaction to see its details.")
         }
     };
-    let overlay = adw::ToastOverlay::new();
-    overlay.set_child(Some(&scroll));
-    overlay.set_vexpand(true);
     let render = Rc::new(
         move |selection: &gtk::SingleSelection, tabs: &adw::ToggleGroup| {
             scroll.set_child(Some(&refresh(selection, tabs)));
@@ -96,12 +83,37 @@ pub(super) fn view(
         }
     });
 
+    inspector
+}
+
+fn panel(
+    title: &str,
+    close: &gtk::Button,
+    tabs: Option<&adw::ToggleGroup>,
+) -> (gtk::Box, gtk::ScrolledWindow) {
+    let heading = label(title, "ledger-inspector-title");
+    heading.set_hexpand(true);
+    let header = gtk::Box::new(Horizontal, 8);
+    header.add_css_class("ledger-inspector-header");
+    header.append(&heading);
+    header.append(close);
+
+    // Never propagate an identifier's minimum width to the split view.
+    let scroll = gtk::ScrolledWindow::builder()
+        .vexpand(true)
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .build();
+    let overlay = adw::ToastOverlay::new();
+    overlay.set_child(Some(&scroll));
+    overlay.set_vexpand(true);
     let inspector = gtk::Box::new(Vertical, 0);
     inspector.add_css_class("ledger-inspector");
     inspector.append(&header);
-    inspector.append(tabs);
+    if let Some(tabs) = tabs {
+        inspector.append(tabs);
+    }
     inspector.append(&overlay);
-    inspector
+    (inspector, scroll)
 }
 
 pub(super) fn tabs(previous: Option<&adw::ToggleGroup>) -> adw::ToggleGroup {

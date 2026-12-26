@@ -359,3 +359,21 @@
   padding: 3px 6px;
   min-height: 22px;
 }
+
+.transaction-ledger .network-tabs button {
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 1.06em;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.transaction-ledger .network-tabs button.current {
+  color: var(--accent-color);
+  background: var(--row-selected);
+}
+
+.transaction-ledger .ledger-toolbar .ledger-muted {
+  margin-left: 10px;
+  font-size: 0.94em;
+}

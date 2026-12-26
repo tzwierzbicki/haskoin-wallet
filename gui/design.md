@@ -58,9 +58,9 @@ handling. The current reader accepts only complete successful reads.
 - [The window](wallet/src/application.rs) runs one request at a time on
   a worker and applies its result on the GTK thread. A failed refresh
   preserves the previous view and shows a warning. A successful refresh
-  replaces the overview and ledger together.
+  replaces the portfolio data and the active page together.
 - [Screens](wallet/src/screens/) render the state. The overview keeps
-  networks separate. The ledger uses a searchable GTK column view and a
+  networks separate. Transactions and coins share a searchable GTK column view and a
   fixed 340sp inspector. In a narrow window the inspector and navigation
   slide over the page. Keyboard shortcuts and the unit selector remain
   available. [Formatting](wallet/src/format.rs) is independent of GTK.
@@ -70,8 +70,25 @@ handling. The current reader accepts only complete successful reads.
 Read the unit and active portfolio with `showconfig --unit --portfolio`,
 then read `portfolios`. Treat an empty wallet, a network that has never
 synced and a known zero balance as distinct states. A user can open the
-ledger for a synced network of the active portfolio. Refresh repeats these
-reads. No sync runs automatically.
+ledger or coin list for a synced network of the active portfolio.
+Refresh repeats the reads for the current page. No sync runs automatically.
+
+The overview reads `balances` for the active portfolio if any network has
+synced. A synced network with no coins can be absent from this listing.
+The [client](hw-client/src/holdings.rs) checks that the lock categories
+sum to the unspendable amount. The app checks total and spendable amounts
+against `portfolios` before showing the breakdown.
+
+Opening **Coins** reads `coins --network NET` in wallet order. Check the
+count, total and spendable amount against the network. Filter by the
+reported lock and spendability. A pending spend and a pending replacement
+share a balance category. Resolve `lockedby` only among pending rows of
+this portfolio and network, using the transaction ID or unsigned hash.
+If the payment has gone, keep the old page with a warning.
+
+Keep only the active listing in memory after a successful tab switch.
+Restore coin selection by the full transaction ID and output index on
+refresh or a unit change. The short ID is for display and search.
 
 Read `txs` and `pendingtxs` for one network. The latter can include other
 portfolios. Match the wallet number, portfolio number and network before
@@ -86,7 +103,7 @@ and their totals. Independent height and width breakpoints let the strip
 and inspector fold separately.
 
 Each command reads its own snapshot. Check the active portfolio before
-and after reading the ledger and validate the scope of each history
+and after reading a listing and validate the scope of each returned
 group. If the portfolio changed before a refresh, return to its overview.
 If a change is detected during the read, reject the result. These checks
 cannot detect every intervening write. A coherent snapshot across all

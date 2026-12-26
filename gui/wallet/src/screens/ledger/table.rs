@@ -1,27 +1,29 @@
 //! Virtualized columns for a network history.
 
 use super::record::{description, signed_amount, status, timestamp};
-use super::{Row, filters, label};
+use super::{Row, Tab, filters, label};
 use crate::format::{self, Unit};
 use adw::prelude::*;
 use gtk::glib;
 use hw_client::Transaction;
-use std::rc::Rc;
+use std::sync::Arc;
 const MISSING: &str = "—";
 
 pub(super) fn register(
     table: &gtk::ColumnView,
     model: &gtk::FilterListModel,
-    no_history: bool,
+    empty_list: bool,
+    tab: Tab,
 ) -> adw::BreakpointBin {
     let scroll = gtk::ScrolledWindow::builder()
         .child(table)
         .vexpand(true)
         .build();
-    let empty_title = if no_history {
-        "No transactions"
-    } else {
-        "No matching transactions"
+    let empty_title = match (&tab, empty_list) {
+        (Tab::Coins, true) => "No coins",
+        (Tab::Coins, false) => "No matching coins",
+        (Tab::Transactions, true) => "No transactions",
+        (Tab::Transactions, false) => "No matching transactions",
     };
     let empty = adw::StatusPage::builder()
         .title(empty_title)
@@ -55,7 +57,8 @@ pub(super) fn register(
     let bin = adw::BreakpointBin::builder()
         .child(&stack)
         .width_request(470)
-        .height_request(100)
+        // Leave room for the header and a row while the warning banner animates.
+        .height_request(84)
         .vexpand(true)
         .build();
     let column = |index| {
@@ -65,14 +68,17 @@ pub(super) fn register(
             .and_downcast::<gtk::ColumnViewColumn>()
             .expect("ledger column")
     };
-    let (date, tag) = (column(0), column(2));
-    for width in [760, 680] {
+    // Each narrower breakpoint replaces the previous one.
+    let rules: &[(i32, &[u32])] = match tab {
+        Tab::Transactions => &[(760, &[2]), (680, &[2, 0])],
+        Tab::Coins => &[(850, &[2]), (750, &[2, 3]), (660, &[2, 3, 4])],
+    };
+    for (width, hidden) in rules {
         let fold = adw::Breakpoint::new(
             adw::BreakpointCondition::parse(&format!("max-width: {width}sp")).unwrap(),
         );
-        fold.add_setter(&tag, "visible", Some(&false.to_value()));
-        if width == 680 {
-            fold.add_setter(&date, "visible", Some(&false.to_value()));
+        for &index in *hidden {
+            fold.add_setter(&column(index), "visible", Some(&false.to_value()));
         }
         bin.add_breakpoint(fold);
     }
@@ -80,15 +86,11 @@ pub(super) fn register(
 }
 
 pub(super) fn columns(
-    rows: &Rc<[Transaction]>,
+    rows: &Arc<[Transaction]>,
     selection: &gtk::SingleSelection,
     unit: Unit,
 ) -> gtk::ColumnView {
-    let table = gtk::ColumnView::new(Some(selection.clone()));
-    table.add_css_class("ledger-table");
-    table.set_show_row_separators(true);
-    table.set_reorderable(false);
-    table.set_tab_behavior(gtk::ListTabBehavior::Item);
+    let table = new_table(selection);
     column(
         &table,
         rows,
@@ -158,11 +160,11 @@ pub(super) fn columns(
         },
     );
     amount_columns(&table, rows, unit);
-    align_amount_headers(&table);
+    align_amount_headers(&table, 3);
     table
 }
 
-fn amount_columns(table: &gtk::ColumnView, rows: &Rc<[Transaction]>, unit: Unit) {
+fn amount_columns(table: &gtk::ColumnView, rows: &Arc<[Transaction]>, unit: Unit) {
     for (title, width, class, value) in [
         (
             "Outgoing",
@@ -216,14 +218,14 @@ fn amount_columns(table: &gtk::ColumnView, rows: &Rc<[Transaction]>, unit: Unit)
 
 /// Each factory allocates widgets for visible cells and reuses them as the
 /// table scrolls. Its indexed rows share the original transaction data.
-fn column(
+pub(super) fn column<T: 'static>(
     table: &gtk::ColumnView,
-    rows: &Rc<[Transaction]>,
+    rows: &Arc<[T]>,
     title: &str,
     width: Option<i32>,
     class: &'static str,
     numeric: bool,
-    bind: impl Fn(&gtk::Label, &Transaction) + 'static,
+    bind: impl Fn(&gtk::Label, &T) + 'static,
 ) {
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(move |_, object| {
@@ -264,13 +266,13 @@ fn column(
 }
 
 /// GTK draws the headings as labels inside buttons and exposes no x-alignment
-/// property on the columns. Keep the three figure headings aligned with values.
-fn align_amount_headers(table: &gtk::ColumnView) {
+/// property on the columns. Keep the figure headings aligned with values.
+pub(super) fn align_amount_headers(table: &gtk::ColumnView, numeric: u32) {
     let mut button = table.first_child().and_then(|header| header.first_child());
     let count = table.columns().n_items();
     for index in 0..count {
         let Some(current) = button else { break };
-        if index >= count - 3
+        if index >= count - numeric
             && let Some(label) = current
                 .first_child()
                 .and_then(|content| content.first_child())
@@ -290,4 +292,13 @@ fn outgoing(tx: &Transaction) -> Option<i64> {
 
 fn incoming(tx: &Transaction) -> Option<i64> {
     (tx.amount > 0 || tx.amount == 0 && tx.direction == "incoming").then_some(tx.amount)
+}
+
+pub(super) fn new_table(selection: &gtk::SingleSelection) -> gtk::ColumnView {
+    let table = gtk::ColumnView::new(Some(selection.clone()));
+    table.add_css_class("ledger-table");
+    table.set_show_row_separators(true);
+    table.set_reorderable(false);
+    table.set_tab_behavior(gtk::ListTabBehavior::Item);
+    table
 }

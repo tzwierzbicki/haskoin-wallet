@@ -1,0 +1,37 @@
+{
+  "type": "balances",
+  "groups": [
+    {
+      "wallet": 1,
+      "portfolio": 2,
+      "network": "btc",
+      "synced": true,
+      "total": {
+        "total": 59000,
+        "spendable": 7000,
+        "unspendable": 52000,
+        "lockedbytx": 50000,
+        "lockedbyuser": 0,
+        "lockedbytag": 2000,
+        "lockedbytokens": 0,
+        "notspendableyet": 0
+      }
+    },
+    {
+      "wallet": 1,
+      "portfolio": 2,
+      "network": "bch",
+      "synced": false,
+      "total": {
+        "total": 0,
+        "spendable": 0,
+        "unspendable": 0,
+        "lockedbytx": 0,
+        "lockedbyuser": 0,
+        "lockedbytag": 0,
+        "lockedbytokens": 0,
+        "notspendableyet": 0
+      }
+    }
+  ]
+}

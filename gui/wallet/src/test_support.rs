@@ -5,7 +5,7 @@ pub mod support;
 
 use adw::prelude::*;
 use hw_client::{Balance, Network, Transaction};
-use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::Once;
 
 pub fn network() -> Network {
@@ -23,13 +23,30 @@ pub fn network() -> Network {
     }
 }
 
-pub fn ledger_rows() -> Rc<[Transaction]> {
+pub fn funded_network() -> Network {
+    Network {
+        balance: Balance {
+            total: 59000,
+            spendable: 7000,
+            coins: 3,
+            confirmed: 52000,
+            unconfirmed: 7000,
+        },
+        ..network()
+    }
+}
+
+pub fn ledger_rows() -> Arc<[Transaction]> {
+    init();
+    support::ledger_rows().into()
+}
+
+pub fn init() {
     static INIT: Once = Once::new();
     INIT.call_once(|| {
         adw::init().unwrap();
         crate::load_style();
     });
-    support::ledger_rows().into()
 }
 
 /// Visit descendants in display order, including content below the fold.

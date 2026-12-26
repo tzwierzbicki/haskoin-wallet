@@ -1,7 +1,7 @@
 # Haskoin Wallet for Linux
 
-The [desktop app](wallet/) opens the active portfolio of `hw`. It can read
-balances and search the transaction ledger, including pending payments.
+The [desktop app](wallet/) opens the active portfolio of `hw`. It shows
+balances, unspent coins and the transaction ledger, including pending payments.
 [Prototype 3](prototype3/README.md) is the visual reference. The prototypes
 remain standalone demonstrations with invented data.
 
@@ -34,6 +34,28 @@ first.
   ./target/debug/hw-gui
 )
 ```
+
+## Find out why a balance is unavailable
+
+The overview separates **Spendable** and **Unspendable** from the
+confirmation figures. A change output can be spendable before it confirms.
+A confirmed coin can still be locked. **Not synced** means the wallet
+has no balance information for that network.
+
+- Select **Coins** to see all unspent outputs on a synced network.
+  Select **Unspendable** or a reason below it to start with matching coins.
+- Use **Availability** to change the filter. Ctrl+F searches addresses,
+  tags, labels, paths, short or full coin IDs and pending payment hashes.
+  The footer totals the matching coins. **Clear** restores the whole list.
+- Open a coin to inspect its address, path, tags, confirmations and lock.
+  **View pending payment** opens the payment that spends the coin or
+  replaces the transaction that created it. A tag lock can apply to an
+  address with several tags. The inspector lists all of them because
+  `hw coins` does not identify which tag caused the lock.
+
+Use the **Transactions** and **Coins** tabs to switch lists. Each switch
+reads the selected list afresh. Refresh and unit changes within a tab
+keep the filters and selected row when it is still available.
 
 ## Work with the ledger
 
@@ -138,4 +160,4 @@ cargo test --locked
 The GTK tests need an isolated display at the default font scale. One
 test replaces that display's clipboard. In a private Xvfb session, run
 `cargo test --locked -p hw-gui -- --ignored`. These tests use the same
-synthetic transactions as the client tests.
+synthetic transactions, balances and coins as the client tests.
