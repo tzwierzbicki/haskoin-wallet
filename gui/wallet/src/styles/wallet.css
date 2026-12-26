@@ -78,7 +78,8 @@ windowcontrols button { border-radius: 100%; }
 .balance-panel progressbar trough { background: var(--band); }
 .balance-panel progressbar progress { background: var(--bar-in); }
 .balance-panel progressbar trough, .balance-panel progressbar progress { min-height: 5px; }
-.balance-panel .balance-row { padding: 9px 0; box-shadow: inset 0 -1px var(--hairline); }
+.balance-panel .balance-row { padding: 9px 0; }
+.balance-panel .balance-row:first-child { box-shadow: inset 0 -1px var(--hairline); }
 .balance-panel .spendable, .balance-panel .figure { font-weight: 650; }
 .balance-panel .spendable { color: var(--accent-color); }
 .balance-panel, .navigation { font-variant-numeric: tabular-nums; }
