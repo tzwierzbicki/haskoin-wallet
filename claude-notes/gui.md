@@ -17,7 +17,7 @@ prototypes show invented data (`src/mock.rs`) and do not run `hw`.
   PNG in DIR and quit (`src/ui/screenshots.rs`). Run it on Xvfb, never on the
   desktop of the user, whose `WAYLAND_DISPLAY` is set: in `gui/`,
   `env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a -s "-screen 0 1400x900x24" cargo run -p CRATE`
-  (`hw-gui-prototype1`, `hw-gui-prototype2`).
+  (`hw-gui-prototype1`, `hw-gui-prototype2`, `hw-gui-prototype3`).
 - To capture a smaller window, wait for the first layout before calling
   `set_default_size`. An immediate resize at the start of the tour kept
   the opening size. On Xvfb a 640 × 480 window gave 630 × 470 in the PNG.
@@ -36,6 +36,9 @@ prototypes show invented data (`src/mock.rs`) and do not run `hw`.
   policy of its scrolled window. `Never` passes the minimum width of the
   contents to the split view, even above its maximum. Use `Automatic` and
   wrap the fields inside the inspector.
+- In Prototype 3, keep the short-window breakpoint in `network.rs` on
+  its own bin around the table. The height rule can then hide the balance
+  strip while the inner width rules still hide the extra columns.
 
 ## Style
 

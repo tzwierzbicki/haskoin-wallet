@@ -1,0 +1,122 @@
+/* The running balance has its own column tint and rule. */
+.ledger-table > listview > row:nth-child(even):not(:selected):not(:hover) {
+  background-color: color-mix(in srgb, var(--panel) 64%, var(--paper));
+}
+.ledger-table > listview > row > cell:last-child {
+  background-color: color-mix(in srgb, var(--accent-color) 4%, transparent);
+  box-shadow: inset 1px 0 var(--hairline);
+}
+.ledger-table > header > button:last-child {
+  background-color: color-mix(in srgb, var(--accent-color) 7%, transparent);
+  box-shadow: inset 1px 0 var(--hairline);
+}
+.ledger-table > header > button:last-child label,
+.ledger-incoming {
+  color: var(--accent-color);
+}
+.ledger-balance, .ledger-description {
+  font-weight: 600;
+}
+.ledger-status {
+  font-size: 0.88em;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.ledger-confirmed {
+  background-color: color-mix(in srgb, var(--accent-color) 9%, transparent);
+  color: var(--accent-color);
+}
+.ledger-unconfirmed {
+  background-color: var(--band);
+  color: var(--muted);
+}
+.ledger-status.waiting {
+  background-color: color-mix(in srgb, var(--waiting-mark) 15%, transparent);
+}
+.ledger-table.compact > listview > row > cell {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.ledger-navigation searchentry {
+  background-color: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.ledger-figures .strip-figure .figure {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.ledger-filters > button:checked {
+  color: var(--accent-color);
+  background-color: var(--row-selected);
+}
+.ledger-totals {
+  padding: 10px 24px;
+  background-color: var(--band);
+  box-shadow: inset 0 1px var(--hairline);
+  font-size: 0.9em;
+}
+.ledger-totals .numeric {
+  font-weight: 600;
+}
+.ledger-count {
+  color: var(--muted);
+}
+
+.transaction-inspector .inspector-head {
+  padding-top: 18px;
+}
+.transaction-inspector .inspector-title {
+  font-size: 1.15em;
+  margin-bottom: 6px;
+}
+.transaction-amount {
+  font-size: 1.95em;
+  font-weight: 700;
+}
+.transaction-direction {
+  color: var(--muted);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+.transaction-status {
+  padding: 4px 8px;
+  background-color: var(--band);
+  border-radius: 5px;
+  font-size: 0.90em;
+}
+.transaction-inspector .inspector-head .fields {
+  margin-top: 8px;
+}
+.transaction-contact-address {
+  color: var(--muted);
+  font-size: 0.82em;
+}
+.transaction-breakdown {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background-color: var(--band);
+  border-radius: 6px;
+}
+.transaction-total {
+  padding-top: 7px;
+  box-shadow: inset 0 1px var(--hairline);
+  font-weight: 700;
+}
+.transaction-technical {
+  box-shadow: inset 0 1px var(--hairline);
+}
+.transaction-technical title {
+  padding: 14px 20px;
+  color: var(--accent-color);
+  font-weight: 600;
+}
+.transaction-technical title > arrow {
+  margin-right: 8px;
+}
+.transaction-technical-body {
+  padding: 0 20px 20px;
+}
+.ledger-filters > button { padding: 0 9px; }
+.ledger-filters toggle-group > toggle { padding: 0 7px; }

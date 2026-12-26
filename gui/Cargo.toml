@@ -2,7 +2,7 @@
 # versions of their dependencies, one Cargo.lock and one target folder.
 [workspace]
 resolver = "3"
-members = ["prototype1", "prototype2"]
+members = ["prototype1", "prototype2", "prototype3"]
 
 [workspace.package]
 edition = "2024"

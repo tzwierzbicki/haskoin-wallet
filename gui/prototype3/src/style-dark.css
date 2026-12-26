@@ -1,0 +1,19 @@
+/* Dark surfaces, with the same levels of emphasis as in the light style. */
+:root {
+  --accent-bg-color: #087c75;
+  --accent-color: #67d8c6;
+  --ink: #e6edf4;
+  --muted: #a7b8c9;
+  --paper: #18212c;
+  --panel: #1d2835;
+  --band: #233242;
+  --rail: #101923;
+  --hairline: #334352;
+  --outline: #475b70;
+  --waiting-text: #f7bd63;
+  --waiting-mark: #efab42;
+  --bar-in: #3bc4ae;
+  --bar-out: #8199b6;
+  --row-selected: #1c4246;
+  --row-selected-hover: #235057;
+}

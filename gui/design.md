@@ -213,6 +213,10 @@ invented data and no call to `hw`. Each tries a look for the same screens:
   and fun"). Kept for its ideas.
 - `prototype2/`: the look of professional accounting software: tables in
   columns, an inspector beside them, sober colours.
+- [Prototype 3](prototype3/README.md) gives the portfolio overview the full
+  page. Its ledger has a fixed inspector, filtered totals and a compact
+  view. A payment gets a separate review before simulated signing.
+  It shares the model and unchanged screens of Prototype 2.
 
 Each one's `README.md` describes its look and its screens.
 
@@ -220,7 +224,7 @@ Each one's `README.md` describes its look and its screens.
 
 - The name of the app and its application id. The prototypes use
   "Haskoin Wallet" and `com.haskoin.Wallet.PrototypeN` as working choices:
-  each prototype has its own id, so that both can run at the same time.
+  each prototype has its own id, so they can run at the same time.
 - Whether the GUI lives in this repository for good, and how it is packaged
   (a Debian package, a Flatpak).
 - The setup on a first run, and the offline computer: a GUI that only signs.

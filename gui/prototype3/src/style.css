@@ -1,0 +1,606 @@
+/* The style of prototype 3, over the one of libadwaita: neutral surfaces
+   apart by hairlines, small radii, no shadow but on popovers and dialogs,
+   and colour only where it means something. style-dark.css changes the
+   colours of this file while libadwaita shows its dark style. */
+
+:root {
+  --accent-bg-color: #076f69;
+  --accent-fg-color: #ffffff;
+  --accent-color: #056c66;
+  --ink: #192e43;
+  --muted: #52677b;
+  --paper: #fffefa;
+  --panel: #f4f6f7;
+  --band: #eaeff2;
+  --rail: #122a41;
+  --hairline: #dce4eb;
+  --outline: #c5d1dc;
+  --waiting-text: #965000;
+  --waiting-mark: #df8c17;
+  --bar-in: #0a9785;
+  --bar-out: #758eaf;
+  --row-selected: #d6f1e9;
+  --row-selected-hover: #d1ece8;
+  --window-bg-color: var(--paper);
+  --window-fg-color: var(--ink);
+  --view-bg-color: var(--paper);
+  --view-fg-color: var(--ink);
+  --headerbar-bg-color: var(--paper);
+  --headerbar-backdrop-color: var(--paper);
+  --headerbar-fg-color: var(--ink);
+  --sidebar-border-color: var(--hairline);
+  --secondary-sidebar-border-color: var(--hairline);
+  --secondary-sidebar-bg-color: var(--panel);
+  --secondary-sidebar-backdrop-color: var(--panel);
+  --dim-opacity: 74%;
+}
+
+/* No weight above 700 */
+.title-1, .title-2,
+statuspage > scrolledwindow > viewport > box > clamp > box > .title {
+  font-weight: 700;
+}
+
+/* Small radii: 6 pixels for buttons and fields, 10 for popovers and
+   dialogs. Round buttons stay round. */
+button, entry, spinbutton, tooltip, checkbutton,
+popover.menu modelbutton, popover.menu list > row, popover.menu listview > row {
+  border-radius: 6px;
+}
+windowcontrols > button, button.circular, toast button {
+  border-radius: 9999px;
+}
+toggle-group {
+  ---group-padding: 2px;
+  border-radius: 6px;
+}
+toggle-group > toggle {
+  border-radius: 4px;
+  font-weight: 600;
+  min-height: 28px;
+}
+popover > contents {
+  border-radius: 10px;
+}
+floating-sheet > sheet, dialog-host > dialog.alert sheet {
+  border-radius: 10px;
+}
+dialog.alert .response-area > button {
+  border-radius: 6px;
+  padding: 8px 16px;
+}
+list.boxed-list, list.content, .card {
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+toast {
+  border-radius: 6px;
+}
+
+/* One window header across all workspaces. Keep popovers in the system
+   palette so their text follows the selected appearance. */
+.masthead {
+  min-height: 60px;
+  background: var(--rail);
+  color: #f2f7fc;
+  box-shadow: none;
+}
+.masthead windowcontrols > button > image {
+  background: rgb(255 255 255 / 10%);
+  color: #edf5fd;
+}
+.masthead windowcontrols > button:hover > image,
+.masthead button.flat:hover,
+.masthead menubutton > button:hover { background: rgb(255 255 255 / 14%); }
+.masthead popover { color: var(--ink); }
+.masthead .toolbar-action, .details-toggle {
+  padding: 0 13px;
+  margin-right: 5px;
+  min-height: 35px;
+  font-weight: 600;
+}
+.masthead .receive {
+  background: rgb(255 255 255 / 5%);
+  color: white;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 28%);
+}
+.masthead .receive:hover { background: rgb(255 255 255 / 15%); }
+.masthead .suggested-action { background: #64e0c3; color: #0d353b; }
+.masthead .suggested-action:hover { background: #8debd5; }
+.brand {
+  margin-left: 13px;
+  min-width: 207px;
+  min-height: 32px;
+  box-shadow: inset -1px 0 rgb(255 255 255 / 20%);
+  font-size: 1.21em;
+  color: #fff;
+}
+.brand .logo { color: #67e2c6; }
+.switcher { margin-left: 10px; }
+.switcher > button {
+  padding: 5px 12px;
+  color: #fff;
+  min-width: 150px;
+}
+.switcher > button:checked { background: rgb(255 255 255 / 12%); }
+.switcher > button .caption { color: #bdd0df; }
+.portfolio-info {
+  padding: 12px 8px 4px;
+  box-shadow: inset 0 1px var(--hairline);
+  color: var(--muted);
+}
+
+.record-heading {
+  min-height: 52px;
+  padding: 0 16px 0 24px;
+  box-shadow: inset 0 -1px var(--hairline);
+}
+.page-title { font-size: 1.38em; }
+.inspector .record-heading { padding: 0 12px 0 20px; }
+.inspector .record-heading button { margin: 8px 0; }
+.pane-title { font-size: 1.14em; }
+.details-toggle:not(.suggested-action) {
+  color: var(--accent-color);
+  box-shadow: inset 0 0 0 1px var(--outline);
+}
+
+.navigation, .navigation sidebar, .navigation list.navigation-sidebar {
+  background: var(--panel);
+  color: var(--ink);
+}
+.navigation .navigation-sidebar { padding: 5px 10px; }
+.navigation .navigation-sidebar > row { border-radius: 6px; }
+.navigation .navigation-sidebar > row > box {
+  min-height: 42px;
+  padding: 0 9px;
+}
+.navigation .navigation-sidebar > row:hover, .utilities button:hover {
+  background-color: var(--band);
+}
+.navigation .navigation-sidebar > row:selected {
+  color: var(--accent-color);
+  background-color: var(--row-selected);
+  box-shadow: inset 3px 0 var(--accent-color);
+  font-weight: 600;
+}
+.navigation .navigation-sidebar > row:selected:hover { background-color: var(--row-selected-hover); }
+.navigation sidebar .heading {
+  font-size: 0.83em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding-top: 6px;
+}
+.nav-total {
+  font-size: 0.88em;
+  color: var(--muted);
+}
+row:selected .nav-total { color: var(--accent-color); }
+.utilities {
+  margin: 0 12px;
+  padding: 10px 0;
+  box-shadow: inset 0 1px var(--hairline);
+}
+.utilities button {
+  font-weight: 400;
+  color: var(--muted);
+  padding: 0 10px;
+  min-height: 36px;
+}
+
+/* Ledger columns share the page margins. */
+columnview.data-table > listview > row > cell {
+  padding: 9px 9px;
+}
+columnview.data-table > header > button {
+  padding: 7px 9px;
+  border-left-width: 0;
+}
+columnview.data-table > listview > row > cell:first-child,
+columnview.data-table > header > button:first-child {
+  padding-left: 24px;
+}
+columnview.data-table > listview > row > cell:last-child,
+columnview.data-table > header > button:last-child {
+  padding-right: 24px;
+}
+columnview.data-table > header {
+  background-color: var(--band);
+  box-shadow: inset 0 -1px var(--hairline), inset 0 1px var(--hairline);
+}
+columnview.data-table > header > button > box {
+  color: var(--muted);
+  font-size: 0.93rem;
+  font-weight: 600;
+}
+columnview.data-table > listview.separators > row:not(.separator) {
+  border-top-color: var(--hairline);
+}
+columnview.data-table > listview > row:first-child {
+  border-top-color: transparent;
+}
+/* The selected row: a light tint of the accent, under text that keeps
+   its colour */
+columnview.data-table > listview > row:selected {
+  background-color: var(--row-selected);
+  box-shadow: inset 3px 0 var(--accent-color);
+  color: inherit;
+}
+columnview.data-table > listview > row:selected:hover {
+  background-color: var(--row-selected-hover);
+}
+columnview.data-table > listview > row.total {
+  font-weight: 600;
+}
+.total {
+  font-weight: 600;
+}
+.table-totals {
+  padding: 9px 24px;
+  background-color: var(--panel);
+  box-shadow: inset 0 1px var(--hairline);
+}
+.table-note {
+  padding: 10px 24px;
+  box-shadow: inset 0 1px var(--hairline);
+}
+.waiting {
+  color: var(--waiting-text);
+  font-weight: 600;
+}
+
+/* Marks: a square for a tag, a dot for a state */
+.mark {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 2px;
+  background-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+.mark.status-waiting, .mark.sync-old {
+  border-radius: 9999px;
+  background-color: var(--waiting-mark);
+}
+.mark.status-unconfirmed {
+  min-width: 5px;
+  min-height: 5px;
+  border-radius: 9999px;
+  background: none;
+  border: 1.5px solid color-mix(in srgb, currentColor 58%, transparent);
+}
+.mark.sync-ok {
+  border-radius: 9999px;
+  background-color: var(--bar-in);
+}
+.mark.sync-busy {
+  border-radius: 9999px;
+  background-color: var(--accent-bg-color);
+}
+.mark.tag-orange { background-color: #d9822b; }
+.mark.tag-green { background-color: #3d8f4f; }
+.mark.tag-purple { background-color: #8a4fa8; }
+.mark.tag-blue { background-color: #3a6fc4; }
+.mark.tag-pink { background-color: #c75a8f; }
+.mark.tag-brown { background-color: #8f6a48; }
+.mark.bar-in { background-color: var(--bar-in); }
+.mark.bar-out { background-color: var(--bar-out); }
+
+/* Pages: sections one under the other; their content 24 pixels from the
+   edges, but tables, which reach the edges */
+.page {
+  padding: 16px 0 32px;
+}
+.section {
+  margin-top: 20px;
+}
+.section:first-child {
+  margin-top: 0;
+}
+.section > :not(columnview):not(.table-note):not(.full-width) {
+  margin-left: 24px;
+  margin-right: 24px;
+}
+.section-heading {
+  min-height: 34px;
+  margin-bottom: 8px;
+}
+
+.section-heading > .heading {
+  font-size: 1.14em;
+}
+.strip {
+  padding: 18px 24px;
+  background-color: var(--panel);
+  box-shadow: inset 0 -1px var(--hairline);
+}
+/* The overview uses continuous bands, with a rule between networks. */
+.subtle { color: var(--muted); }
+.overview-title { padding: 20px 26px 8px; }
+.overview-title .title-1 { font-size: 1.64em; }
+.overview-balances, .activity { background: var(--hairline); }
+.balance, .flows, .queue { background: var(--paper); }
+button.balance {
+  padding: 12px 26px;
+  border-radius: 0;
+  font-weight: normal;
+  min-width: 382px;
+}
+button.balance:hover, button.movement:hover { background: var(--panel); }
+.balance-value { font-size: 2em; font-weight: 650; }
+.overview-heading { font-size: 1.17em; }
+.breakdown {
+  background: var(--paper);
+  box-shadow: inset 0 -1px var(--hairline);
+}
+.breakdown title {
+  padding: 5px 22px 14px;
+  color: var(--accent-color);
+  font-weight: 600;
+}
+.breakdown title:hover { text-decoration-line: underline; }
+.breakdown title > arrow { margin-right: 6px; }
+.flows, .queue { padding: 12px 26px 16px; }
+.flows { min-width: 382px; }
+.queue { min-width: 382px; }
+.activity-heading { min-height: 40px; }
+.flow-key { margin: 0 0 6px; }
+.flow-key button { padding: 0 6px; font-size: 0.94em; }
+.flows .chart { margin: 0; }
+.queue-count {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--waiting-mark) 15%, transparent);
+  color: var(--waiting-text);
+  margin: 9px 0;
+}
+.task { min-height: 54px; }
+.task + .task { box-shadow: inset 0 1px var(--hairline); }
+.task .small-button { min-width: 46px; }
+.task-detail { font-size: 0.91em; }
+.recent { box-shadow: inset 0 1px var(--hairline); }
+.recent .activity-heading { padding: 6px 26px 5px; }
+button.movement {
+  font-weight: 400;
+  padding: 0 26px;
+  min-height: 44px;
+  border-radius: 0;
+  box-shadow: inset 0 1px var(--hairline);
+}
+.direction {
+  background: var(--band);
+  color: var(--muted);
+  padding: 4px;
+  border-radius: 50%;
+}
+.direction.incoming { background: var(--row-selected); color: var(--accent-color); }
+.recent-status { min-width: 160px; margin-left: 22px; color: var(--muted); font-size: 0.93em; }
+.strip-figure {
+  padding-left: 18px;
+  box-shadow: inset 1px 0 var(--hairline);
+}
+.strip-figure:first-child {
+  padding-left: 0;
+  box-shadow: none;
+}
+.strip-figure .caption, .strip .caption {
+  font-weight: 600;
+  color: var(--muted);
+  opacity: 1;
+  font-size: 0.94em;
+}
+.figure {
+  font-size: 1.4em;
+  font-weight: 600;
+}
+.figure-unit { font-size: 0.92em; }
+.strip-figure:first-child .figure { color: var(--accent-color); }
+
+/* Tabs navigate. The lighter controls below them filter one table. */
+.view-bar {
+  padding: 0 24px;
+  box-shadow: inset 0 -1px var(--hairline);
+}
+.view-bar searchentry { min-height: 32px; }
+.view-bar toggle-group {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
+.view-bar toggle-group > toggle {
+  color: var(--muted);
+  padding: 0 8px;
+  min-height: 52px;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+}
+.view-bar toggle-group > toggle:checked {
+  color: var(--accent-color);
+  box-shadow: inset 0 -3px var(--accent-color);
+}
+.view-bar toggle-group > toggle:hover { background: var(--panel); }
+.view-bar toggle-group separator, .filter-bar toggle-group separator { opacity: 0; }
+.filter-bar {
+  padding: 9px 24px;
+}
+
+/* The inspector */
+.inspector-head {
+  padding: 18px 20px;
+}
+.inspector-amount, .payment-total { color: var(--accent-color); }
+.inspector-title, .inspector-amount {
+  font-size: 1.36em;
+  font-weight: 600;
+}
+.inspector-part {
+  padding: 14px 20px;
+  box-shadow: inset 0 1px var(--hairline);
+}
+.inspector-part > .caption-heading {
+  font-size: 1em;
+  opacity: 1;
+  margin-bottom: 4px;
+}
+.inspector-note {
+  padding: 0 20px 12px;
+}
+.inspector-actions {
+  padding: 10px 16px;
+  box-shadow: inset 0 1px var(--hairline);
+  background-color: var(--secondary-sidebar-bg-color);
+}
+.field {
+  margin-bottom: 10px;
+}
+.field:last-child {
+  margin-bottom: 0;
+}
+.entries {
+  margin-top: 2px;
+}
+.invoice {
+  padding-top: 4px;
+}
+.invoice separator {
+  margin: 2px 0;
+}
+
+/* The status bar */
+.statusbar {
+  min-height: 34px;
+  padding: 0 14px 0 20px;
+  font-size: 0.9em;
+  background-color: var(--band);
+  box-shadow: inset 0 1px var(--hairline);
+}
+.units {
+  ---group-padding: 1px;
+  background: none;
+}
+.units > toggle {
+  min-height: 20px;
+  min-width: 0;
+  padding: 0 8px;
+  font-weight: 400;
+}
+.units > toggle:checked {
+  color: var(--accent-color);
+  font-weight: 600;
+}
+
+/* The chart of the months */
+.chart {
+  margin: 0 24px 16px;
+}
+.chart-area {
+  min-height: 146px;
+  box-shadow: inset 0 -1px var(--hairline);
+}
+.bar {
+  border-radius: 2px 2px 0 0;
+}
+.chart-line {
+  min-height: 1px;
+  background-color: var(--hairline);
+}
+.bar.bar-in { background-color: var(--bar-in); }
+.bar.bar-out { background-color: var(--bar-out); }
+
+/* Forms */
+entry, searchentry, passwordentry, spinbutton, dropdown > button {
+  background-color: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--outline);
+  border-radius: 5px;
+}
+entry:focus-within, searchentry:focus-within, passwordentry:focus-within {
+  box-shadow: inset 0 0 0 2px var(--accent-color);
+}
+.inspector-actions button { padding: 0 10px; min-height: 34px; }
+.form-name { font-weight: 500; }
+
+.form-table-titles {
+  padding-bottom: 6px;
+  box-shadow: inset 0 -1px var(--hairline);
+}
+.form-table-row {
+  padding: 8px 0;
+  box-shadow: inset 0 -1px var(--hairline);
+}
+.add-row {
+  margin-top: 8px;
+}
+.form-name {
+  min-height: 34px;
+}
+.command {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, currentColor 5%, transparent);
+}
+.report-kind {
+  margin-bottom: 4px;
+}
+.suggestions {
+  background: none;
+}
+
+/* Dialogs */
+.dialog-form {
+  padding: 12px 24px 24px;
+}
+.warning-note {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, var(--waiting-mark) 14%, transparent);
+}
+.receive-address-box {
+  padding: 16px 0;
+  box-shadow: inset 0 1px var(--hairline), inset 0 -1px var(--hairline);
+}
+
+/* The portfolio switcher */
+.switcher-body {
+  padding: 8px 4px 4px;
+}
+.switcher-table {
+  background: none;
+}
+.switcher-table > row {
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.switcher-wallet {
+  margin-top: 8px;
+}
+
+/* A button in a row of a table stays within the height of the row */
+button.small-button {
+  min-height: 25px;
+  color: var(--accent-color);
+  box-shadow: inset 0 0 0 1px var(--outline);
+  background-color: var(--paper);
+  padding: 2px 10px;
+}
+
+button.small-button:hover { background-color: var(--row-selected); }
+
+/* The filter of a ledger: lighter than the view switcher above it */
+.filter-bar toggle-group {
+  background: none;
+}
+.filter-bar toggle-group > toggle {
+  font-weight: 400;
+}
+.filter-bar toggle-group > toggle:checked {
+  background-color: var(--row-selected);
+  color: var(--accent-color);
+  box-shadow: none;
+  font-weight: 600;
+}
+
+.demo-signature {
+  padding: 16px 20px;
+  background: var(--row-selected);
+  color: var(--accent-color);
+}
+.recent-tag { min-width: 148px; }
