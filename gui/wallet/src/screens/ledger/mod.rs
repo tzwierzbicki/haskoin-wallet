@@ -3,6 +3,8 @@
 mod inspector;
 mod record;
 mod table;
+#[cfg(test)]
+mod tests;
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -19,6 +21,7 @@ use record::{description, direction};
 /// Positions alone are unstable as new entries can appear above the selection.
 pub struct Register {
     search: gtk::SearchEntry,
+    inspector_tabs: adw::ToggleGroup,
     network: String,
     selection: gtk::SingleSelection,
     rows: Rc<[Transaction]>,
@@ -74,7 +77,15 @@ pub fn view(
     close.update_property(&[gtk::accessible::Property::Label(
         "Close transaction details",
     )]);
-    let inspector = inspector::view(&selection, rows.clone(), unit, unit_name, &close);
+    let inspector_tabs = inspector::tabs(previous.as_ref().map(|old| &old.inspector_tabs));
+    let inspector = inspector::view(
+        &selection,
+        rows.clone(),
+        unit,
+        unit_name,
+        &close,
+        &inspector_tabs,
+    );
 
     let details = gtk::Button::builder()
         .label("Details")
@@ -122,6 +133,7 @@ pub fn view(
 
     let register = Register {
         search: search.clone(),
+        inspector_tabs,
         selection,
         network: network.into(),
         rows,

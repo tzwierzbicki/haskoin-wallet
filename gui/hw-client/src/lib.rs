@@ -4,6 +4,7 @@
 //! worker thread for these blocking calls. Each call waits for its subprocess
 //! to exit, and a ledger read loads the complete transaction history in memory.
 
+mod transaction;
 mod wire;
 
 use std::fmt;
@@ -11,8 +12,12 @@ use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-pub use wire::{Balance, Network, Pending, Portfolio, Tag, Transaction};
-use wire::{PortfolioRef, Reply};
+pub use transaction::{
+    BlockRef, CoinHold, Contact, NonstandardInput, NonstandardOutput, OtherPortfolio, OutPoint,
+    OwnInput, OwnOutput, PastGap, Pending, Rival, Spender, Tag, Transaction,
+};
+use wire::Reply;
+pub use wire::{Balance, Network, Portfolio, PortfolioRef};
 
 /// A wallet read that could not be completed. Its details are safe to display.
 #[derive(Debug)]
@@ -148,7 +153,11 @@ impl Client {
                 return Err(Error::InvalidResponse { command: "txs" });
             }
             for mut row in group.txs {
-                if row.network != network || row.tx.pending.is_some() || row.tx.txid.is_none() {
+                if row.network != network
+                    || row.tx.pending.is_some()
+                    || row.tx.txid.is_none()
+                    || !row.tx.has_valid_output_breakdown()
+                {
                     return Err(Error::InvalidResponse { command: "txs" });
                 }
                 row.tx.balance = row.balance;
@@ -166,7 +175,10 @@ impl Client {
             if row.portfolio != requested || row.network != network {
                 continue;
             }
-            if row.tx.network != network || row.tx.tx.pending.is_none() {
+            if row.tx.network != network
+                || row.tx.tx.pending.is_none()
+                || !row.tx.tx.has_valid_output_breakdown()
+            {
                 return Err(Error::InvalidResponse {
                     command: "pendingtxs",
                 });

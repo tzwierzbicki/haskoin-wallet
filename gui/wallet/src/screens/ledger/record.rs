@@ -10,23 +10,25 @@ pub(super) struct Status {
 }
 
 pub(super) fn status(tx: &Transaction) -> Status {
-    let (title, class, detail) = if tx.dead {
+    let (title, class, detail) = if tx.dead && !tx.replaced_by.is_empty() {
         (
-            "Dead",
+            "Replaced",
             "ledger-dead",
-            "Marked dead by the wallet".to_owned(),
+            "Another transaction took its place".to_owned(),
         )
+    } else if tx.dead {
+        ("Dead", "ledger-dead", "No longer on the network".to_owned())
     } else if let Some(pending) = &tx.pending {
         if pending.conflicted {
             (
                 "Conflicted",
                 "ledger-dead",
-                "Conflicts with another transaction".to_owned(),
+                "An input is spent or unavailable".to_owned(),
             )
         } else if pending.online {
             (
                 "Online",
-                "ledger-confirmed",
+                "ledger-waiting",
                 "May already be on the network".to_owned(),
             )
         } else if pending.signed {

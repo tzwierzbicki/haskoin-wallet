@@ -64,3 +64,25 @@ impl Drop for FakeHw {
         let _ = fs::remove_dir_all(&self.directory);
     }
 }
+
+pub const HISTORY: &str = include_str!("../fixtures/txs.json");
+pub const PENDING: &str = include_str!("../fixtures/pendingtxs.json");
+
+pub fn ledger(history: &str, pending: &str) -> FakeHw {
+    FakeHw::serving(&[
+        (
+            "showconfig --portfolio --json",
+            r#"{"type":"showconfig","settings":[],"activeportfolio":{"wallet":1,"portfolio":2}}"#,
+            0,
+        ),
+        ("txs --network btc --json", history, 0),
+        ("pendingtxs --network btc --json", pending, 0),
+    ])
+}
+
+pub fn ledger_rows() -> Vec<hw_client::Transaction> {
+    ledger(HISTORY, PENDING)
+        .client()
+        .transactions(1, 2, "btc")
+        .unwrap()
+}

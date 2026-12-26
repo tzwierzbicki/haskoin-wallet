@@ -1,0 +1,109 @@
+{
+  "txs": [
+    {
+      "network": "btc",
+      "portfolio": 2,
+      "tx": {
+        "addresstags": {
+          "17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn": [
+            {
+              "color": "blue",
+              "name": "reserve"
+            }
+          ]
+        },
+        "amount": -41000,
+        "block": {
+          "mempool": 0
+        },
+        "changeinfee": 28,
+        "confirmations": 0,
+        "contacts": {
+          "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU": {
+            "address": "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
+            "created": "2023-10-10T09:00:00Z",
+            "label": "Repair Workshop",
+            "tags": [
+              {
+                "color": "cyan",
+                "name": "vendor"
+              }
+            ]
+          }
+        },
+        "dead": false,
+        "fee": 1000,
+        "feebyte": 4.4,
+        "inputlabels": {
+          "a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e": "Funding"
+        },
+        "keptaddresstags": [],
+        "label": "Draft replacement",
+        "locktime": 800002,
+        "myinputs": {
+          "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj": {
+            "label": "Workshop funds",
+            "outpoints": [
+              {
+                "index": 0,
+                "txid": "a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e"
+              }
+            ],
+            "path": "/0/0",
+            "type": "bip44",
+            "value": 50000
+          }
+        },
+        "myoutputs": {
+          "17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn": {
+            "label": "Operations",
+            "path": "/1/0",
+            "type": "bip44",
+            "value": 9000
+          }
+        },
+        "network": "btc",
+        "nonstdinputs": [],
+        "nonstdoutputs": [],
+        "otherinputs": {},
+        "otheroutputs": {
+          "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU": 40000
+        },
+        "otherportfolios": {},
+        "pastgap": [],
+        "pending": {
+          "conflicted": true,
+          "created": "2023-11-14T22:14:00Z",
+          "nosighash": "0000000000000000000000000000000000000000000000000000000000000007",
+          "online": false,
+          "replaces": [
+            "0000000000000000000000000000000000000000000000000000000000000002"
+          ],
+          "signed": false
+        },
+        "repeatedoutputs": {},
+        "replacedby": [],
+        "rivals": [],
+        "sequences": [
+          6
+        ],
+        "size": 226,
+        "tags": [
+          {
+            "color": null,
+            "name": "repairs"
+          }
+        ],
+        "time": null,
+        "txid": null,
+        "type": "outgoing",
+        "types": [
+          "bip44"
+        ],
+        "version": 2
+      },
+      "wallet": 1
+    }
+  ],
+  "type": "pendingtxs"
+}

@@ -12,6 +12,8 @@ three prototypes use invented data and never run `hw`.
 - When restoring the ledger selection, downcast each filtered item.
   `FilterListModel` declares a generic item type. Iterating directly as
   `BoxedAnyObject` panics on a unit change or refresh with a selection.
+- The GTK checks run separately on a private display. See the Development
+  section of `gui/README.md`. The copy test writes to the display clipboard.
 
 ## Seeing the screens
 
@@ -38,6 +40,9 @@ three prototypes use invented data and never run `hw`.
   policy of its scrolled window. `Never` passes the minimum width of the
   contents to the split view, even above its maximum. Use `Automatic` and
   wrap the fields inside the inspector.
+- A stray hyphen in a wrapped identifier can come from Pango. Disable
+  automatic hyphens as in `wrapped` in the ledger inspector. The label
+  text and the clipboard can both be correct while the display is wrong.
 - In Prototype 3, keep the short-window breakpoint in `network.rs` on
   its own bin around the table. The height rule can then hide the balance
   strip while the inner width rules still hide the extra columns.

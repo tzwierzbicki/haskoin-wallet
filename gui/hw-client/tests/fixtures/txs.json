@@ -1,0 +1,378 @@
+{
+  "groups": [
+    {
+      "accounts": [
+        {
+          "external": 1,
+          "internal": 1,
+          "type": "bip44"
+        },
+        {
+          "external": 0,
+          "internal": 0,
+          "type": "bip84"
+        }
+      ],
+      "network": "btc",
+      "portfolio": 2,
+      "synced": true,
+      "txs": [
+        {
+          "addresstags": {
+            "17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn": [
+              {
+                "color": "blue",
+                "name": "reserve"
+              }
+            ]
+          },
+          "amount": -41000,
+          "balance": 9000,
+          "block": {
+            "height": 800001,
+            "position": 3
+          },
+          "changeinfee": null,
+          "confirmations": 2,
+          "contacts": {
+            "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU": {
+              "address": "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
+              "created": "2023-10-10T09:00:00Z",
+              "label": "Repair Workshop",
+              "tags": [
+                {
+                  "color": "cyan",
+                  "name": "vendor"
+                }
+              ]
+            }
+          },
+          "dead": false,
+          "fee": 1000,
+          "feebyte": 3.6,
+          "inputlabels": {
+            "a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e": "Funding"
+          },
+          "keptaddresstags": [
+            "reserve"
+          ],
+          "label": "Workshop payment",
+          "locktime": 0,
+          "myinputs": {
+            "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj": {
+              "label": "Workshop funds",
+              "outpoints": [
+                {
+                  "index": 0,
+                  "txid": "a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e"
+                }
+              ],
+              "path": "/0/0",
+              "type": "bip44",
+              "value": 50000
+            }
+          },
+          "myoutputs": {
+            "17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn": {
+              "label": "Operations",
+              "path": "/1/0",
+              "type": "bip44",
+              "value": 9000
+            }
+          },
+          "network": "btc",
+          "nonstdinputs": [
+            {
+              "address": null,
+              "coinbase": false,
+              "output": 1,
+              "pkscript": "51",
+              "sequence": 4294967295,
+              "sigscript": "",
+              "txid": "0000000000000000000000000000000000000000000000000000000000000004",
+              "value": 2000,
+              "witness": []
+            }
+          ],
+          "nonstdoutputs": [
+            {
+              "address": null,
+              "pkscript": "6a",
+              "spender": null,
+              "spent": false,
+              "value": 0
+            },
+            {
+              "address": null,
+              "pkscript": "51",
+              "spender": {
+                "input": 1,
+                "txid": "0000000000000000000000000000000000000000000000000000000000000003"
+              },
+              "spent": true,
+              "value": 0
+            }
+          ],
+          "otherinputs": {
+            "1BoatSLRHtKNngkdXEeobR76b53LETtpyT": 6000
+          },
+          "otheroutputs": {
+            "17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo": 8000,
+            "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU": 40000
+          },
+          "otherportfolios": {
+            "17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo": {
+              "label": "Reserve",
+              "path": "/0/0",
+              "portfolio": 3,
+              "type": "bip44",
+              "wallet": 1
+            }
+          },
+          "pastgap": [],
+          "pending": null,
+          "repeatedoutputs": {
+            "17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn": [
+              2000,
+              7000
+            ],
+            "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU": [
+              25000,
+              15000
+            ]
+          },
+          "replacedby": [],
+          "rivals": [],
+          "sequences": [
+            4294967293,
+            4294967295,
+            4294967295
+          ],
+          "size": 275,
+          "tags": [
+            {
+              "color": null,
+              "name": "repairs"
+            }
+          ],
+          "time": "2023-11-14T22:13:20Z",
+          "txid": "a94ab55b668b0e2b42edd7d2dcead11137f4b8431d6816245da1b004f83836b1",
+          "type": "outgoing",
+          "types": [
+            "bip44"
+          ],
+          "version": 2
+        },
+        {
+          "addresstags": {
+            "17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn": [
+              {
+                "color": "blue",
+                "name": "reserve"
+              }
+            ]
+          },
+          "amount": -41000,
+          "balance": null,
+          "block": {
+            "mempool": 1699999900
+          },
+          "changeinfee": null,
+          "confirmations": 0,
+          "contacts": {
+            "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU": {
+              "address": "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
+              "created": "2023-10-10T09:00:00Z",
+              "label": "Repair Workshop",
+              "tags": [
+                {
+                  "color": "cyan",
+                  "name": "vendor"
+                }
+              ]
+            }
+          },
+          "dead": true,
+          "fee": 1000,
+          "feebyte": 3.6,
+          "inputlabels": {
+            "a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e": "Funding"
+          },
+          "keptaddresstags": [
+            "reserve"
+          ],
+          "label": "Replaced workshop payment",
+          "locktime": 0,
+          "myinputs": {
+            "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj": {
+              "label": "Workshop funds",
+              "outpoints": [
+                {
+                  "index": 0,
+                  "txid": "a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e"
+                }
+              ],
+              "path": "/0/0",
+              "type": "bip44",
+              "value": 50000
+            }
+          },
+          "myoutputs": {
+            "17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn": {
+              "label": "Operations",
+              "path": "/1/0",
+              "type": "bip44",
+              "value": 9000
+            }
+          },
+          "network": "btc",
+          "nonstdinputs": [
+            {
+              "address": null,
+              "coinbase": false,
+              "output": 1,
+              "pkscript": "51",
+              "sequence": 4294967295,
+              "sigscript": "",
+              "txid": "0000000000000000000000000000000000000000000000000000000000000004",
+              "value": 2000,
+              "witness": []
+            }
+          ],
+          "nonstdoutputs": [
+            {
+              "address": null,
+              "pkscript": "6a",
+              "spender": null,
+              "spent": false,
+              "value": 0
+            },
+            {
+              "address": null,
+              "pkscript": "51",
+              "spender": null,
+              "spent": false,
+              "value": 0
+            }
+          ],
+          "otherinputs": {
+            "1BoatSLRHtKNngkdXEeobR76b53LETtpyT": 6000
+          },
+          "otheroutputs": {
+            "17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo": 8000,
+            "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU": 40000
+          },
+          "otherportfolios": {
+            "17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo": {
+              "label": "Reserve",
+              "path": "/0/0",
+              "portfolio": 3,
+              "type": "bip44",
+              "wallet": 1
+            }
+          },
+          "pastgap": [],
+          "pending": null,
+          "repeatedoutputs": {
+            "17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn": [
+              2000,
+              7000
+            ],
+            "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU": [
+              25000,
+              15000
+            ]
+          },
+          "replacedby": [
+            "a94ab55b668b0e2b42edd7d2dcead11137f4b8431d6816245da1b004f83836b1"
+          ],
+          "rivals": [],
+          "sequences": [
+            4294967293,
+            4294967295,
+            4294967295
+          ],
+          "size": 275,
+          "tags": [
+            {
+              "color": null,
+              "name": "repairs"
+            }
+          ],
+          "time": "2023-11-14T22:11:40Z",
+          "txid": "0000000000000000000000000000000000000000000000000000000000000002",
+          "type": "outgoing",
+          "types": [
+            "bip44"
+          ],
+          "version": 2
+        },
+        {
+          "addresstags": {},
+          "amount": 50000,
+          "balance": 50000,
+          "block": {
+            "height": 800000,
+            "position": 0
+          },
+          "changeinfee": null,
+          "confirmations": 3,
+          "contacts": {},
+          "dead": false,
+          "fee": 0,
+          "feebyte": 0,
+          "inputlabels": {},
+          "keptaddresstags": [],
+          "label": "Funding",
+          "locktime": 0,
+          "myinputs": {},
+          "myoutputs": {
+            "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj": {
+              "label": "",
+              "path": "/0/0",
+              "type": "bip44",
+              "value": 50000
+            }
+          },
+          "network": "btc",
+          "nonstdinputs": [
+            {
+              "address": null,
+              "coinbase": true,
+              "output": 4294967295,
+              "pkscript": null,
+              "sequence": 4294967295,
+              "sigscript": "0300350c",
+              "txid": "0000000000000000000000000000000000000000000000000000000000000000",
+              "value": null,
+              "witness": []
+            }
+          ],
+          "nonstdoutputs": [],
+          "otherinputs": {},
+          "otheroutputs": {},
+          "otherportfolios": {},
+          "pastgap": [],
+          "pending": null,
+          "repeatedoutputs": {},
+          "replacedby": [],
+          "rivals": [],
+          "sequences": [
+            4294967295
+          ],
+          "size": 85,
+          "tags": [],
+          "time": "2023-11-14T22:13:20Z",
+          "txid": "a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e",
+          "type": "incoming",
+          "types": [
+            "bip44"
+          ],
+          "version": 1
+        }
+      ],
+      "wallet": 1
+    }
+  ],
+  "type": "txs"
+}

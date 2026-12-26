@@ -53,6 +53,28 @@ switching, syncing, signing and spending remain in `hw`. The app requests
 the full history of one network at a time and keeps it in memory. Reads
 run in sequence. Each command sees its own database state.
 
+## Inspect a transaction
+
+Select **Summary**, **Outputs** or **Inputs** in the details pane. The pane
+keeps the same width and tab as you move between rows. Copy buttons put
+the full identifier, address or spent coin reference on the clipboard.
+
+- **Summary** shows the amount, status, tags, contacts, block, fee and
+  fee rate when available. An unsigned payment has an unsigned transaction
+  hash. After signing, the pending payment also has a transaction ID.
+  A proposed replacement and a replacement observed by the wallet have
+  different labels. Expand **Technical details** for the block position,
+  account types and lock time.
+- **Outputs** groups payments by address. When several outputs pay the
+  same address, each amount appears once in its original order. The JSON
+  does not specify the order across different addresses. An address in
+  this portfolio can be a recipient, so ownership alone cannot identify
+  change.
+- **Inputs** shows the amount spent from each address and identifies
+  individual coins where the wallet supplies their transaction IDs and
+  output indexes. Both tabs include account paths, labels, tags and
+  nonstandard entries when available.
+
 ## Development
 
 See the [design](design.md) for the architecture and later milestones.
@@ -65,3 +87,8 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
+
+The GTK tests need an isolated display at the default font scale. One
+test replaces that display's clipboard. In a private Xvfb session, run
+`cargo test --locked -p hw-gui -- --ignored`. These tests use the same
+synthetic transactions as the client tests.

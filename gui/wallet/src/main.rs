@@ -4,6 +4,8 @@ mod application;
 mod format;
 mod screens;
 mod state;
+#[cfg(test)]
+mod test_support;
 
 use adw::prelude::*;
 use gtk::{gdk, glib};

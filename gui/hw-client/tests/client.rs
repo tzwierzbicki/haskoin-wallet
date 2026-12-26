@@ -1,6 +1,8 @@
 #![cfg(unix)]
 
 mod support;
+#[path = "client/transaction_details.rs"]
+mod transaction_details;
 
 use hw_client::{Client, Error};
 use std::io;
