@@ -89,6 +89,19 @@ The first version loads the complete ledger into memory. Measure large
 histories before adding pagination. If the GUI reads only part of a history,
 make that coverage explicit in search results, totals and charts.
 
+The [filters](wallet/src/screens/ledger/filters.rs) combine a transaction
+category, an exact tag and search words locally. Transaction and contact
+tags follow Prototype 3 and the CLI’s rule for `--untagged`. The GUI’s
+combined tag menu differs from the CLI’s separate `--tag` and
+`--address-tag` options. Address tags on our own coins are outside its scope.
+
+The [totals](wallet/src/screens/ledger/totals.rs) use the signed portfolio
+amounts for the visible rows. Separate posted and pending sums avoid
+counting a proposed replacement as an additional expense. Dead rows
+are excluded from both. The sums use 128-bit integer satoshis since a
+portfolio can move the same funds many times. Filtering preserves each
+row’s original running balance and order.
+
 The [inspector](wallet/src/screens/ledger/inspector/) uses one display
 order for the summary and the full output list. The signed ledger amount
 comes directly from `hw`. Address totals can include money from other

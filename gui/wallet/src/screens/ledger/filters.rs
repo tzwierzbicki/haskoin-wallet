@@ -1,0 +1,280 @@
+//! Filter the full network history in memory. Keep the original row index so
+//! both the register and the inspector read the balance supplied by hw.
+
+use super::{Row, record};
+use adw::prelude::*;
+use gtk::{gio, glib};
+use hw_client::Transaction;
+use std::{collections::BTreeSet, rc::Rc};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    All,
+    Incoming,
+    Outgoing,
+    Pending,
+    Untagged,
+}
+
+const KINDS: [(Kind, &str); 5] = [
+    (Kind::All, "All"),
+    (Kind::Incoming, "Incoming"),
+    (Kind::Outgoing, "Outgoing"),
+    (Kind::Pending, "Pending"),
+    (Kind::Untagged, "Untagged"),
+];
+
+/// A transaction or a contact can categorize a payment. Tags on the
+/// portfolio's addresses group coins and do not affect hw txs --untagged.
+pub(super) fn tags(tx: &Transaction) -> impl Iterator<Item = &str> {
+    tx.tags
+        .iter()
+        .chain(tx.contacts.values().flat_map(|c| &c.tags))
+        .map(|tag| tag.name.as_str())
+}
+
+struct Query {
+    kind: Kind,
+    tag: Option<String>,
+    words: Vec<String>,
+}
+
+impl Query {
+    fn matches(&self, tx: &Transaction, search: &str) -> bool {
+        let keep = match self.kind {
+            Kind::All => true,
+            Kind::Incoming => tx.direction == "incoming",
+            Kind::Outgoing => tx.direction == "outgoing",
+            Kind::Pending => tx.pending.is_some(),
+            Kind::Untagged => tags(tx).next().is_none(),
+        };
+        keep && self
+            .tag
+            .as_ref()
+            .is_none_or(|tag| tags(tx).any(|name| name == tag))
+            && self.words.iter().all(|word| search.contains(word))
+    }
+}
+
+fn search_text(tx: &Transaction) -> String {
+    let mut fields = vec![record::description(tx), record::direction(tx)];
+    fields.extend(tx.txid.as_deref());
+    fields.extend(
+        tx.pending
+            .as_ref()
+            .map(|pending| pending.nosighash.as_str()),
+    );
+    fields.extend(tags(tx));
+    fields.extend(tx.contacts.values().map(|c| c.label.as_str()));
+    fields.join("\n").to_lowercase()
+}
+
+pub(super) struct Controls {
+    pub search: gtk::SearchEntry,
+    pub kinds: adw::ToggleGroup,
+    pub tags: gtk::DropDown,
+    pub clear: gtk::Button,
+}
+
+impl Controls {
+    pub fn new(rows: &[Transaction], previous: Option<&Self>) -> Rc<Self> {
+        let search = gtk::SearchEntry::builder()
+            .placeholder_text("Search transactions")
+            .width_chars(17)
+            .max_width_chars(17)
+            .tooltip_text(
+                "Search descriptions, contacts, directions, identifiers and tags (Ctrl+F)",
+            )
+            .valign(gtk::Align::Center)
+            .build();
+        search.update_property(&[gtk::accessible::Property::Label("Search transactions")]);
+        let kinds = adw::ToggleGroup::new();
+        for (_, name) in KINDS {
+            kinds.add(adw::Toggle::builder().name(name).label(name).build());
+        }
+        if let Some(old) = previous {
+            search.set_text(&old.search.text());
+            kinds.set_active(old.kinds.active());
+        }
+        let tags = tag_menu(rows, previous.and_then(Self::selected_tag));
+        let clear = gtk::Button::builder()
+            .label("Clear")
+            .tooltip_text("Clear search and filters")
+            .css_classes(["flat", "ledger-clear"])
+            .build();
+        Rc::new(Self {
+            search,
+            kinds,
+            tags,
+            clear,
+        })
+    }
+
+    fn kind(&self) -> Kind {
+        KINDS
+            .get(self.kinds.active() as usize)
+            .map_or(Kind::All, |&(kind, _)| kind)
+    }
+
+    fn selected_tag(&self) -> Option<String> {
+        if self.tags.selected() == 0 {
+            return None;
+        }
+        self.tags
+            .selected_item()
+            .and_downcast::<gtk::StringObject>()
+            .map(|s| s.string().to_string())
+    }
+
+    pub fn bar(&self) -> adw::WrapBox {
+        let bar = adw::WrapBox::builder()
+            .child_spacing(8)
+            .line_spacing(6)
+            .css_classes(["ledger-filters"])
+            .build();
+        self.kinds.set_halign(gtk::Align::Start);
+        self.kinds.set_hexpand(true);
+        bar.append(&self.kinds);
+        let options = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        options.append(&self.tags);
+        options.append(&self.clear);
+        bar.append(&options);
+        bar
+    }
+
+    fn apply(&self, filter: &gtk::CustomFilter, rows: Rc<[Transaction]>) {
+        let query = Query {
+            kind: self.kind(),
+            tag: self.selected_tag(),
+            words: self
+                .search
+                .text()
+                .split_whitespace()
+                .map(str::to_lowercase)
+                .collect(),
+        };
+        self.clear.set_sensitive(
+            query.kind != Kind::All || query.tag.is_some() || !self.search.text().is_empty(),
+        );
+        filter.set_filter_func(move |item| {
+            let row = item
+                .downcast_ref::<glib::BoxedAnyObject>()
+                .expect("ledger row")
+                .borrow::<Row>();
+            query.matches(&rows[row.index], &row.search)
+        });
+    }
+
+    pub fn model(self: &Rc<Self>, rows: &Rc<[Transaction]>) -> gtk::FilterListModel {
+        let source = gio::ListStore::new::<glib::BoxedAnyObject>();
+        let items: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .map(|(index, tx)| {
+                glib::BoxedAnyObject::new(Row {
+                    index,
+                    search: search_text(tx),
+                })
+            })
+            .collect();
+        source.extend_from_slice(&items);
+        let filter = gtk::CustomFilter::default();
+        self.apply(&filter, rows.clone());
+        let model = gtk::FilterListModel::new(Some(source), Some(filter.clone()));
+        self.connect(filter, rows.clone());
+        model
+    }
+
+    fn connect(self: &Rc<Self>, filter: gtk::CustomFilter, rows: Rc<[Transaction]>) {
+        let weak = Rc::downgrade(self);
+        let update = move || {
+            if let Some(controls) = weak.upgrade() {
+                controls.apply(&filter, rows.clone());
+            }
+        };
+        let search = update.clone();
+        self.search.connect_search_changed(move |_| search());
+
+        // Selecting a tag and asking for untagged rows are mutually exclusive.
+        let weak = Rc::downgrade(self);
+        let kind = update.clone();
+        self.kinds.connect_active_notify(move |_| {
+            let Some(controls) = weak.upgrade() else {
+                return;
+            };
+            if controls.kind() == Kind::Untagged && controls.tags.selected() != 0 {
+                controls.tags.set_selected(0);
+            } else {
+                kind();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.tags.connect_selected_notify(move |tags| {
+            let Some(controls) = weak.upgrade() else {
+                return;
+            };
+            if tags.selected() != 0 && controls.kind() == Kind::Untagged {
+                controls.kinds.set_active(0);
+            } else {
+                update();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.clear.connect_clicked(move |_| {
+            if let Some(controls) = weak.upgrade() {
+                controls.search.set_text("");
+                controls.kinds.set_active(0);
+                controls.tags.set_selected(0);
+                controls.search.grab_focus();
+            }
+        });
+    }
+}
+
+fn tag_menu(rows: &[Transaction], previous: Option<String>) -> gtk::DropDown {
+    // Restore by name. A tag removed during refresh should yield no matches
+    // until the user clears it, never silently widen the accounting scope.
+    let names: BTreeSet<_> = rows
+        .iter()
+        .flat_map(tags)
+        .chain(previous.as_deref())
+        .collect();
+    let options: Vec<_> = std::iter::once("Any tag").chain(names).collect();
+    let menu = gtk::DropDown::from_strings(&options);
+    menu.update_property(&[gtk::accessible::Property::Label(
+        "Transaction or contact tag",
+    )]);
+    menu.set_tooltip_text(Some("Filter by transaction or contact tag"));
+    menu.set_enable_search(options.len() > 10);
+    // Keep the full name in the menu without pushing a long selection
+    // onto a second toolbar line.
+    menu.set_list_factory(menu.factory().as_ref());
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_bind(|_, object| {
+        let item = object.downcast_ref::<gtk::ListItem>().expect("tag item");
+        let name = item
+            .item()
+            .and_downcast::<gtk::StringObject>()
+            .expect("tag name")
+            .string();
+        let label = gtk::Label::builder()
+            .label(name.as_str())
+            .tooltip_text(name.as_str())
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .max_width_chars(13)
+            .xalign(0.)
+            .build();
+        item.set_child(Some(&label));
+    });
+    menu.set_factory(Some(&factory));
+    if let Some(index) = options
+        .iter()
+        .position(|name| Some(*name) == previous.as_deref())
+    {
+        menu.set_selected(index as u32);
+    }
+    menu
+}
+
+#[cfg(test)]
+mod tests;

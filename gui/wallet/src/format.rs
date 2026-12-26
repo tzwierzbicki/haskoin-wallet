@@ -43,6 +43,11 @@ pub fn unit_name(network: &str, unit: Unit) -> &str {
 }
 
 pub fn amount(value: u64, unit: Unit) -> String {
+    total(value.into(), unit)
+}
+
+/// Repeated transfers can take a ledger total beyond the range of one amount.
+pub fn total(value: u128, unit: Unit) -> String {
     let (scale, places) = match unit {
         Unit::Coin => (100_000_000, 8),
         Unit::Bit => (100, 2),
@@ -79,5 +84,13 @@ mod tests {
     #[test]
     fn group_whole_digits_in_threes_without_rounding() {
         assert_eq!(amount(123456789012345, Unit::Coin), "1 234 567.89012345");
+    }
+
+    #[test]
+    fn a_total_above_64_bits_keeps_every_satoshi() {
+        assert_eq!(
+            total(18_446_744_073_709_551_616, Unit::Coin),
+            "184 467 440 737.09551616"
+        );
     }
 }

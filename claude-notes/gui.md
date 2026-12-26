@@ -36,6 +36,9 @@ three prototypes use invented data and never run `hw`.
   one's changes come back below it.
 - "GtkBox exceeds AdwBreakpointBin width" on stderr: a page is wider than
   its pane at some width. Fold or drop columns at a breakpoint.
+- Ledger column breakpoints belong on the table's bin in `ledger/table.rs`.
+  The inspector can fold or close at the same window width. Use the space
+  left for the table to decide which columns fit.
 - If the inspector changes width with the selected row, check the horizontal
   policy of its scrolled window. `Never` passes the minimum width of the
   contents to the split view, even above its maximum. Use `Automatic` and

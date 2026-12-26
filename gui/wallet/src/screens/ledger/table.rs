@@ -1,7 +1,7 @@
-//! Virtualized columns and result count for a network history.
+//! Virtualized columns for a network history.
 
 use super::record::{description, signed_amount, status, timestamp};
-use super::{Row, label};
+use super::{Row, filters, label};
 use crate::format::{self, Unit};
 use adw::prelude::*;
 use gtk::glib;
@@ -12,16 +12,16 @@ const MISSING: &str = "—";
 pub(super) fn register(
     table: &gtk::ColumnView,
     model: &gtk::FilterListModel,
-    total: usize,
-) -> gtk::Box {
+    no_history: bool,
+) -> adw::BreakpointBin {
     let scroll = gtk::ScrolledWindow::builder()
         .child(table)
         .vexpand(true)
         .build();
-    let empty_title = if total == 0 {
+    let empty_title = if no_history {
         "No transactions"
     } else {
-        "No transactions match your search"
+        "No matching transactions"
     };
     let empty = adw::StatusPage::builder()
         .title(empty_title)
@@ -36,34 +36,47 @@ pub(super) fn register(
     stack.add_named(&scroll, Some("table"));
     stack.add_named(&empty, Some("empty"));
 
-    let count = label("", "ledger-count");
-    let refresh = move |model: &gtk::FilterListModel, stack: &gtk::Stack, count: &gtk::Label| {
-        let visible = model.n_items() as usize;
-        stack.set_visible_child_name(if visible == 0 { "empty" } else { "table" });
-        let text = if visible == total {
-            let noun = if total == 1 {
-                "transaction"
-            } else {
-                "transactions"
-            };
-            format!("{total} {noun}")
+    let refresh = |model: &gtk::FilterListModel, stack: &gtk::Stack| {
+        stack.set_visible_child_name(if model.n_items() == 0 {
+            "empty"
         } else {
-            format!("{visible} of {total} transactions")
-        };
-        count.set_text(&text);
+            "table"
+        });
     };
-    refresh(model, &stack, &count);
-    let (weak_stack, weak_count) = (stack.downgrade(), count.downgrade());
+    refresh(model, &stack);
+    let weak = stack.downgrade();
     model.connect_items_changed(move |model, _, _, _| {
-        if let (Some(stack), Some(count)) = (weak_stack.upgrade(), weak_count.upgrade()) {
-            refresh(model, &stack, &count);
+        if let Some(stack) = weak.upgrade() {
+            refresh(model, &stack);
         }
     });
 
-    let register = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    register.append(&stack);
-    register.append(&count);
-    register
+    // Use the area left for the table after both sidebars are laid out.
+    let bin = adw::BreakpointBin::builder()
+        .child(&stack)
+        .width_request(470)
+        .height_request(100)
+        .vexpand(true)
+        .build();
+    let column = |index| {
+        table
+            .columns()
+            .item(index)
+            .and_downcast::<gtk::ColumnViewColumn>()
+            .expect("ledger column")
+    };
+    let (date, tag) = (column(0), column(2));
+    for width in [760, 680] {
+        let fold = adw::Breakpoint::new(
+            adw::BreakpointCondition::parse(&format!("max-width: {width}sp")).unwrap(),
+        );
+        fold.add_setter(&tag, "visible", Some(&false.to_value()));
+        if width == 680 {
+            fold.add_setter(&date, "visible", Some(&false.to_value()));
+        }
+        bin.add_breakpoint(fold);
+    }
+    bin
 }
 
 pub(super) fn columns(
@@ -105,6 +118,28 @@ pub(super) fn columns(
             } else {
                 label.add_css_class("ledger-user-label");
             }
+        },
+    );
+    column(
+        &table,
+        rows,
+        "Tags",
+        Some(92),
+        "ledger-tags",
+        false,
+        |label, tx| {
+            let mut names = Vec::new();
+            for name in filters::tags(tx) {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            match names.as_slice() {
+                [] => label.set_text(MISSING),
+                [only] => label.set_text(only),
+                [first, rest @ ..] => label.set_text(&format!("{first} +{}", rest.len())),
+            }
+            label.set_tooltip_text((!names.is_empty()).then(|| names.join(", ")).as_deref());
         },
     );
     column(
@@ -231,9 +266,10 @@ fn column(
 /// property on the columns. Keep the three figure headings aligned with values.
 fn align_amount_headers(table: &gtk::ColumnView) {
     let mut button = table.first_child().and_then(|header| header.first_child());
-    for index in 0..6 {
+    let count = table.columns().n_items();
+    for index in 0..count {
         let Some(current) = button else { break };
-        if index >= 3
+        if index >= count - 3
             && let Some(label) = current
                 .first_child()
                 .and_then(|content| content.first_child())

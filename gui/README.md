@@ -40,13 +40,31 @@ first.
 - **Refresh** (F5 or Ctrl+R) reads local data again. Run a sync separately
   in `hw` when you need newer chain data. A failed refresh leaves the last
   successful view visible with a warning.
-- Choose a synced network to see its transactions. Ctrl+F searches labels,
-  identifiers, directions and tags. Running balances always describe the
-  full history. A dash means the value is unavailable or does not apply.
+- Choose a synced network to see its transactions. Ctrl+F searches
+  descriptions, contact names, identifiers, directions and tags. Every
+  search word must match somewhere in the transaction.
+- Choose **Incoming**, **Outgoing** or **Pending** to narrow the list.
+  **All** includes internal transfers. Pick a transaction or contact tag
+  from **Any tag** to narrow the results further. **Untagged** finds
+  transactions with no tag of their own and no tagged contact. Tags on
+  your own addresses group coins and do not affect these filters.
+- **Clear** resets search and filters together. Refreshing or changing
+  units keeps the filters. If a selected tag disappears during a refresh,
+  the list stays empty until you change or clear that filter.
 - Select a row to inspect it. In a narrow window, choose **Details** or
   press Enter on the row. Alt+Left returns to the overview.
 - Use the bottom bar to change units for this session. The initial setting
   comes from `hw`. Whole coins use the currency of each network.
+
+The figures below the list cover the matching rows. **Posted** includes
+unconfirmed history. **Pending** shows proposed amounts separately,
+including conflicted payments and those awaiting a network update. A dead
+or replaced transaction stays available for inspection and contributes
+nothing to either total. Internal transfers affect the totals only by
+their net effect on this portfolio, usually the fee.
+
+Running balances always describe the full history. A dash means the value
+is unavailable or does not apply.
 
 The app currently follows the CLI's active portfolio. Setup, portfolio
 switching, syncing, signing and spending remain in `hw`. The app requests

@@ -1,26 +1,29 @@
 //! Network transaction history with a searchable register and record inspector.
 
+mod filters;
+mod footer;
 mod inspector;
 mod record;
 mod table;
 #[cfg(test)]
 mod tests;
+mod totals;
 
-use std::{cell::RefCell, rc::Rc};
+use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::{gio, glib};
+use gtk::glib;
 use hw_client::Transaction;
 
 use super::label;
 use crate::format::{self, Unit};
 
-use record::{description, direction};
+use filters::Controls;
 
 /// Retain the query and the selected record across a refresh or unit change.
 /// Positions alone are unstable as new entries can appear above the selection.
 pub struct Register {
-    search: gtk::SearchEntry,
+    filters: Rc<Controls>,
     inspector_tabs: adw::ToggleGroup,
     network: String,
     selection: gtk::SingleSelection,
@@ -54,18 +57,9 @@ pub fn view(
 ) -> (gtk::Widget, Register) {
     let previous = previous.filter(|old| old.network == network);
     let unit_name = format::unit_name(network, unit);
-    let search = gtk::SearchEntry::builder()
-        .placeholder_text("Search transactions")
-        .width_chars(17)
-        .max_width_chars(17)
-        .tooltip_text("Search descriptions, identifiers and tags (Ctrl+F)")
-        .valign(gtk::Align::Center)
-        .build();
-    search.update_property(&[gtk::accessible::Property::Label("Search transactions")]);
-    if let Some(old) = &previous {
-        search.set_text(&old.search.text());
-    }
-    let model = search_model(&search, &rows);
+    let filters = Controls::new(&rows, previous.as_ref().map(|old| old.filters.as_ref()));
+    let search = filters.search.clone();
+    let model = filters.model(&rows);
     let selection = select(&model, &rows, previous.as_ref());
     let table = table::columns(&rows, &selection, unit);
     let close = gtk::Button::builder()
@@ -95,7 +89,9 @@ pub fn view(
         .build();
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     content.append(&toolbar(network, unit_name, &details, &search));
-    content.append(&table::register(&table, &model, rows.len()));
+    content.append(&filters.bar());
+    content.append(&table::register(&table, &model, rows.is_empty()));
+    content.append(&footer::view(&model, &rows, unit, unit_name));
     let panes = adw::OverlaySplitView::builder()
         .content(&content)
         .sidebar(&inspector)
@@ -114,25 +110,13 @@ pub fn view(
         .height_request(180)
         .css_classes(["transaction-ledger"])
         .build();
-    let date = table
-        .columns()
-        .item(0)
-        .and_downcast::<gtk::ColumnViewColumn>()
-        .expect("date column");
-    for width in [990, 680] {
-        let fold = adw::Breakpoint::new(
-            adw::BreakpointCondition::parse(&format!("max-width: {width}sp")).unwrap(),
-        );
-        fold.add_setter(&panes, "collapsed", Some(&true.to_value()));
-        fold.add_setter(&panes, "show-sidebar", Some(&false.to_value()));
-        if width == 680 {
-            fold.add_setter(&date, "visible", Some(&false.to_value()));
-        }
-        view.add_breakpoint(fold);
-    }
+    let fold = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 990sp").unwrap());
+    fold.add_setter(&panes, "collapsed", Some(&true.to_value()));
+    fold.add_setter(&panes, "show-sidebar", Some(&false.to_value()));
+    view.add_breakpoint(fold);
 
     let register = Register {
-        search: search.clone(),
+        filters,
         inspector_tabs,
         selection,
         network: network.into(),
@@ -155,52 +139,6 @@ pub fn view(
 struct Row {
     index: usize,
     search: String,
-}
-
-fn terms(search: &gtk::SearchEntry) -> Vec<String> {
-    search
-        .text()
-        .split_whitespace()
-        .map(str::to_lowercase)
-        .collect()
-}
-
-fn search_model(search: &gtk::SearchEntry, rows: &[Transaction]) -> gtk::FilterListModel {
-    let source = gio::ListStore::new::<glib::BoxedAnyObject>();
-    let items: Vec<_> = rows
-        .iter()
-        .enumerate()
-        .map(|(index, tx)| {
-            let mut fields = vec![tx.label.as_str(), description(tx), direction(tx)];
-            fields.extend(tx.txid.as_deref());
-            fields.extend(
-                tx.pending
-                    .as_ref()
-                    .map(|pending| pending.nosighash.as_str()),
-            );
-            fields.extend(tx.tags.iter().map(|tag| tag.name.as_str()));
-            glib::BoxedAnyObject::new(Row {
-                index,
-                search: fields.join("\n").to_lowercase(),
-            })
-        })
-        .collect();
-    source.extend_from_slice(&items);
-    let words = Rc::new(RefCell::new(terms(search)));
-    let query = words.clone();
-    let filter = gtk::CustomFilter::new(move |item| {
-        let row = item
-            .downcast_ref::<glib::BoxedAnyObject>()
-            .expect("ledger row")
-            .borrow::<Row>();
-        query.borrow().iter().all(|term| row.search.contains(term))
-    });
-    let model = gtk::FilterListModel::new(Some(source), Some(filter.clone()));
-    search.connect_search_changed(move |search| {
-        *words.borrow_mut() = terms(search);
-        filter.changed(gtk::FilterChange::Different);
-    });
-    model
 }
 
 fn toolbar(

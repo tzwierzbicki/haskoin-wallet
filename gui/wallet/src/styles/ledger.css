@@ -1,5 +1,5 @@
 .transaction-ledger .ledger-toolbar {
-  padding: 14px 18px;
+  padding: 12px 18px 9px;
   background: var(--paper);
   min-height: 48px;
 }
@@ -25,15 +25,68 @@
 
 .transaction-ledger .ledger-muted,
 .transaction-ledger .ledger-count,
+.transaction-ledger .ledger-tags,
 .transaction-ledger .ledger-date {
   color: var(--muted);
 }
 
-.transaction-ledger .ledger-count {
-  padding: 10px 18px;
+.transaction-ledger .ledger-filters {
+  padding: 8px 14px 9px 18px;
+  background: var(--paper);
+  box-shadow: inset 0 1px var(--hairline);
+}
+
+.transaction-ledger .ledger-filters toggle-group {
+  background: transparent;
+  padding: 0;
+}
+
+.transaction-ledger .ledger-filters toggle {
+  padding: 3px 9px;
+  border-radius: 5px;
+  font-size: 0.94em;
+}
+
+.transaction-ledger .ledger-filters toggle:checked {
+  background: var(--row-selected);
+  color: var(--accent-color);
+  box-shadow: none;
+  font-weight: 650;
+}
+
+.transaction-ledger .ledger-filters dropdown > button {
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--outline);
+}
+
+.transaction-ledger .ledger-tags {
+  font-size: 0.94em;
+}
+
+.transaction-ledger .ledger-clear {
+  padding: 3px 7px;
+  color: var(--accent-color);
+}
+
+.transaction-ledger .ledger-totals {
+  padding: 9px 18px;
   background: var(--panel);
   box-shadow: inset 0 1px var(--hairline);
-  font-size: 0.9em;
+  font-size: 0.92em;
+  font-variant-numeric: tabular-nums;
+}
+
+.transaction-ledger .ledger-count,
+.transaction-ledger .ledger-total {
+  font-weight: 650;
+}
+
+.transaction-ledger .ledger-total.ledger-incoming {
+  color: var(--accent-color);
+}
+
+.transaction-ledger .ledger-pending-total {
+  color: var(--waiting-text);
 }
 
 .transaction-ledger .ledger-table {
