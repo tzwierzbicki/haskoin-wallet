@@ -396,6 +396,7 @@ dependencies = [
  "gtk4",
  "hw-client",
  "libadwaita",
+ "qrcode",
 ]
 
 [[package]]

@@ -16,7 +16,10 @@ three prototypes use invented data and never run `hw`.
   on the column view before `scroll_to` with `ListScrollFlags::FOCUS`.
   The flag alone left focus outside the table after closing details too.
 - The GTK checks run separately on a private display. See the Development
-  section of `gui/README.md`. The copy test writes to the display clipboard.
+  section of `gui/README.md`. The copy tests write to the display clipboard.
+- A stale count after switching between empty search results means the
+  outer GTK filter emitted no change. Watch its source too, as in
+  `ledger/table.rs` (`observe`). The underlying list can change size.
 
 ## Seeing the screens
 

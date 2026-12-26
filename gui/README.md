@@ -1,7 +1,8 @@
 # Haskoin Wallet for Linux
 
 The [desktop app](wallet/) opens the active portfolio of `hw`. It shows
-balances, unspent coins and the transaction ledger, including pending payments.
+balances, issued addresses, unspent coins and the transaction ledger,
+including pending payments.
 [Prototype 3](prototype3/README.md) is the visual reference. The prototypes
 remain standalone demonstrations with invented data.
 
@@ -56,9 +57,28 @@ has no balance information for that network.
   address with several tags. The inspector lists all of them because
   `hw coins` does not identify which tag caused the lock.
 
-Use the **Transactions** and **Coins** tabs to switch lists. Each switch
-reads the selected list afresh. Refresh and unit changes within a tab
-keep the filters and selected row when it is still available.
+Use **Transactions**, **Coins** and **Addresses** to switch tabs. Each
+switch reads the selected list afresh. Refresh and unit changes within
+a tab keep the filters and selected row when it is still available.
+
+## Find an issued address
+
+Select **Addresses** beside the network name on the overview or open
+the **Addresses** tab. Browsing, refreshing and copying never issue an
+address. You can do all three before the first sync.
+
+- Switch between **Receiving** and **Change**. The counts include every
+  address in each list. Ctrl+F searches addresses, labels, tags and paths
+  such as `bip84/0/1`. **Clear** keeps you on the same list.
+- On a synced network, filter by **Used** or **Unused**. An address
+  remains used after its coins are spent. **Received** shows how much
+  came in over time. **Balance** shows how much remains. The footer
+  totals the matching rows. Before the first sync, usage and amounts
+  are unknown.
+- Select a row to see the full address, path, tags and QR code. In a
+  narrow window, press Enter on the row or select **Details**. Copy and
+  the QR code both use the complete address, including the Bitcoin Cash
+  prefix. Neither includes a payment amount.
 
 ## Work with the ledger
 
@@ -160,7 +180,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-The GTK tests need an isolated display at the default font scale. One
-test replaces that display's clipboard. In a private Xvfb session, run
+The GTK tests need an isolated display at the default font scale. Copy
+tests replace that display's clipboard. In a private Xvfb session, run
 `cargo test --locked -p hw-gui -- --ignored`. These tests use the same
-synthetic transactions, balances and coins as the client tests.
+synthetic transactions, balances, addresses and coins as the client tests.

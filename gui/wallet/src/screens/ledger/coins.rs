@@ -1,7 +1,9 @@
 //! Unspent outputs in wallet order. A reason link from the overview opens
 //! the same list with a filter, so clearing it always returns to all coins.
 
-use super::{Row, Sheet, Tab, Toolbar, balance, filters, format, inspector, label, layout, table};
+use super::{
+    Row, Sheet, Tab, Toolbar, balance, filters, footer, format, inspector, label, layout, table,
+};
 use crate::{format::Unit, state::coins::Filter};
 use adw::prelude::*;
 use gtk::{
@@ -42,7 +44,6 @@ pub fn view(
         .filter(|old| old.network == holdings.network);
     let search = gtk::SearchEntry::builder()
         .placeholder_text("Search coins")
-        .width_chars(17)
         .max_width_chars(17)
         .valign(gtk::Align::Center)
         .tooltip_text("Search by address, tag, label, path or identifier (Ctrl+F)")
@@ -60,30 +61,41 @@ pub fn view(
                 .unwrap() as u32,
         );
     }
-    let toolbar = Toolbar::new(&holdings.network, unit, Tab::Coins, &search);
+    let toolbar = Toolbar::new(holdings, unit, Tab::Coins, &search);
     let (bar, model) = filter_bar(&search, &reason, &rows);
     let selection = gtk::SingleSelection::new(Some(model.clone()));
     if let Some(id) = previous.and_then(Register::selected)
-        && let Some(index) =
-            (0..model.n_items()).find(|&index| &rows[row_index(&model, index)].outpoint == id)
+        && let Some(index) = (0..model.n_items())
+            .find(|&index| &rows[table::row_index(&model, index)].outpoint == id)
     {
         selection.set_selected(index);
     }
     let table = columns(&rows, &selection, unit);
     let currency = format::unit_name(&holdings.network, unit);
-    let inspector = inspector::coin::view(&selection, rows.clone(), unit, currency, &toolbar.close);
+    let inspector = inspector::listing(
+        &selection,
+        rows.clone(),
+        unit,
+        currency,
+        &toolbar.close,
+        ("Coin details", "Select a coin to see its details."),
+        inspector::coin_details,
+    );
     let content = gtk::Box::new(Vertical, 0);
     content.append(&toolbar.bar);
     let figures = balance::view(holdings, unit);
     content.append(&figures);
     content.append(&bar);
-    content.append(&table::register(
-        &table,
+    content.append(&table::register(&table, &model, Tab::Coins));
+    content.append(&footer::listing(
         &model,
-        rows.is_empty(),
-        Tab::Coins,
+        rows.clone(),
+        unit,
+        currency,
+        ("coin", "coins"),
+        Some("Total"),
+        |c| Some(c.value),
     ));
-    content.append(&footer(&model, rows.clone(), unit, currency));
     let old = previous.map(|old| &old.sheet);
     let show_details = !rows.is_empty() && old.is_none_or(Sheet::show_details);
     let (view, panes) = layout(&content, &figures, &inspector, show_details);
@@ -104,15 +116,6 @@ pub fn view(
             network: holdings.network.clone(),
         },
     )
-}
-
-fn row_index(model: &gtk::FilterListModel, position: u32) -> usize {
-    model
-        .item(position)
-        .and_downcast::<glib::BoxedAnyObject>()
-        .expect("coin row")
-        .borrow::<Row>()
-        .index
 }
 
 pub(super) fn path(coin: &Coin) -> String {
@@ -150,87 +153,19 @@ fn filter_bar(
     bar.add_css_class("ledger-filters");
     bar.append(&label("Availability", "ledger-muted"));
     bar.append(reason);
-    let clear = gtk::Button::with_label("Clear");
-    clear.set_css_classes(&["flat", "ledger-clear"]);
-    bar.append(&clear);
-    let source = filters::indexed(coins, search_text);
-    let filter = gtk::CustomFilter::default();
-    let model = gtk::FilterListModel::new(Some(source), Some(filter.clone()));
-    let coins = coins.clone();
-    let update = glib::clone!(
-        #[weak]
+    let (model, clear) = filters::listing(
+        filters::indexed(coins, search_text),
+        coins,
         search,
-        #[weak]
         reason,
-        #[weak]
-        clear,
-        move || {
-            let Some(&(mode, ..)) = Filter::OPTIONS.get(reason.selected() as usize) else {
-                return;
-            };
-            let words: Vec<_> = search
-                .text()
-                .split_whitespace()
-                .map(str::to_lowercase)
-                .collect();
-            clear.set_sensitive(mode != Filter::All || !search.text().is_empty());
-            let coins = coins.clone();
-            filter.set_filter_func(move |item| {
-                let row = item
-                    .downcast_ref::<glib::BoxedAnyObject>()
-                    .unwrap()
-                    .borrow::<Row>();
-                mode.matches(&coins[row.index])
-                    && words.iter().all(|word| row.search.contains(word))
-            });
-        }
+        |mode, coin| {
+            Filter::OPTIONS
+                .get(mode as usize)
+                .is_some_and(|(filter, ..)| filter.matches(coin))
+        },
     );
-    update();
-    let refresh = update.clone();
-    search.connect_changed(move |_| refresh());
-    reason.connect_selected_notify(move |_| update());
-    clear.connect_clicked(glib::clone!(
-        #[weak]
-        search,
-        #[weak]
-        reason,
-        move |_| {
-            reason.set_selected(0);
-            search.set_text("");
-            search.grab_focus();
-        }
-    ));
+    bar.append(&clear);
     (bar, model)
-}
-
-fn footer(model: &gtk::FilterListModel, rows: Arc<[Coin]>, unit: Unit, currency: &str) -> gtk::Box {
-    let bar = gtk::Box::new(Horizontal, 14);
-    bar.add_css_class("ledger-totals");
-    let count = label("", "ledger-count");
-    count.set_hexpand(true);
-    let value = label("", "ledger-total");
-    value.set_selectable(true);
-    bar.append(&count);
-    bar.append(&label("Total", "ledger-muted"));
-    bar.append(&value);
-    let currency = currency.to_owned();
-    let update = move |model: &gtk::FilterListModel| {
-        let n = model.n_items();
-        let sum = (0..n)
-            .map(|pos| u128::from(rows[row_index(model, pos)].value))
-            .sum();
-        let text = match rows.len() {
-            1 if n == 1 => "1 coin".into(),
-            1 => "0 of 1 coin".into(),
-            total if n as usize == total => format!("{total} coins"),
-            total => format!("{n} of {total} coins"),
-        };
-        count.set_text(&text);
-        value.set_text(&format!("{} {currency}", format::total(sum, unit)));
-    };
-    update(model);
-    model.connect_items_changed(move |model, _, _, _| update(model));
-    bar
 }
 
 pub(super) fn status(c: &Coin) -> (&'static str, &'static str) {
@@ -299,16 +234,7 @@ fn columns(rows: &Arc<[Coin]>, selection: &gtk::SingleSelection, unit: Unit) -> 
         Some(91),
         "ledger-tags",
         false,
-        |label, c| {
-            let tags = c
-                .address_tags
-                .iter()
-                .map(|t| t.name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            label.set_text(if tags.is_empty() { "—" } else { &tags });
-            label.set_tooltip_text((!tags.is_empty()).then_some(tags.as_str()));
-        },
+        |label, c| table::tags(label, &c.address_tags),
     );
     column(
         &table,
@@ -334,24 +260,7 @@ fn columns(rows: &Arc<[Coin]>, selection: &gtk::SingleSelection, unit: Unit) -> 
             label.set_css_classes(&["ledger-status", class]);
         },
     );
-    let largest = rows.iter().map(|c| c.value).max().unwrap_or_default();
-    let width = table
-        .create_pango_layout(Some(&format::amount(largest, unit)))
-        .pixel_size()
-        .0;
-    column(
-        &table,
-        rows,
-        "Amount",
-        Some(120.max(width + 40)),
-        "ledger-number",
-        true,
-        move |label, c| {
-            label.set_text(&format::amount(c.value, unit));
-            label.add_css_class("ledger-balance");
-            label.add_css_class("ledger-has-number");
-        },
-    );
+    table::amount(&table, rows, "Amount", unit, |c| Some(c.value));
     table::align_amount_headers(&table, 1);
     table
 }

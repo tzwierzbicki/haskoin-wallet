@@ -9,21 +9,49 @@ use hw_client::Transaction;
 use std::sync::Arc;
 const MISSING: &str = "—";
 
+pub(super) fn row_index(model: &gtk::FilterListModel, position: u32) -> usize {
+    model
+        .item(position)
+        .and_downcast::<glib::BoxedAnyObject>()
+        .expect("listing row")
+        .borrow::<Row>()
+        .index
+}
+
+/// A chain change can leave both filtered lists empty. GTK then only
+/// signals the source change, but the count and empty message may differ.
+pub(super) fn observe(
+    model: &gtk::FilterListModel,
+    update: impl Fn(&gtk::FilterListModel) + Clone + 'static,
+) {
+    update(model);
+    let source = model.model().unwrap();
+    let empty = update.clone();
+    source.connect_items_changed(glib::clone!(
+        #[weak]
+        model,
+        move |_, _, _, _| {
+            if model.n_items() == 0 {
+                empty(&model);
+            }
+        }
+    ));
+    model.connect_items_changed(move |model, _, _, _| update(model));
+}
+
 pub(super) fn register(
     table: &gtk::ColumnView,
     model: &gtk::FilterListModel,
-    empty_list: bool,
     tab: Tab,
 ) -> adw::BreakpointBin {
     let scroll = gtk::ScrolledWindow::builder()
         .child(table)
         .vexpand(true)
         .build();
-    let empty_title = match (&tab, empty_list) {
-        (Tab::Coins, true) => "No coins",
-        (Tab::Coins, false) => "No matching coins",
-        (Tab::Transactions, true) => "No transactions",
-        (Tab::Transactions, false) => "No matching transactions",
+    let (empty_title, no_matches) = match tab {
+        Tab::Addresses => ("No addresses", "No matching addresses"),
+        Tab::Coins => ("No coins", "No matching coins"),
+        Tab::Transactions => ("No transactions", "No matching transactions"),
     };
     let empty = adw::StatusPage::builder()
         .title(empty_title)
@@ -38,16 +66,20 @@ pub(super) fn register(
     stack.add_named(&scroll, Some("table"));
     stack.add_named(&empty, Some("empty"));
 
-    let refresh = |model: &gtk::FilterListModel, stack: &gtk::Stack| {
+    let refresh = move |model: &gtk::FilterListModel, stack: &gtk::Stack| {
         stack.set_visible_child_name(if model.n_items() == 0 {
+            empty.set_title(if model.model().unwrap().n_items() == 0 {
+                empty_title
+            } else {
+                no_matches
+            });
             "empty"
         } else {
             "table"
         });
     };
-    refresh(model, &stack);
     let weak = stack.downgrade();
-    model.connect_items_changed(move |model, _, _, _| {
+    observe(model, move |model| {
         if let Some(stack) = weak.upgrade() {
             refresh(model, &stack);
         }
@@ -71,6 +103,8 @@ pub(super) fn register(
     // Each narrower breakpoint replaces the previous one.
     let rules: &[(i32, &[u32])] = match tab {
         Tab::Transactions => &[(760, &[2]), (680, &[2, 0])],
+        Tab::Addresses if table.columns().n_items() == 5 => &[(600, &[3])],
+        Tab::Addresses => &[(880, &[5]), (750, &[5, 3]), (600, &[5, 3, 0])],
         Tab::Coins => &[(850, &[2]), (750, &[2, 3]), (660, &[2, 3, 4])],
     };
     for (width, hidden) in rules {
@@ -216,6 +250,45 @@ fn amount_columns(table: &gtk::ColumnView, rows: &Arc<[Transaction]>, unit: Unit
     }
 }
 
+pub(super) fn tags(label: &gtk::Label, tags: &[hw_client::Tag]) {
+    let names = tags
+        .iter()
+        .map(|t| t.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    label.set_text(if names.is_empty() { MISSING } else { &names });
+    label.set_tooltip_text((!names.is_empty()).then_some(names.as_str()));
+}
+
+pub(super) fn amount<T: 'static>(
+    table: &gtk::ColumnView,
+    rows: &Arc<[T]>,
+    title: &str,
+    unit: Unit,
+    value: fn(&T) -> Option<u64>,
+) {
+    let largest = rows.iter().filter_map(value).max().unwrap_or_default();
+    let width = table
+        .create_pango_layout(Some(&format::amount(largest, unit)))
+        .pixel_size()
+        .0;
+    column(
+        table,
+        rows,
+        title,
+        Some(120.max(width + 40)),
+        "ledger-number",
+        true,
+        move |label, row| {
+            let text = value(row).map(|sat| format::amount(sat, unit));
+            label.set_text(text.as_deref().unwrap_or(MISSING));
+            label.set_tooltip_text(text.as_deref());
+            label.add_css_class("ledger-balance");
+            label.add_css_class("ledger-has-number");
+        },
+    );
+}
+
 /// Each factory allocates widgets for visible cells and reuses them as the
 /// table scrolls. Its indexed rows share the original transaction data.
 pub(super) fn column<T: 'static>(
@@ -226,7 +299,7 @@ pub(super) fn column<T: 'static>(
     class: &'static str,
     numeric: bool,
     bind: impl Fn(&gtk::Label, &T) + 'static,
-) {
+) -> gtk::ColumnViewColumn {
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(move |_, object| {
         let item = object
@@ -263,6 +336,7 @@ pub(super) fn column<T: 'static>(
         column.set_expand(true);
     }
     table.append_column(&column);
+    column
 }
 
 /// GTK draws the headings as labels inside buttons and exposes no x-alignment

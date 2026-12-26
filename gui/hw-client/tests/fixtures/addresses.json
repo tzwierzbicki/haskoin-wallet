@@ -1,0 +1,72 @@
+{
+  "type": "addresses",
+  "groups": [{
+    "wallet": 1,
+    "portfolio": 2,
+    "network": "btc",
+    "synced": true,
+    "accounts": [{"type":"bip44","external":2,"internal":1}],
+    "addresses": [
+      {
+        "account": 5,
+        "type": "bip44",
+        "index": 1,
+        "derivation": "/0/1",
+        "internal": false,
+        "address": "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
+        "created": "2023-11-14T22:12:20Z",
+        "label": "Reserve",
+        "tags": [{"name":"reserve","color":"blue"}],
+        "synced": true,
+        "balance": {"txs":1,"coins":1,"received":2000,"total":2000,"spendable":0,"confirmed":2000,"unconfirmed":0}
+      },
+      {
+        "account": 5,
+        "type": "bip44",
+        "index": 0,
+        "derivation": "/0/0",
+        "internal": false,
+        "address": "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj",
+        "created": "2023-11-14T22:11:20Z",
+        "label": "Workshop funds",
+        "tags": [],
+        "synced": true,
+        "balance": {"txs":1,"coins":1,"received":50000,"total":50000,"spendable":0,"confirmed":50000,"unconfirmed":0}
+      }
+    ]
+  }, {
+    "wallet": 1,
+    "portfolio": 2,
+    "network": "btc",
+    "synced": true,
+    "accounts": [{"type":"bip84","external":2,"internal":0}],
+    "addresses": [
+      {
+        "account": 6,
+        "type": "bip84",
+        "index": 1,
+        "derivation": "/0/1",
+        "internal": false,
+        "address": "bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc",
+        "created": "2023-11-16T08:18:00Z",
+        "label": "Invoice 17",
+        "tags": [{"name":"sales","color":null}],
+        "synced": true,
+        "balance": {"txs":0,"coins":0,"received":0,"total":0,"spendable":0,"confirmed":0,"unconfirmed":0}
+      },
+      {
+        "account": 6,
+        "type": "bip84",
+        "index": 0,
+        "derivation": "/0/0",
+        "internal": false,
+        "address": "bc1qcr37xen3a7xlk6c236r5glvp6vpp7ezaggy3dn",
+        "created": "2023-11-15T10:10:00Z",
+        "label": "Invoice 16",
+        "tags": [{"name":"sales","color":null}],
+        "synced": true,
+        "balance": {"txs":2,"coins":0,"received":8000,"total":0,"spendable":0,"confirmed":0,"unconfirmed":0}
+      }
+    ]
+  }]
+}

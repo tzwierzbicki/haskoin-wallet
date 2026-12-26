@@ -1,0 +1,148 @@
+use super::*;
+use crate::test_support::{funded_network, init, labels, support, widgets};
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn change_has_its_own_selection_and_total_after_a_unit_change() {
+    init();
+    let mut rows = support::address_rows(false);
+    rows.extend(support::address_rows(true));
+    let (page, old) = view(&funded_network(), Unit::Coin, rows.clone().into(), None);
+    // 2,000 + 50,000 sat received and still held, excluding 7,000 sat change.
+    assert!(
+        labels(&page)
+            .windows(3)
+            .any(|l| l == ["4 addresses", "Balance", "0.00052000 btc"])
+    );
+    old.chain.set_active_name(Some("Change"));
+    assert_eq!(old.sheet.selection.n_items(), 1);
+    let (page, new) = view(&funded_network(), Unit::Sat, rows.into(), Some(old));
+    assert_eq!(new.selected(), Some("17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn"));
+    assert!(
+        labels(&page)
+            .windows(3)
+            .any(|l| l == ["1 address", "Balance", "7 000 sat"])
+    );
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn an_emptied_address_still_appears_under_used() {
+    init();
+    let (_page, register) = view(
+        &funded_network(),
+        Unit::Sat,
+        support::address_rows(false).into(),
+        None,
+    );
+    register.sheet.search.set_text("SALES bip84/0");
+    register.usage.set_selected(1);
+    assert_eq!(register.sheet.selection.n_items(), 1);
+    let text = labels(&register.sheet.panes.sidebar().unwrap());
+    for expected in ["Invoice 16", "Used", "8 000 sat", "0 sat", "bip84/0/0"] {
+        assert!(
+            text.iter().any(|label| label == expected),
+            "Missing {expected}"
+        );
+    }
+    register.usage.set_selected(2);
+    assert_eq!(register.sheet.selection.n_items(), 1);
+    assert_eq!(
+        register.selected(),
+        Some("bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc")
+    );
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display and clipboard"]
+async fn an_unsynced_address_can_be_copied_without_claiming_it_is_unused() {
+    init();
+    let mut btc = funded_network();
+    btc.synced = false;
+    let (page, register) = view(&btc, Unit::Sat, support::unsynced_addresses().into(), None);
+    let inspector = register.sheet.panes.sidebar().unwrap();
+    let text = labels(&inspector);
+    assert!(text.iter().any(|s| s == "Not synced"));
+    assert!(!text.iter().any(|s| s == "Unused" || s.ends_with(" sat")));
+    let copy = widgets::<gtk::Button>(&page)
+        .into_iter()
+        .find(|b| b.tooltip_text().as_deref() == Some("Copy Receiving address"))
+        .unwrap();
+    copy.emit_clicked();
+    let value = copy.clipboard().read_text_future().await.unwrap().unwrap();
+    assert_eq!(value.as_str(), "bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc");
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn switching_between_empty_search_results_updates_the_count_and_leaves_no_copy_target() {
+    init();
+    let mut rows = support::address_rows(false);
+    rows.extend(support::address_rows(true));
+    let (page, register) = view(&funded_network(), Unit::Coin, rows.into(), None);
+    register.sheet.search.set_text("no matches");
+    assert!(labels(&page).iter().any(|s| s == "0 of 4 addresses"));
+    register.chain.set_active_name(Some("Change"));
+    let inspector = register.sheet.panes.sidebar().unwrap();
+    assert!(widgets::<gtk::DrawingArea>(&inspector).is_empty());
+    assert!(
+        !widgets::<gtk::Button>(&inspector)
+            .iter()
+            .any(|b| b.has_css_class("inspector-copy"))
+    );
+    assert!(labels(&page).iter().any(|s| s == "0 of 1 address"));
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn refresh_follows_the_full_address_when_two_accounts_share_a_derivation() {
+    init();
+    let mut rows = support::address_rows(false);
+    let (_page, old) = view(&funded_network(), Unit::Sat, rows.clone().into(), None);
+    old.sheet.search.set_text("/0/1");
+    old.sheet.selection.set_selected(1);
+    rows.reverse();
+    let (_page, new) = view(&funded_network(), Unit::Sat, rows.into(), Some(old));
+    assert_eq!(new.sheet.selection.n_items(), 2);
+    assert_eq!(new.sheet.selection.selected(), 0);
+    assert_eq!(
+        new.selected(),
+        Some("bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc")
+    );
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn enter_moves_to_the_result_and_a_long_label_stays_inside_the_inspector() {
+    init();
+    let mut rows = support::address_rows(false);
+    rows[2].label = "Invoice with a long customer reference ".repeat(9);
+    let (page, register) = view(&funded_network(), Unit::Sat, rows.into(), None);
+    let window = adw::Window::builder()
+        .content(&page)
+        .default_width(1100)
+        .default_height(720)
+        .build();
+    window.present();
+    glib::timeout_future(std::time::Duration::from_millis(100)).await;
+    let search = &register.sheet.search;
+    search.grab_focus();
+    search.set_text("customer sales");
+    search.emit_activate();
+    glib::timeout_future(std::time::Duration::from_millis(100)).await;
+    assert_eq!(register.sheet.selection.n_items(), 1);
+    assert!(
+        gtk::prelude::RootExt::focus(&window)
+            .unwrap()
+            .is_ancestor(&register.sheet.table)
+    );
+    let inspector = register.sheet.panes.sidebar().unwrap();
+    assert_eq!(inspector.width(), 340);
+    let label = widgets::<gtk::Label>(&inspector)
+        .into_iter()
+        .find(|l| l.has_css_class("ledger-inspector-description"))
+        .unwrap();
+    assert!(label.layout().line_count() > 1);
+    assert!(label.width() <= 340);
+    window.close();
+}

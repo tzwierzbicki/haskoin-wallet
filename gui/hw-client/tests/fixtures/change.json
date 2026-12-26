@@ -1,0 +1,23 @@
+{
+  "type": "addresses",
+  "groups": [{
+    "wallet": 1,
+    "portfolio": 2,
+    "network": "btc",
+    "synced": true,
+    "accounts": [{"type":"bip44","external":2,"internal":1}],
+    "addresses": [{
+      "account": 5,
+      "type": "bip44",
+      "index": 0,
+      "derivation": "/1/0",
+      "internal": true,
+      "address": "17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn",
+      "created": "2023-11-14T22:13:20Z",
+      "label": "",
+      "tags": [],
+      "synced": true,
+      "balance": {"txs":1,"coins":1,"received":7000,"total":7000,"spendable":7000,"confirmed":0,"unconfirmed":7000}
+    }]
+  }]
+}

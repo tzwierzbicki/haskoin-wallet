@@ -1,0 +1,23 @@
+{
+  "type": "addresses",
+  "groups": [{
+    "wallet": 1,
+    "portfolio": 2,
+    "network": "btc",
+    "synced": false,
+    "accounts": [{"type":"bip84","external":1,"internal":0}],
+    "addresses": [{
+      "account": 6,
+      "type": "bip84",
+      "index": 0,
+      "derivation": "/0/0",
+      "internal": false,
+      "address": "bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc",
+      "created": "2023-11-16T08:18:00Z",
+      "label": "Invoice 17",
+      "tags": [{"name":"sales","color":null}],
+      "synced": false,
+      "balance": {"txs":0,"coins":0,"received":0,"total":0,"spendable":0,"confirmed":0,"unconfirmed":0}
+    }]
+  }]
+}

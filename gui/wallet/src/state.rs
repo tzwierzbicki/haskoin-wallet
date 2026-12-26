@@ -1,11 +1,12 @@
 //! Each read publishes one complete page. Switching tabs drops the previous
 //! listing so looking at coins does not keep a large history in memory.
 
+mod addresses;
 pub mod coins;
 
 use crate::format::Unit;
 use coins::Filter;
-use hw_client::{Client, Coin, CoinBalance, Network, Overview, Portfolio, Transaction};
+use hw_client::{Address, Client, Coin, CoinBalance, Network, Overview, Portfolio, Transaction};
 use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Default)]
@@ -25,12 +26,14 @@ pub enum Page {
     Overview(BTreeMap<String, CoinBalance>),
     Transactions(Network, Arc<[Transaction]>, Option<u32>),
     Coins(Network, Arc<[Coin]>, Filter),
+    Addresses(Network, Arc<[Address]>),
 }
 
 pub enum Message {
     Refresh,
     Open(String),
     Coins(String, Filter),
+    Addresses(String),
     Pending(String),
     Overview,
     Unit(Unit),
@@ -56,6 +59,7 @@ enum Tab {
     Transactions,
     Pending(String),
     Coins(Filter),
+    Addresses,
 }
 
 impl State {
@@ -70,7 +74,9 @@ impl State {
 
     pub fn network(&self) -> Option<&str> {
         match &self.snapshot.as_ref()?.page {
-            Page::Transactions(n, ..) | Page::Coins(n, ..) => Some(&n.network),
+            Page::Transactions(n, ..) | Page::Coins(n, ..) | Page::Addresses(n, _) => {
+                Some(&n.network)
+            }
             Page::Overview(_) => None,
         }
     }
@@ -113,6 +119,7 @@ impl State {
             Message::Coins(network, filter) => {
                 return self.start(Some((network, Tab::Coins(filter))));
             }
+            Message::Addresses(network) => return self.start(Some((network, Tab::Addresses))),
             Message::Pending(hash) => {
                 let Some(network) = self.network() else {
                     return Effect::None;
@@ -121,6 +128,7 @@ impl State {
             }
             Message::Refresh => {
                 let tab = match self.snapshot.as_ref().map(|s| &s.page) {
+                    Some(Page::Addresses(..)) => Tab::Addresses,
                     Some(Page::Coins(_, _, filter)) => Tab::Coins(*filter),
                     _ => Tab::Transactions,
                 };
@@ -153,11 +161,9 @@ impl Request {
         let page = if let Some(scope) = self.0
             && let Some(p) =
                 active.filter(|p| p.wallet == scope.wallet && p.portfolio == scope.portfolio)
-            && let Some(network) = p
-                .networks
-                .iter()
-                .find(|n| n.synced && n.network == scope.network)
-        {
+            && let Some(network) = p.networks.iter().find(|n| {
+                n.network == scope.network && (n.synced || matches!(scope.tab, Tab::Addresses))
+            }) {
             scope.read(client, network)?
         } else {
             Page::Overview(breakdown(client, active)?)
@@ -188,6 +194,9 @@ fn breakdown(
 
 impl Scope {
     fn read(self, client: &Client, network: &Network) -> Result<Page, String> {
+        if let Tab::Addresses = self.tab {
+            return self.addresses(client, network);
+        }
         if let Tab::Coins(filter) = self.tab {
             let coins = client
                 .coins(self.wallet, self.portfolio, &self.network)

@@ -107,3 +107,29 @@ pub fn coin_rows() -> Vec<hw_client::Coin> {
 pub fn balances() -> std::collections::BTreeMap<String, hw_client::CoinBalance> {
     holdings(BALANCES, COINS).client().balances(1, 2).unwrap()
 }
+
+pub const RECEIVING: &str = include_str!("../fixtures/addresses.json");
+pub const CHANGE: &str = include_str!("../fixtures/change.json");
+pub const UNSYNCED_ADDRESSES: &str = include_str!("../fixtures/unsynced-addresses.json");
+
+pub fn addresses(receiving: &str, change: &str) -> FakeHw {
+    FakeHw::serving(&[
+        (ACTIVE_ARGS, ACTIVE, 0),
+        ("addresses --network btc --json", receiving, 0),
+        ("addresses --network btc --change --json", change, 0),
+    ])
+}
+
+pub fn address_rows(change: bool) -> Vec<hw_client::Address> {
+    addresses(RECEIVING, CHANGE)
+        .client()
+        .addresses(1, 2, "btc", change)
+        .unwrap()
+}
+
+pub fn unsynced_addresses() -> Vec<hw_client::Address> {
+    addresses(UNSYNCED_ADDRESSES, r#"{"type":"addresses","groups":[]}"#)
+        .client()
+        .addresses(1, 2, "btc", false)
+        .unwrap()
+}

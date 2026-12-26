@@ -18,6 +18,7 @@ use crate::{
 enum Register {
     Transactions(ledger::Register),
     Coins(ledger::coins::Register),
+    Addresses(ledger::addresses::Register),
 }
 
 struct App {
@@ -98,14 +99,20 @@ impl App {
         let app = self.clone();
         overview.connect_activate(move |_, _| app.dispatch(Message::Overview));
         window.add_action(&overview);
-        let open = gio::SimpleAction::new("network", Some(glib::VariantTy::STRING));
-        let app = self.clone();
-        open.connect_activate(move |_, target| {
-            if let Some(network) = target.and_then(|t| t.str()) {
-                app.dispatch(Message::Open(network.into()));
-            }
-        });
-        window.add_action(&open);
+        for (name, message) in [
+            ("network", Message::Open as fn(String) -> Message),
+            ("addresses", Message::Addresses),
+            ("pending", Message::Pending),
+        ] {
+            let action = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
+            let app = self.clone();
+            action.connect_activate(move |_, target| {
+                if let Some(value) = target.and_then(|t| t.str()) {
+                    app.dispatch(message(value.into()));
+                }
+            });
+            window.add_action(&action);
+        }
 
         let coins =
             gio::SimpleAction::new("coins", Some(&<(String, String)>::static_variant_type()));
@@ -118,14 +125,6 @@ impl App {
             }
         });
         window.add_action(&coins);
-        let pending = gio::SimpleAction::new("pending", Some(glib::VariantTy::STRING));
-        let app = self.clone();
-        pending.connect_activate(move |_, target| {
-            if let Some(hash) = target.and_then(|t| t.str()) {
-                app.dispatch(Message::Pending(hash.into()));
-            }
-        });
-        window.add_action(&pending);
     }
 
     fn header(&self, window: &adw::ApplicationWindow) -> adw::HeaderBar {
@@ -192,7 +191,7 @@ impl App {
     fn dispatch(self: &Rc<Self>, message: Message) {
         if matches!(
             message,
-            Message::Open(_) | Message::Overview | Message::Coins(..)
+            Message::Open(_) | Message::Overview | Message::Coins(..) | Message::Addresses(_)
         ) && self.split.is_collapsed()
         {
             self.split.set_show_sidebar(false);
@@ -276,6 +275,16 @@ impl App {
                 let (widget, register) =
                     ledger::coins::view(network, unit, rows.clone(), *filter, previous);
                 self.register.replace(Some(Register::Coins(register)));
+                widget
+            }
+            Page::Addresses(network, rows) => {
+                let previous = match previous {
+                    Some(Register::Addresses(old)) => Some(old),
+                    _ => None,
+                };
+                let (widget, register) =
+                    ledger::addresses::view(network, unit, rows.clone(), previous);
+                self.register.replace(Some(Register::Addresses(register)));
                 widget
             }
             Page::Overview(balances) => overview::view(&snapshot.overview, balances, unit),

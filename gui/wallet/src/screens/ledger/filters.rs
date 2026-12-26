@@ -80,7 +80,6 @@ impl Controls {
     pub fn new(rows: &[Transaction], previous: Option<&Self>) -> Rc<Self> {
         let search = gtk::SearchEntry::builder()
             .placeholder_text("Search transactions")
-            .width_chars(17)
             .max_width_chars(17)
             .tooltip_text(
                 "Search descriptions, contacts, directions, identifiers and tags (Ctrl+F)",
@@ -278,6 +277,66 @@ fn tag_menu(rows: &[Transaction], previous: Option<String>) -> gtk::DropDown {
 
 #[cfg(test)]
 mod tests;
+
+/// Coins and addresses both combine a single choice with a word search.
+/// The first option shows every item in the source, which can itself be
+/// limited to one address chain. Clear never changes the chain.
+pub(super) fn listing<T: 'static>(
+    source: impl IsA<gio::ListModel>,
+    rows: &Arc<[T]>,
+    search: &gtk::SearchEntry,
+    option: &gtk::DropDown,
+    matches: fn(u32, &T) -> bool,
+) -> (gtk::FilterListModel, gtk::Button) {
+    let clear = gtk::Button::with_label("Clear");
+    clear.set_css_classes(&["flat", "ledger-clear"]);
+
+    let filter = gtk::CustomFilter::default();
+    let model = gtk::FilterListModel::new(Some(source), Some(filter.clone()));
+    let rows = rows.clone();
+    let update = glib::clone!(
+        #[weak]
+        search,
+        #[weak]
+        option,
+        #[weak]
+        clear,
+        move || {
+            let mode = option.selected();
+            let words: Vec<_> = search
+                .text()
+                .split_whitespace()
+                .map(str::to_lowercase)
+                .collect();
+            clear.set_sensitive(mode != 0 || !search.text().is_empty());
+            let rows = rows.clone();
+            filter.set_filter_func(move |item| {
+                let row = item
+                    .downcast_ref::<glib::BoxedAnyObject>()
+                    .unwrap()
+                    .borrow::<Row>();
+                matches(mode, &rows[row.index])
+                    && words.iter().all(|word| row.search.contains(word))
+            });
+        }
+    );
+    update();
+    let refresh = update.clone();
+    search.connect_changed(move |_| refresh());
+    option.connect_selected_notify(move |_| update());
+    clear.connect_clicked(glib::clone!(
+        #[weak]
+        search,
+        #[weak]
+        option,
+        move |_| {
+            option.set_selected(0);
+            search.set_text("");
+            search.grab_focus();
+        }
+    ));
+    (model, clear)
+}
 
 pub(super) fn indexed<T>(rows: &[T], search_text: impl Fn(&T) -> String) -> gio::ListStore {
     let source = gio::ListStore::new::<glib::BoxedAnyObject>();

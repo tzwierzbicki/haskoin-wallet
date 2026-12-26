@@ -1,5 +1,6 @@
 //! Network transaction history with a searchable register and record inspector.
 
+pub mod addresses;
 mod balance;
 pub mod coins;
 mod filters;
@@ -85,7 +86,7 @@ pub fn view(
     let model = filters.model(&rows);
     let selection = select(&model, &rows, previous.as_ref());
     let table = table::columns(&rows, &selection, unit);
-    let toolbar = Toolbar::new(network, unit, Tab::Transactions, &filters.search);
+    let toolbar = Toolbar::new(holdings, unit, Tab::Transactions, &filters.search);
     let inspector_tabs = inspector::tabs(previous.as_ref().map(|old| &old.inspector_tabs));
     let inspector = inspector::view(
         &selection,
@@ -101,12 +102,7 @@ pub fn view(
     let figures = balance::view(holdings, unit);
     content.append(&figures);
     content.append(&filters.bar());
-    content.append(&table::register(
-        &table,
-        &model,
-        rows.is_empty(),
-        Tab::Transactions,
-    ));
+    content.append(&table::register(&table, &model, Tab::Transactions));
     content.append(&footer::view(&model, &rows, unit, unit_name));
     let old = previous.as_ref().map(|old| &old.sheet);
     let show_details = !rows.is_empty() && old.is_none_or(Sheet::show_details);

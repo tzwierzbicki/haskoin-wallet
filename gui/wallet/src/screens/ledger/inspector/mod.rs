@@ -1,7 +1,8 @@
 //! A fixed-width inspector. Only build the active page, so navigating a
 //! ledger never creates all the input and output widgets in the background.
 
-pub(super) mod coin;
+mod address;
+mod coin;
 mod entries;
 mod order;
 mod purpose;
@@ -16,11 +17,14 @@ use gtk::{
 };
 use hw_client::{Tag, Transaction};
 
+pub(super) use address::details as address_details;
+pub(super) use coin::details as coin_details;
+
 use super::{Row, label, record};
 use crate::format::{self, Unit};
 
 #[derive(Clone, Copy)]
-struct Amounts<'a> {
+pub(super) struct Amounts<'a> {
     unit: Unit,
     name: &'a str,
 }
@@ -84,6 +88,42 @@ pub(super) fn view(
     });
 
     inspector
+}
+
+/// Coin and address details follow the selection, including when a filter
+/// clears it. Drop the old widgets (and their copy targets) immediately.
+pub(super) fn listing<T: 'static>(
+    selection: &gtk::SingleSelection,
+    rows: Arc<[T]>,
+    unit: Unit,
+    currency: &str,
+    close: &gtk::Button,
+    (title, empty): (&str, &'static str),
+    details: fn(&T, Amounts<'_>) -> gtk::Box,
+) -> gtk::Box {
+    let (panel, scroll) = panel(title, close, None);
+    let currency = currency.to_owned();
+    let update = move |selection: &gtk::SingleSelection| {
+        let content = match selection
+            .selected_item()
+            .and_downcast::<glib::BoxedAnyObject>()
+        {
+            Some(row) => details(
+                &rows[row.borrow::<Row>().index],
+                Amounts {
+                    unit,
+                    name: &currency,
+                },
+            ),
+            None => section(empty),
+        };
+        scroll.set_child(Some(&content));
+        scroll.vadjustment().set_value(0.);
+        scroll.hadjustment().set_value(0.);
+    };
+    update(selection);
+    selection.connect_selected_item_notify(update);
+    panel
 }
 
 fn panel(

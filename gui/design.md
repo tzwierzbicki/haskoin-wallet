@@ -60,8 +60,8 @@ handling. The current reader accepts only complete successful reads.
   preserves the previous view and shows a warning. A successful refresh
   replaces the portfolio data and the active page together.
 - [Screens](wallet/src/screens/) render the state. The overview keeps
-  networks separate. Transactions and coins share a searchable GTK column view and a
-  fixed 340sp inspector. In a narrow window the inspector and navigation
+  networks separate. Transactions, coins and addresses share a searchable
+  GTK column view and a fixed 340sp inspector. In a narrow window the inspector and navigation
   slide over the page. Keyboard shortcuts and the unit selector remain
   available. [Formatting](wallet/src/format.rs) is independent of GTK.
 
@@ -70,7 +70,8 @@ handling. The current reader accepts only complete successful reads.
 Read the unit and active portfolio with `showconfig --unit --portfolio`,
 then read `portfolios`. Treat an empty wallet, a network that has never
 synced and a known zero balance as distinct states. A user can open the
-ledger or coin list for a synced network of the active portfolio.
+ledger or coin list for a synced network of the active portfolio. Issued
+addresses are also available before the first sync.
 Refresh repeats the reads for the current page. No sync runs automatically.
 
 The overview reads `balances` for the active portfolio if any network has
@@ -85,6 +86,21 @@ reported lock and spendability. A pending spend and a pending replacement
 share a balance category. Resolve `lockedby` only among pending rows of
 this portfolio and network, using the transaction ID or unsigned hash.
 If the payment has gone, keep the old page with a warning.
+
+Opening **Addresses** reads `addresses --network NET` once for receiving
+and once with `--change`. The [client](hw-client/src/addresses.rs) checks
+the portfolio, network, account type and chain for every group. The
+[page](wallet/src/state/addresses.rs) publishes both lists together so
+switching chains is local. Check their combined total and spendable
+amount against the network. The store supplies the confirmation amounts
+separately. Before the first sync, ignore the zero placeholders in JSON.
+
+The [address list](wallet/src/screens/ledger/addresses.rs) follows the
+CLI in using the transaction count for usage. A spent address can have
+zero balance. Restore selection by the full address within the network
+because different accounts can share the same relative path. Generate
+the QR code locally from the same text used for Copy, only for the
+selected row. No part of this view calls `receive`.
 
 Keep only the active listing in memory after a successful tab switch.
 Restore coin selection by the full transaction ID and output index on

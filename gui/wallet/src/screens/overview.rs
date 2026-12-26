@@ -18,9 +18,9 @@ fn icon(network: &str, size: i32) -> gtk::Image {
         .build()
 }
 
-fn open(network: &str) -> gtk::Button {
+fn open(network: &str, action: &str) -> gtk::Button {
     gtk::Button::builder()
-        .action_name("win.network")
+        .action_name(action)
         .action_target(&network.to_variant())
         .build()
 }
@@ -52,8 +52,15 @@ pub fn navigation(state: &State) -> gtk::ScrolledWindow {
             text.append(&name);
             text.append(&label(&balance(n, state.display_unit()), "subtle"));
             item.append(&text);
-            if n.synced {
-                let button = open(&n.network);
+            if n.synced || n.addresses > 0 {
+                let button = open(
+                    &n.network,
+                    if n.synced {
+                        "win.network"
+                    } else {
+                        "win.addresses"
+                    },
+                );
                 button.add_css_class("flat");
                 if state.network() == Some(&n.network) {
                     button.add_css_class("current");
@@ -157,15 +164,24 @@ fn coins(network: &str, reason: &str) -> gtk::Button {
 fn panel(n: &Network, breakdown: Option<&CoinBalance>, unit: Unit) -> gtk::Box {
     let card = gtk::Box::new(Vertical, 14);
     card.add_css_class("balance-panel");
-    let title = gtk::Box::new(Horizontal, 10);
-    title.append(&icon(&n.network, 24));
+    let title = adw::WrapBox::builder()
+        .child_spacing(10)
+        .line_spacing(10)
+        .build();
+    let heading = gtk::Box::new(Horizontal, 10);
+    heading.set_hexpand(true);
+    heading.append(&icon(&n.network, 24));
     let name = label(network_name(&n.network), "title-3");
     name.set_hexpand(true);
     name.set_wrap(true);
-    title.append(&name);
+    heading.append(&name);
+    title.append(&heading);
     card.append(&title);
 
-    let addresses = label(&format!("Addresses   {}", n.addresses), "subtle");
+    let addresses = open(&n.network, "win.addresses");
+    addresses.set_label(&format!("Addresses   {}", n.addresses));
+    addresses.add_css_class("transactions");
+    addresses.set_valign(gtk::Align::Center);
     if !n.synced {
         card.append(&label("Not synced", "unknown"));
         let hint = label(
@@ -175,32 +191,29 @@ fn panel(n: &Network, breakdown: Option<&CoinBalance>, unit: Unit) -> gtk::Box {
         hint.set_wrap(true);
         hint.set_max_width_chars(40);
         card.append(&hint);
-        card.append(&addresses);
+        title.append(&addresses);
         return card;
     }
 
     let b = &n.balance;
-    let transactions = open(&n.network);
+    let transactions = open(&n.network, "win.network");
     transactions.set_label("Transactions");
     transactions.add_css_class("transactions");
-    title.append(&transactions);
+    let links = gtk::Box::new(Horizontal, 8);
+    links.append(&transactions);
     let all = coins(&n.network, "all");
     all.set_label(&format!("Coins   {}", b.coins));
     all.add_css_class("transactions");
-    title.append(&all);
+    links.append(&all);
+    links.append(&addresses);
+    title.append(&links);
 
     let currency = unit_name(&n.network, unit);
-    let total = adw::WrapBox::builder()
-        .child_spacing(12)
-        .line_spacing(4)
-        .build();
     let value = gtk::Box::new(Horizontal, 8);
     value.set_hexpand(true);
     value.append(&label(&amount(b.total, unit), "total"));
     value.append(&label(currency, "subtle"));
-    total.append(&value);
-    total.append(&addresses);
-    card.append(&total);
+    card.append(&value);
     let meter = gtk::ProgressBar::new();
     if b.total > 0 {
         meter.set_fraction((b.spendable as f64 / b.total as f64).min(1.));
@@ -348,14 +361,17 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires an isolated display"]
-    fn a_network_that_never_synced_shows_neither_amounts_nor_links() {
+    fn a_network_that_never_synced_offers_only_addresses_and_no_amounts() {
         let mut btc = network();
         btc.synced = false;
         let card = panel(&btc, None, Unit::Sat);
         let text = labels(&card);
         assert!(text.iter().any(|label| label == "Not synced"));
         assert!(!text.iter().any(|label| label.ends_with("sat")));
-        assert!(widgets::<gtk::Button>(&card).is_empty());
+        let buttons = widgets::<gtk::Button>(&card);
+        assert_eq!(buttons.len(), 1);
+        assert_eq!(buttons[0].action_name().as_deref(), Some("win.addresses"));
+        assert_eq!(buttons[0].action_target_value().unwrap().str(), Some("btc"));
     }
 
     #[gtk::test]

@@ -4,6 +4,7 @@
 //! worker thread for these blocking calls. Each call waits for its subprocess
 //! to exit, and a ledger read loads the complete transaction history in memory.
 
+mod addresses;
 mod holdings;
 mod transaction;
 mod wire;
@@ -13,6 +14,7 @@ use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+pub use addresses::{Address, AddressBalance};
 pub use holdings::{Coin, CoinBalance, CoinLock};
 pub use transaction::{
     BlockRef, CoinHold, Contact, NonstandardInput, NonstandardOutput, OtherPortfolio, OutPoint,

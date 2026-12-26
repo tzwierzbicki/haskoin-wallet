@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+#[path = "client/addresses.rs"]
+mod addresses;
 #[path = "client/holdings.rs"]
 mod holdings;
 mod support;
@@ -152,6 +154,9 @@ case "$*" in
   'coins --network btc --json')
     touch "$0.changed"
     printf '%s\n' '{"type":"coins","groups":[]}';;
+  'addresses --network btc --json')
+    touch "$0.changed"
+    printf '%s\n' '{"type":"addresses","groups":[]}';;
   'balances --json')
     touch "$0.changed"
     printf '%s\n' '{"type":"balances","groups":[]}';;

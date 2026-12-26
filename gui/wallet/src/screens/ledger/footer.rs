@@ -2,7 +2,7 @@
 //! replace a posted one, so keep the two sets of figures separate.
 
 use super::{
-    Row, label,
+    Row, label, table,
     totals::{Movements, Totals},
 };
 use crate::format::{self, Unit};
@@ -100,4 +100,50 @@ pub(super) fn view(
     refresh(model);
     model.connect_items_changed(move |model, _, _, _| refresh(model));
     grid
+}
+
+/// Count matches within the current list, keeping unknown totals unknown.
+pub(super) fn listing<T: 'static>(
+    model: &gtk::FilterListModel,
+    rows: Arc<[T]>,
+    unit: Unit,
+    currency: &str,
+    (singular, plural): (&'static str, &'static str),
+    title: Option<&str>,
+    amount: fn(&T) -> Option<u64>,
+) -> gtk::Box {
+    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    bar.add_css_class("ledger-totals");
+    let count = label("", "ledger-count");
+    count.set_hexpand(true);
+    let value = label("", "ledger-total");
+    value.set_selectable(true);
+    bar.append(&count);
+    let heading = label(title.unwrap_or_default(), "ledger-muted");
+    let known = title.is_some();
+    bar.append(&heading);
+    bar.append(&value);
+    let currency = currency.to_owned();
+    let update = move |model: &gtk::FilterListModel| {
+        let n = model.n_items();
+        let total = model.model().unwrap().n_items();
+        let noun = if total == 1 { singular } else { plural };
+        let prefix = if n == total {
+            String::new()
+        } else {
+            format!("{n} of ")
+        };
+        count.set_text(&format!("{prefix}{total} {noun}"));
+        let sum: Option<u128> = (0..n)
+            .map(|pos| amount(&rows[table::row_index(model, pos)]).map(u128::from))
+            .sum();
+        let show = known && sum.is_some();
+        heading.set_visible(show);
+        value.set_visible(show);
+        if let Some(sum) = sum {
+            value.set_text(&format!("{} {currency}", format::total(sum, unit)));
+        }
+    };
+    table::observe(model, update);
+    bar
 }

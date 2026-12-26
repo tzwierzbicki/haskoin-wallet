@@ -10,3 +10,4 @@ publish.workspace = true
 hw-client = { path = "../hw-client" }
 adw.workspace = true
 gtk.workspace = true
+qrcode.workspace = true

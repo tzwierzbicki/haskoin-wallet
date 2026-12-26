@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, de::IgnoredAny};
 
-use crate::{Coin, CoinBalance, Transaction};
+use crate::{Address, AddressBalance, Coin, CoinBalance, Transaction};
 
 /// A portfolio, identified by its wallet and portfolio numbers.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -69,6 +69,8 @@ pub(crate) enum Reply {
     Balances { groups: Vec<BalanceGroup> },
     #[serde(rename = "coins")]
     Coins { groups: Vec<CoinGroup> },
+    #[serde(rename = "addresses")]
+    Addresses { groups: Vec<AddressGroup> },
     #[serde(rename = "txs")]
     Txs { groups: Vec<Group> },
     #[serde(rename = "pendingtxs")]
@@ -97,6 +99,32 @@ pub(crate) struct CoinGroup {
     pub network: String,
     pub synced: bool,
     pub coins: Vec<Coin>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct AddressGroup {
+    #[serde(flatten)]
+    pub portfolio: PortfolioRef,
+    pub network: String,
+    pub synced: bool,
+    pub accounts: [AccountCounts; 1],
+    pub addresses: Vec<ListedAddress>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct AccountCounts {
+    #[serde(rename = "type")]
+    pub account_type: String,
+    pub external: u64,
+    pub internal: u64,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ListedAddress {
+    pub synced: bool,
+    pub balance: AddressBalance,
+    #[serde(flatten)]
+    pub row: Address,
 }
 
 #[derive(Deserialize)]

@@ -1,46 +1,13 @@
 //! Explain the state assigned by hw without guessing which address tag
 //! imposed a lock. A pending holder is identified by its complete hash.
 
-use super::super::{Unit, coins};
-use super::{Amounts, Row, field, identifier, label, panel, section, tags, wrapped};
+use super::super::coins;
+use super::{Amounts, field, identifier, label, section, tags, wrapped};
 use adw::prelude::*;
-use gtk::{Orientation::Vertical, glib};
+use gtk::Orientation::Vertical;
 use hw_client::{BlockRef, Coin, CoinLock};
-use std::sync::Arc;
 
-pub(in crate::screens::ledger) fn view(
-    selection: &gtk::SingleSelection,
-    rows: Arc<[Coin]>,
-    unit: Unit,
-    currency: &str,
-    close: &gtk::Button,
-) -> gtk::Box {
-    let (panel, scroll) = panel("Coin details", close, None);
-    let currency = currency.to_owned();
-    let update = move |selection: &gtk::SingleSelection| {
-        let content = match selection
-            .selected_item()
-            .and_downcast::<glib::BoxedAnyObject>()
-        {
-            Some(row) => details(
-                &rows[row.borrow::<Row>().index],
-                Amounts {
-                    unit,
-                    name: &currency,
-                },
-            ),
-            None => section("Select a coin to see its details."),
-        };
-        scroll.set_child(Some(&content));
-        scroll.vadjustment().set_value(0.);
-        scroll.hadjustment().set_value(0.);
-    };
-    update(selection);
-    selection.connect_selected_item_notify(update);
-    panel
-}
-
-fn details(coin: &Coin, amounts: Amounts<'_>) -> gtk::Box {
+pub(in crate::screens::ledger) fn details(coin: &Coin, amounts: Amounts<'_>) -> gtk::Box {
     let body = gtk::Box::new(Vertical, 0);
     let hero = section("");
     hero.add_css_class("ledger-inspector-hero");
