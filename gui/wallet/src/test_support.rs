@@ -4,9 +4,24 @@
 pub mod support;
 
 use adw::prelude::*;
-use hw_client::Transaction;
+use hw_client::{Balance, Network, Transaction};
 use std::rc::Rc;
 use std::sync::Once;
+
+pub fn network() -> Network {
+    Network {
+        network: "btc".into(),
+        synced: true,
+        balance: Balance {
+            total: 9000,
+            spendable: 7000,
+            coins: 2,
+            confirmed: 9000,
+            unconfirmed: 0,
+        },
+        addresses: 2,
+    }
+}
 
 pub fn ledger_rows() -> Rc<[Transaction]> {
     static INIT: Once = Once::new();

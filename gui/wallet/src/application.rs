@@ -58,6 +58,7 @@ pub fn open(application: &adw::Application) {
     });
     app.actions(&window);
     application.set_accels_for_action("win.refresh", &["F5", "<Control>r"]);
+    application.set_accels_for_action("win.navigation", &["F9"]);
     application.set_accels_for_action("win.overview", &["<Alt>Left"]);
     let root = gtk::Box::new(Vertical, 0);
     root.append(&app.header(&window));
@@ -83,6 +84,11 @@ impl App {
             }
         });
         window.add_action(&self.refresh);
+        window.add_action(&gio::PropertyAction::new(
+            "navigation",
+            &self.split,
+            "show-sidebar",
+        ));
         let overview = gio::SimpleAction::new("overview", None);
         let app = self.clone();
         overview.connect_activate(move |_, _| app.dispatch(Message::Overview));
@@ -104,11 +110,9 @@ impl App {
             .build();
         let toggle = gtk::Button::builder()
             .icon_name("sidebar-show-symbolic")
-            .visible(false)
-            .tooltip_text("Show navigation")
+            .action_name("win.navigation")
+            .tooltip_text("Toggle navigation (F9)")
             .build();
-        let split = self.split.clone();
-        toggle.connect_clicked(move |_| split.set_show_sidebar(!split.shows_sidebar()));
         bar.pack_start(&toggle);
         bar.pack_start(&screens::brand());
         bar.pack_start(&self.identity);
@@ -131,7 +135,6 @@ impl App {
             );
             rule.add_setter(&self.split, "collapsed", Some(&true.to_value()));
             rule.add_setter(&self.split, "show-sidebar", Some(&false.to_value()));
-            rule.add_setter(&toggle, "visible", Some(&true.to_value()));
             if compact {
                 rule.add_setter(&self.identity, "visible", Some(&false.to_value()));
             }
@@ -225,7 +228,7 @@ impl App {
         let page = match &snapshot.ledger {
             Some(ledger) => {
                 let (widget, register) =
-                    ledger::view(&ledger.network, unit, ledger.rows.clone(), previous);
+                    ledger::view(&ledger.holdings, unit, ledger.rows.clone(), previous);
                 self.register.replace(Some(register));
                 widget
             }

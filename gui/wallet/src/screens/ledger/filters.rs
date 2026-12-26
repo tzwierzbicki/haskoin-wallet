@@ -5,7 +5,7 @@ use super::{Row, record};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use hw_client::Transaction;
-use std::{collections::BTreeSet, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -186,14 +186,25 @@ impl Controls {
     }
 
     fn connect(self: &Rc<Self>, filter: gtk::CustomFilter, rows: Rc<[Transaction]>) {
+        // Enter or a filter change can precede GTK's delayed search-changed
+        // signal. Apply the text immediately and skip the delayed duplicate.
+        let applied = Rc::new(RefCell::new(self.search.text()));
+        let last = applied.clone();
         let weak = Rc::downgrade(self);
         let update = move || {
             if let Some(controls) = weak.upgrade() {
+                last.replace(controls.search.text());
                 controls.apply(&filter, rows.clone());
             }
         };
         let search = update.clone();
-        self.search.connect_search_changed(move |_| search());
+        let apply_search = move |entry: &gtk::SearchEntry| {
+            if *applied.borrow() != entry.text() {
+                search();
+            }
+        };
+        self.search.connect_search_changed(apply_search.clone());
+        self.search.connect_activate(apply_search);
 
         // Selecting a tag and asking for untagged rows are mutually exclusive.
         let weak = Rc::downgrade(self);

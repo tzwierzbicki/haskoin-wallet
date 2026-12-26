@@ -1,6 +1,6 @@
 use super::{Kind, Query, search_text};
 use crate::screens::ledger::{Unit, view};
-use crate::test_support::{labels, ledger_rows, support, widgets};
+use crate::test_support::{labels, ledger_rows, network, support, widgets};
 use adw::prelude::*;
 
 #[test]
@@ -48,7 +48,7 @@ fn a_tag_filter_matches_a_whole_name_while_search_matches_fragments() {
 #[gtk::test]
 #[ignore = "requires an isolated display"]
 fn pending_shows_only_pending_amounts_and_clear_restores_both_sets() {
-    let (page, register) = view("btc", Unit::Sat, ledger_rows(), None);
+    let (page, register) = view(&network(), Unit::Sat, ledger_rows(), None);
     let footer = widgets::<gtk::Grid>(&page)
         .into_iter()
         .find(|grid| grid.has_css_class("ledger-totals"))
@@ -90,7 +90,7 @@ fn pending_shows_only_pending_amounts_and_clear_restores_both_sets() {
 #[ignore = "requires an isolated display"]
 fn changing_units_preserves_the_filtered_selection_and_its_full_history_balance() {
     let rows = ledger_rows();
-    let (_page, register) = view("btc", Unit::Coin, rows.clone(), None);
+    let (_page, register) = view(&network(), Unit::Coin, rows.clone(), None);
     register.selection.set_selected(1);
     register.filters.search.set_text("VENDOR payment");
     register.filters.kinds.set_active_name(Some("Outgoing"));
@@ -100,7 +100,7 @@ fn changing_units_preserves_the_filtered_selection_and_its_full_history_balance(
         register.selected_id(),
         Some("a94ab55b668b0e2b42edd7d2dcead11137f4b8431d6816245da1b004f83836b1")
     );
-    let (_next, next) = view("btc", Unit::Sat, rows, Some(register));
+    let (_next, next) = view(&network(), Unit::Sat, rows, Some(register));
     assert_eq!(
         next.filters.kinds.active_name().as_deref(),
         Some("Outgoing")
@@ -118,7 +118,7 @@ fn changing_units_preserves_the_filtered_selection_and_its_full_history_balance(
 #[gtk::test]
 #[ignore = "requires an isolated display"]
 fn choosing_untagged_and_a_specific_tag_replaces_the_other_choice() {
-    let (_page, register) = view("btc", Unit::Sat, ledger_rows(), None);
+    let (_page, register) = view(&network(), Unit::Sat, ledger_rows(), None);
     let controls = &register.filters;
     controls.tags.set_selected(1);
     controls.kinds.set_active_name(Some("Untagged"));
@@ -133,10 +133,10 @@ fn choosing_untagged_and_a_specific_tag_replaces_the_other_choice() {
 #[ignore = "requires an isolated display"]
 fn a_removed_tag_stays_selected_after_refresh_until_cleared() {
     let rows = ledger_rows();
-    let (_page, register) = view("btc", Unit::Coin, rows.clone(), None);
+    let (_page, register) = view(&network(), Unit::Coin, rows.clone(), None);
     register.filters.tags.set_selected(2);
     let (_page, next) = view(
-        "btc",
+        &network(),
         Unit::Coin,
         vec![rows[3].clone()].into(),
         Some(register),
@@ -151,7 +151,7 @@ fn a_removed_tag_stays_selected_after_refresh_until_cleared() {
 #[gtk::test]
 #[ignore = "requires an isolated display"]
 async fn search_can_narrow_incoming_to_no_matches_and_clear_returns_to_all() {
-    let (page, register) = view("btc", Unit::Sat, ledger_rows(), None);
+    let (page, register) = view(&network(), Unit::Sat, ledger_rows(), None);
     let controls = &register.filters;
     controls.kinds.set_active_name(Some("Incoming"));
     assert_eq!(register.selection.n_items(), 1);
@@ -172,4 +172,27 @@ async fn search_can_narrow_incoming_to_no_matches_and_clear_returns_to_all() {
     assert_eq!(register.selection.n_items(), 4);
     assert!(controls.search.text().is_empty());
     assert!(register.inspector_tabs.is_sensitive());
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn clearing_a_search_just_after_filtering_restores_all_incoming_rows() {
+    let (page, register) = view(&network(), Unit::Sat, ledger_rows(), None);
+    let controls = &register.filters;
+    controls.search.set_text("Workshop");
+    controls.kinds.set_active_name(Some("Incoming"));
+    assert_eq!(register.selection.n_items(), 0);
+    controls.search.set_text("");
+    controls.search.emit_activate();
+    assert_eq!(register.selection.n_items(), 1);
+    let strip = widgets::<adw::WrapBox>(&page)
+        .into_iter()
+        .find(|bar| bar.has_css_class("ledger-figures"))
+        .unwrap();
+    // The full balance is 50,000 received − 41,000 spent = 9,000 sat.
+    assert!(
+        labels(&strip)
+            .windows(3)
+            .any(|line| line == ["Total", "9 000", "sat"])
+    );
 }

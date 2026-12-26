@@ -88,6 +88,7 @@ pub(super) fn columns(
     table.add_css_class("ledger-table");
     table.set_show_row_separators(true);
     table.set_reorderable(false);
+    table.set_tab_behavior(gtk::ListTabBehavior::Item);
     column(
         &table,
         rows,

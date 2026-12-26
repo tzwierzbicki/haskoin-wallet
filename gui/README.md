@@ -51,10 +51,17 @@ first.
 - **Clear** resets search and filters together. Refreshing or changing
   units keeps the filters. If a selected tag disappears during a refresh,
   the list stays empty until you change or clear that filter.
+- Choose **Compact** beside search to fit more rows. Refreshing or
+  changing units keeps this setting and brings the selected transaction
+  back into view if it still matches.
 - Select a row to inspect it. In a narrow window, choose **Details** or
-  press Enter on the row. Alt+Left returns to the overview.
+  press Enter on the row.
 - Use the bottom bar to change units for this session. The initial setting
   comes from `hw`. Whole coins use the currency of each network.
+
+The figures above the list cover the whole network in this portfolio.
+**Unspendable** is the difference between **Total** and **Spendable**.
+Short windows hide this strip to leave more room for rows.
 
 The figures below the list cover the matching rows. **Posted** includes
 unconfirmed history. **Pending** shows proposed amounts separately,
@@ -70,6 +77,17 @@ The app currently follows the CLI's active portfolio. Setup, portfolio
 switching, syncing, signing and spending remain in `hw`. The app requests
 the full history of one network at a time and keeps it in memory. Reads
 run in sequence. Each command sees its own database state.
+
+## Navigate with the keyboard
+
+Press Ctrl+F and type a tag or contact name. Press Enter to move to the
+results. Use Up and Down to select a payment, then Enter to focus its
+details. **Summary** shows the recipients and fee. Use Left or Right and
+Space to select a different tab. Escape closes details and returns to
+the selected row.
+
+Ctrl+I toggles details. F9 toggles navigation. Alt+Left returns to the
+overview.
 
 ## Inspect a transaction
 

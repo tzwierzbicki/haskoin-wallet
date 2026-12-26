@@ -1,0 +1,184 @@
+//! Keep keyboard focus on the same record as the inspector, including
+//! when the details pane temporarily covers the register.
+
+use super::Register;
+use adw::prelude::*;
+use gtk::glib;
+
+impl Register {
+    pub(super) fn connect_inspector(&self, details: &gtk::Button, close: &gtk::Button) {
+        let Self {
+            table,
+            panes,
+            selection,
+            inspector_tabs: tabs,
+            ..
+        } = self;
+        panes
+            .bind_property("show-sidebar", details, "visible")
+            .invert_boolean()
+            .sync_create()
+            .build();
+        selection
+            .bind_property("selected-item", details, "sensitive")
+            .transform_to(|_, item: Option<glib::Object>| Some(item.is_some()))
+            .sync_create()
+            .build();
+
+        details.connect_clicked(glib::clone!(
+            #[weak]
+            panes,
+            #[weak]
+            tabs,
+            move |_| {
+                panes.set_show_sidebar(true);
+                tabs.grab_focus();
+            }
+        ));
+        let selection = selection.clone();
+        table.connect_activate(glib::clone!(
+            #[weak]
+            details,
+            move |_, position| {
+                selection.set_selected(position);
+                details.emit_clicked();
+            }
+        ));
+        close.connect_clicked(glib::clone!(
+            #[weak]
+            panes,
+            #[weak]
+            table,
+            move |_| {
+                panes.set_show_sidebar(false);
+                reveal(&table, true);
+            }
+        ));
+        let search = &self.filters.search;
+        search.connect_activate(glib::clone!(
+            #[weak]
+            table,
+            move |_| reveal(&table, true)
+        ));
+
+        self.shortcuts(details, close);
+    }
+
+    fn shortcuts(&self, details: &gtk::Button, close: &gtk::Button) {
+        let panes = &self.panes;
+        let search = &self.filters.search;
+        let keys = gtk::ShortcutController::new();
+        keys.set_scope(gtk::ShortcutScope::Global);
+        keys.add_shortcut(shortcut(
+            "<Control>f",
+            glib::clone!(
+                #[weak]
+                panes,
+                #[weak]
+                search,
+                move || {
+                    if panes.is_collapsed() {
+                        panes.set_show_sidebar(false);
+                    }
+                    search.grab_focus();
+                }
+            ),
+        ));
+        keys.add_shortcut(shortcut(
+            "<Control>i",
+            glib::clone!(
+                #[weak]
+                panes,
+                #[weak]
+                details,
+                #[weak]
+                close,
+                move || {
+                    if panes.shows_sidebar() {
+                        close.emit_clicked();
+                    } else if details.is_sensitive() {
+                        details.emit_clicked();
+                    }
+                }
+            ),
+        ));
+        panes.add_controller(keys);
+        let inspector = panes.sidebar().unwrap();
+        let escape = gtk::ShortcutController::new();
+        escape.set_propagation_phase(gtk::PropagationPhase::Capture);
+        escape.add_shortcut(shortcut(
+            "Escape",
+            glib::clone!(
+                #[weak]
+                close,
+                move || close.emit_clicked()
+            ),
+        ));
+        inspector.add_controller(escape);
+    }
+
+    pub(super) fn restore(&self, compact: &gtk::ToggleButton, previous: Option<&Self>) {
+        let table = &self.table;
+        compact.connect_toggled(glib::clone!(
+            #[weak]
+            table,
+            move |button| {
+                if button.is_active() {
+                    table.add_css_class("compact");
+                } else {
+                    table.remove_css_class("compact");
+                }
+                reveal(&table, false);
+            }
+        ));
+        if let Some(old) = previous {
+            compact.set_active(old.table.has_css_class("compact"));
+            let focus_row = focused(&old.table);
+            let focus_search = focused(&old.filters.search);
+            let search = self.filters.search.clone();
+            let table = table.clone();
+            // The new page needs a viewport before GTK can reveal a distant row.
+            self.panes.add_tick_callback(move |_, _| {
+                reveal(&table, focus_row);
+                if focus_search {
+                    search.grab_focus();
+                }
+                glib::ControlFlow::Break
+            });
+        }
+    }
+}
+
+fn focused(widget: &impl IsA<gtk::Widget>) -> bool {
+    widget
+        .root()
+        .and_then(|root| root.focus())
+        .is_some_and(|focus| focus == *widget.as_ref() || focus.is_ancestor(widget))
+}
+
+fn shortcut(trigger: &str, run: impl Fn() + 'static) -> gtk::Shortcut {
+    gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string(trigger),
+        Some(gtk::CallbackAction::new(move |_, _| {
+            run();
+            glib::Propagation::Stop
+        })),
+    )
+}
+
+fn reveal(table: &gtk::ColumnView, focus: bool) {
+    let selection = table
+        .model()
+        .and_downcast::<gtk::SingleSelection>()
+        .unwrap();
+    let position = selection.selected();
+    if position != gtk::INVALID_LIST_POSITION {
+        let flags = if focus {
+            table.grab_focus();
+            gtk::ListScrollFlags::FOCUS
+        } else {
+            gtk::ListScrollFlags::NONE
+        };
+        table.scroll_to(position, None, flags, None);
+    }
+}

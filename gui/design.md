@@ -76,7 +76,14 @@ reads. No sync runs automatically.
 Read `txs` and `pendingtxs` for one network. The latter can include other
 portfolios. Match the wallet number, portfolio number and network before
 showing a pending row. Show pending entries first and preserve the order
-within each listing. Restore selection by unsigned hash or transaction ID.
+within each listing. On refresh or a unit change, restore selection by
+unsigned hash or transaction ID. Reveal that row once the new table has
+a viewport. Newer transactions can change its position.
+
+The [balance strip](wallet/src/screens/ledger/balance.rs) uses the network
+figures from the portfolio read. Search and filters change only the rows
+and their totals. Independent height and width breakpoints let the strip
+and inspector fold separately.
 
 Each command reads its own snapshot. Check the active portfolio before
 and after reading the ledger and validate the scope of each history
@@ -85,9 +92,12 @@ If a change is detected during the read, reject the result. These checks
 cannot detect every intervening write. A coherent snapshot across all
 reads would require support in `hw`.
 
-The first version loads the complete ledger into memory. Measure large
-histories before adding pagination. If the GUI reads only part of a history,
-make that coverage explicit in search results, totals and charts.
+The first version loads the complete ledger into memory. GTK reuses cells
+as the table scrolls. A trial with 25,000 synthetic rows kept scrolling
+responsive, but memory use grows with the full JSON response and decoded
+history. Recheck with populated wallets before adding pagination. Paged
+reads must preserve selection, search scope, totals and running balances.
+Mark any partial coverage explicitly in results, totals and charts.
 
 The [filters](wallet/src/screens/ledger/filters.rs) combine a transaction
 category, an exact tag and search words locally. Transaction and contact

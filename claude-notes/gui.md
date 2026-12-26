@@ -12,6 +12,9 @@ three prototypes use invented data and never run `hw`.
 - When restoring the ledger selection, downcast each filtered item.
   `FilterListModel` declares a generic item type. Iterating directly as
   `BoxedAnyObject` panics on a unit change or refresh with a selection.
+- If Enter selects a payment but arrows stay in search, call `grab_focus`
+  on the column view before `scroll_to` with `ListScrollFlags::FOCUS`.
+  The flag alone left focus outside the table after closing details too.
 - The GTK checks run separately on a private display. See the Development
   section of `gui/README.md`. The copy test writes to the display clipboard.
 

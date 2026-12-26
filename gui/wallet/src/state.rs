@@ -2,7 +2,7 @@
 //! failure half way through never mixes new balances with the previous ledger.
 
 use crate::format::Unit;
-use hw_client::{Client, Error, Overview, Portfolio, Transaction};
+use hw_client::{Client, Error, Network, Overview, Portfolio, Transaction};
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -19,7 +19,7 @@ pub struct Snapshot {
 }
 
 pub struct Ledger {
-    pub network: String,
+    pub holdings: Network,
     pub rows: Rc<[Transaction]>,
 }
 
@@ -47,7 +47,7 @@ struct Scope {
 
 pub struct Read {
     overview: Overview,
-    ledger: Option<(String, Vec<Transaction>)>,
+    ledger: Option<(Network, Vec<Transaction>)>,
 }
 
 impl State {
@@ -61,7 +61,7 @@ impl State {
     }
 
     pub fn network(&self) -> Option<&str> {
-        Some(&self.snapshot.as_ref()?.ledger.as_ref()?.network)
+        Some(&self.snapshot.as_ref()?.ledger.as_ref()?.holdings.network)
     }
 
     pub fn display_unit(&self) -> Unit {
@@ -82,8 +82,8 @@ impl State {
                         self.error = None;
                         self.snapshot = Some(Snapshot {
                             overview: read.overview,
-                            ledger: read.ledger.map(|(network, rows)| Ledger {
-                                network,
+                            ledger: read.ledger.map(|(holdings, rows)| Ledger {
+                                holdings,
                                 rows: rows.into(),
                             }),
                         });
@@ -130,27 +130,27 @@ impl Request {
         let overview = client.overview()?;
         // A terminal may have switched portfolios or hidden a network since
         // the last refresh. In either case return to the new overview.
-        let ledger = match self.0 {
-            Some(scope) if scope.available(&overview) => {
-                let rows = client.transactions(scope.wallet, scope.portfolio, &scope.network)?;
-                Some((scope.network, rows))
-            }
-            _ => None,
+        let ledger = if let Some(scope) = self.0
+            && let Some(network) = scope.resolve(&overview)
+        {
+            let rows = client.transactions(scope.wallet, scope.portfolio, &scope.network)?;
+            Some((network.clone(), rows))
+        } else {
+            None
         };
         Ok(Read { overview, ledger })
     }
 }
 
 impl Scope {
-    fn available(&self, overview: &Overview) -> bool {
-        overview.portfolios.iter().any(|p| {
-            p.active
-                && p.wallet == self.wallet
-                && p.portfolio == self.portfolio
-                && p.networks
-                    .iter()
-                    .any(|n| n.network == self.network && n.synced)
-        })
+    fn resolve<'a>(&self, overview: &'a Overview) -> Option<&'a Network> {
+        overview
+            .portfolios
+            .iter()
+            .find(|p| p.active && p.wallet == self.wallet && p.portfolio == self.portfolio)?
+            .networks
+            .iter()
+            .find(|n| n.network == self.network && n.synced)
     }
 }
 

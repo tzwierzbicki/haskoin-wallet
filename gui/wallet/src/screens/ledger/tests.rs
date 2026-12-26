@@ -1,14 +1,14 @@
 //! Run on a private display. The copy test uses that display's clipboard.
 
 use super::{Unit, view};
-use crate::test_support::{labels, ledger_rows, widgets};
+use crate::test_support::{labels, ledger_rows, network, widgets};
 use adw::prelude::*;
 use gtk::glib;
 
 #[gtk::test]
 #[ignore = "requires an isolated display and clipboard"]
 async fn copying_a_wrapped_transaction_id_preserves_every_character() {
-    let (page, register) = view("btc", Unit::Coin, ledger_rows(), None);
+    let (page, register) = view(&network(), Unit::Coin, ledger_rows(), None);
     register.selection.set_selected(1);
     let copy = widgets::<gtk::Button>(&page)
         .into_iter()
@@ -25,7 +25,7 @@ async fn copying_a_wrapped_transaction_id_preserves_every_character() {
 #[gtk::test]
 #[ignore = "requires an isolated display"]
 fn each_payment_to_the_same_address_is_shown_once_in_order() {
-    let (_page, register) = view("btc", Unit::Coin, ledger_rows(), None);
+    let (_page, register) = view(&network(), Unit::Coin, ledger_rows(), None);
     register.selection.set_selected(1);
     register.inspector_tabs.set_active_name(Some("outputs"));
     let inspector = register.inspector_tabs.parent().unwrap();
@@ -53,7 +53,7 @@ fn each_payment_to_the_same_address_is_shown_once_in_order() {
 #[gtk::test]
 #[ignore = "requires an isolated display"]
 fn unsigned_and_replaced_payments_have_distinct_identifiers() {
-    let (_page, register) = view("btc", Unit::Coin, ledger_rows(), None);
+    let (_page, register) = view(&network(), Unit::Coin, ledger_rows(), None);
     let inspector = register.inspector_tabs.parent().unwrap();
     let draft = labels(&inspector);
     assert!(draft.iter().any(|s| s == "Unsigned transaction hash"));
@@ -75,10 +75,10 @@ fn unsigned_and_replaced_payments_have_distinct_identifiers() {
 #[ignore = "requires an isolated display"]
 fn changing_units_keeps_the_selected_input_and_its_funding_details() {
     let rows = ledger_rows();
-    let (_page, register) = view("btc", Unit::Coin, rows.clone(), None);
+    let (_page, register) = view(&network(), Unit::Coin, rows.clone(), None);
     register.selection.set_selected(1);
     register.inspector_tabs.set_active_name(Some("inputs"));
-    let (_next_page, next) = view("btc", Unit::Sat, rows, Some(register));
+    let (_next_page, next) = view(&network(), Unit::Sat, rows, Some(register));
     let text = labels(&next.inspector_tabs.parent().unwrap());
     for expected in [
         "Workshop payment",
@@ -99,7 +99,7 @@ fn changing_units_keeps_the_selected_input_and_its_funding_details() {
 #[gtk::test]
 #[ignore = "requires an isolated display"]
 async fn changing_rows_and_tabs_keeps_the_inspector_width_fixed() {
-    let (page, register) = view("btc", Unit::Coin, ledger_rows(), None);
+    let (page, register) = view(&network(), Unit::Coin, ledger_rows(), None);
     let window = adw::Window::builder()
         .content(&page)
         .default_width(1150)
@@ -157,7 +157,7 @@ fn a_receipt_leads_with_our_address_and_leaves_the_payers_return_in_outputs() {
         .other_outputs
         .insert("17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo".into(), 39_000);
     receipt.fee = 1000;
-    let (_page, register) = view("btc", Unit::Sat, vec![receipt].into(), None);
+    let (_page, register) = view(&network(), Unit::Sat, vec![receipt].into(), None);
     let inspector = register.inspector_tabs.parent().unwrap();
     let text = labels(&inspector);
     assert!(text.iter().any(|label| label == "+50 000 sat"));
@@ -187,7 +187,7 @@ fn more_recipients_opens_the_full_outputs_for_the_same_payment() {
     payment
         .other_inputs
         .insert("1BoatSLRHtKNngkdXEeobR76b53LETtpyT".into(), 9000);
-    let (_page, register) = view("btc", Unit::Sat, rows, None);
+    let (_page, register) = view(&network(), Unit::Sat, rows, None);
     register.selection.set_selected(1);
     let inspector = register.inspector_tabs.parent().unwrap();
     let text = labels(&inspector);
@@ -217,7 +217,7 @@ async fn a_long_contact_name_wraps_without_splitting_the_payment_amount() {
     let payment = &mut std::rc::Rc::make_mut(&mut rows)[1];
     let contact = payment.contacts.values_mut().next().unwrap();
     contact.label = "European Operations and Overseas Infrastructure Maintenance Services".into();
-    let (page, register) = view("btc", Unit::Coin, rows, None);
+    let (page, register) = view(&network(), Unit::Coin, rows, None);
     register.selection.set_selected(1);
     let window = adw::Window::builder()
         .content(&page)
@@ -233,5 +233,119 @@ async fn a_long_contact_name_wraps_without_splitting_the_payment_amount() {
         .unwrap();
     assert_eq!(amount.layout().line_count(), 1);
     assert_eq!(inspector.width(), 340);
+    window.close();
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn entering_a_tag_immediately_moves_focus_to_the_matching_payment() {
+    let (page, register) = view(&network(), Unit::Sat, ledger_rows(), None);
+    let window = adw::Window::builder()
+        .content(&page)
+        .default_width(640)
+        .default_height(480)
+        .build();
+    window.present();
+    glib::timeout_future(std::time::Duration::from_millis(100)).await;
+    let search = &register.filters.search;
+    search.grab_focus();
+    search.set_text("vendor a94ab55b");
+    search.emit_activate();
+    assert_eq!(register.selection.n_items(), 1);
+    assert_eq!(
+        register.selected_id(),
+        Some("a94ab55b668b0e2b42edd7d2dcead11137f4b8431d6816245da1b004f83836b1")
+    );
+    assert!(
+        gtk::prelude::RootExt::focus(&window)
+            .unwrap()
+            .is_ancestor(&register.table)
+    );
+    window.close();
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn closing_details_returns_to_the_same_payment_in_a_narrow_window() {
+    let (page, register) = view(&network(), Unit::Sat, ledger_rows(), None);
+    let window = adw::Window::builder()
+        .content(&page)
+        .default_width(640)
+        .default_height(480)
+        .build();
+    window.present();
+    glib::timeout_future(std::time::Duration::from_millis(100)).await;
+    register.table.emit_by_name::<()>("activate", &[&1_u32]);
+    glib::timeout_future(std::time::Duration::from_millis(300)).await;
+    let inspector = register.panes.sidebar().unwrap();
+    assert!(
+        gtk::prelude::RootExt::focus(&window)
+            .unwrap()
+            .is_ancestor(&inspector)
+    );
+    let text = labels(&inspector);
+    assert!(text.iter().any(|label| label == "Repair Workshop"));
+    assert!(
+        text.windows(2)
+            .any(|line| line == ["Transaction fee", "1 000 sat"])
+    );
+    widgets::<gtk::Button>(&inspector)
+        .into_iter()
+        .find(|button| button.icon_name().as_deref() == Some("window-close-symbolic"))
+        .unwrap()
+        .emit_clicked();
+    glib::timeout_future(std::time::Duration::from_millis(300)).await;
+    assert!(!register.panes.shows_sidebar());
+    assert_eq!(register.selection.selected(), 1);
+    assert!(
+        gtk::prelude::RootExt::focus(&window)
+            .unwrap()
+            .is_ancestor(&register.table)
+    );
+    window.close();
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn refreshing_compact_rows_keeps_the_payment_in_view_after_newer_entries_arrive() {
+    let rows = ledger_rows();
+    let (page, register) = view(&network(), Unit::Coin, rows.clone(), None);
+    let window = adw::Window::builder()
+        .content(&page)
+        .default_width(1150)
+        .default_height(600)
+        .build();
+    window.present();
+    glib::timeout_future(std::time::Duration::from_millis(100)).await;
+    register.selection.set_selected(1);
+    widgets::<gtk::ToggleButton>(&page)
+        .into_iter()
+        .find(|button| button.label().as_deref() == Some("Compact"))
+        .unwrap()
+        .set_active(true);
+
+    let mut history: Vec<_> = (0..100)
+        .map(|id| {
+            let mut receipt = rows[3].clone();
+            receipt.txid = Some(format!("{id:064x}"));
+            receipt
+        })
+        .collect();
+    history.extend_from_slice(&rows);
+    let (page, next) = view(&network(), Unit::Sat, history.into(), Some(register));
+    window.set_content(Some(&page));
+    glib::timeout_future(std::time::Duration::from_millis(300)).await;
+    assert_eq!(next.selection.selected(), 101);
+    assert!(next.table.has_css_class("compact"));
+    let payment = widgets::<gtk::Label>(&next.table)
+        .into_iter()
+        .find(|label| label.text() == "Workshop payment")
+        .unwrap();
+    let bounds = payment.compute_bounds(&next.table).unwrap();
+    assert!(
+        bounds.y() > 0. && bounds.y() + bounds.height() <= next.table.height() as f32,
+        "Payment at {bounds:?} in a table of height {}",
+        next.table.height()
+    );
     window.close();
 }

@@ -1,8 +1,10 @@
 //! Network transaction history with a searchable register and record inspector.
 
+mod balance;
 mod filters;
 mod footer;
 mod inspector;
+mod navigation;
 mod record;
 mod table;
 #[cfg(test)]
@@ -24,6 +26,8 @@ use filters::Controls;
 /// Positions alone are unstable as new entries can appear above the selection.
 pub struct Register {
     filters: Rc<Controls>,
+    panes: adw::OverlaySplitView,
+    table: gtk::ColumnView,
     inspector_tabs: adw::ToggleGroup,
     network: String,
     selection: gtk::SingleSelection,
@@ -50,21 +54,21 @@ impl Register {
 
 /// Build a register for the rows returned by the wallet in their supplied order.
 pub fn view(
-    network: &str,
+    holdings: &hw_client::Network,
     unit: Unit,
     rows: Rc<[Transaction]>,
     previous: Option<Register>,
 ) -> (gtk::Widget, Register) {
+    let network = holdings.network.as_str();
     let previous = previous.filter(|old| old.network == network);
     let unit_name = format::unit_name(network, unit);
     let filters = Controls::new(&rows, previous.as_ref().map(|old| old.filters.as_ref()));
-    let search = filters.search.clone();
     let model = filters.model(&rows);
     let selection = select(&model, &rows, previous.as_ref());
     let table = table::columns(&rows, &selection, unit);
     let close = gtk::Button::builder()
         .icon_name("window-close-symbolic")
-        .tooltip_text("Close transaction details")
+        .tooltip_text("Close transaction details (Ctrl+I)")
         .css_classes(["flat", "circular"])
         .valign(gtk::Align::Center)
         .build();
@@ -83,31 +87,79 @@ pub fn view(
 
     let details = gtk::Button::builder()
         .label("Details")
-        .tooltip_text("Show the selected transaction")
+        .tooltip_text("Show the selected transaction (Ctrl+I)")
         .css_classes(["ledger-details-button"])
         .valign(gtk::Align::Center)
         .build();
+    let compact = gtk::ToggleButton::builder()
+        .label("Compact")
+        .tooltip_text("Fit more transactions by reducing row height")
+        .valign(gtk::Align::Center)
+        .build();
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    content.append(&toolbar(network, unit_name, &details, &search));
+    content.append(&toolbar(
+        network,
+        unit_name,
+        &details,
+        &filters.search,
+        &compact,
+    ));
+    let figures = balance::view(holdings, unit);
+    content.append(&figures);
     content.append(&filters.bar());
     content.append(&table::register(&table, &model, rows.is_empty()));
     content.append(&footer::view(&model, &rows, unit, unit_name));
+    let show_details = !rows.is_empty()
+        && previous.as_ref().is_none_or(|old| {
+            old.panes.is_collapsed() || old.panes.shows_sidebar() || old.rows.is_empty()
+        });
+    let (view, panes) = layout(&content, &figures, &inspector, show_details);
+    let register = Register {
+        filters,
+        panes,
+        table,
+        inspector_tabs,
+        selection,
+        network: network.into(),
+        rows,
+    };
+    register.connect_inspector(&details, &close);
+    register.restore(&compact, previous.as_ref());
+    (view.upcast(), register)
+}
+
+/// Independent breakpoints let short windows hide the balance strip
+/// even when the inspector already folds over the table.
+fn layout(
+    content: &gtk::Box,
+    figures: &gtk::Widget,
+    inspector: &gtk::Box,
+    show_details: bool,
+) -> (adw::BreakpointBin, adw::OverlaySplitView) {
+    let content = adw::BreakpointBin::builder()
+        .child(content)
+        .width_request(470)
+        .height_request(300)
+        .build();
+    let short = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-height: 430sp").unwrap());
+    short.add_setter(figures, "visible", Some(&false.to_value()));
+    content.add_breakpoint(short);
+
     let panes = adw::OverlaySplitView::builder()
         .content(&content)
-        .sidebar(&inspector)
+        .sidebar(inspector)
         .sidebar_position(gtk::PackType::End)
         .min_sidebar_width(340.0)
         .max_sidebar_width(340.0)
-        .show_sidebar(!rows.is_empty())
+        .show_sidebar(show_details)
         .build();
-    connect_inspector(&panes, &selection, &table, &details, &close);
 
     let view = adw::BreakpointBin::builder()
         .child(&panes)
         .hexpand(true)
         .vexpand(true)
         .width_request(470)
-        .height_request(180)
+        .height_request(300)
         .css_classes(["transaction-ledger"])
         .build();
     let fold = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 990sp").unwrap());
@@ -115,23 +167,7 @@ pub fn view(
     fold.add_setter(&panes, "show-sidebar", Some(&false.to_value()));
     view.add_breakpoint(fold);
 
-    let register = Register {
-        filters,
-        inspector_tabs,
-        selection,
-        network: network.into(),
-        rows,
-    };
-    let shortcuts = gtk::ShortcutController::new();
-    shortcuts.set_scope(gtk::ShortcutScope::Managed);
-    shortcuts.add_shortcut(gtk::Shortcut::new(
-        gtk::ShortcutTrigger::parse_string("<Control>f"),
-        Some(gtk::CallbackAction::new(move |_, _| {
-            search.grab_focus().into()
-        })),
-    ));
-    view.add_controller(shortcuts);
-    (view.upcast(), register)
+    (view, panes)
 }
 
 /// Keep search text beside each source index. FilterListModel retains order and
@@ -146,6 +182,7 @@ fn toolbar(
     unit_name: &str,
     details: &gtk::Button,
     search: &gtk::SearchEntry,
+    compact: &gtk::ToggleButton,
 ) -> gtk::Box {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     bar.add_css_class("ledger-toolbar");
@@ -164,56 +201,9 @@ fn toolbar(
     heading.append(&units);
     bar.append(&heading);
     bar.append(search);
+    bar.append(compact);
     bar.append(details);
     bar
-}
-
-fn connect_inspector(
-    panes: &adw::OverlaySplitView,
-    selection: &gtk::SingleSelection,
-    table: &gtk::ColumnView,
-    details: &gtk::Button,
-    close: &gtk::Button,
-) {
-    let weak_panes = panes.downgrade();
-    details.connect_clicked(move |_| {
-        if let Some(panes) = weak_panes.upgrade() {
-            panes.set_show_sidebar(true);
-        }
-    });
-    let weak_panes = panes.downgrade();
-    let weak_table = table.downgrade();
-    close.connect_clicked(move |_| {
-        if let Some(panes) = weak_panes.upgrade() {
-            panes.set_show_sidebar(false);
-        }
-        if let Some(table) = weak_table.upgrade() {
-            table.grab_focus();
-        }
-    });
-    let weak_panes = panes.downgrade();
-    let selected = selection.clone();
-    table.connect_activate(move |_, position| {
-        selected.set_selected(position);
-        if let Some(panes) = weak_panes.upgrade() {
-            panes.set_show_sidebar(true);
-        }
-    });
-    let weak_details = details.downgrade();
-    panes.connect_show_sidebar_notify(move |panes| {
-        if let Some(details) = weak_details.upgrade() {
-            details.set_visible(!panes.shows_sidebar());
-        }
-    });
-    details.set_visible(!panes.shows_sidebar());
-
-    let weak_details = details.downgrade();
-    selection.connect_selected_item_notify(move |selection| {
-        if let Some(details) = weak_details.upgrade() {
-            details.set_sensitive(selection.selected_item().is_some());
-        }
-    });
-    details.set_sensitive(selection.selected_item().is_some());
 }
 
 fn select(

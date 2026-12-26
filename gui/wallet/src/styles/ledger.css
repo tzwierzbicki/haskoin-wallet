@@ -30,6 +30,33 @@
   color: var(--muted);
 }
 
+.transaction-ledger .ledger-figures {
+  padding: 11px 18px;
+  background: var(--panel);
+  box-shadow: inset 0 1px var(--hairline);
+  font-variant-numeric: tabular-nums;
+}
+
+.transaction-ledger .ledger-figures .holding + .holding {
+  padding-left: 14px;
+  box-shadow: inset 1px 0 var(--hairline);
+}
+
+.transaction-ledger .ledger-figures .holding:not(:last-child) { padding-right: 14px; }
+.transaction-ledger .ledger-figures .caption {
+  color: var(--muted);
+  font-size: 0.94em;
+  font-weight: 600;
+}
+
+.transaction-ledger .ledger-figures .figure {
+  font-size: 1.27em;
+  font-weight: 700;
+}
+
+.transaction-ledger .ledger-figures .holding:first-child .figure { color: var(--accent-color); }
+.transaction-ledger .ledger-figures .ledger-muted { font-size: 0.92em; }
+
 .transaction-ledger .ledger-filters {
   padding: 8px 14px 9px 18px;
   background: var(--paper);
@@ -47,6 +74,7 @@
   font-size: 0.94em;
 }
 
+.transaction-ledger .ledger-toolbar button.toggle:checked,
 .transaction-ledger .ledger-filters toggle:checked {
   background: var(--row-selected);
   color: var(--accent-color);
@@ -108,6 +136,11 @@
 
 .transaction-ledger .ledger-table > listview > row > cell {
   padding: 9px 8px;
+}
+
+.transaction-ledger .ledger-table.compact > listview > row > cell {
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
 
 .transaction-ledger .ledger-table > listview > row > cell:first-child,
