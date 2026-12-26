@@ -31,7 +31,9 @@ impl Inspector {
         header.pack_start(&title);
         header.pack_end(&close);
         let body = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
+            // Never would propagate the widest field's minimum width to
+            // the split view, overriding even a fixed sidebar width.
+            .hscrollbar_policy(gtk::PolicyType::Automatic)
             .vexpand(true)
             .build();
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);

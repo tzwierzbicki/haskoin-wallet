@@ -248,12 +248,13 @@ pub fn mono_label(text: &str) -> gtk::Label {
 
 /// Two fields on one line, as the fee and its rate
 pub fn pair(fields: &Fields, first: (&str, &str), second: (&str, &str)) {
-    let line = hbox(24);
+    let line = hbox(12);
     line.set_homogeneous(true);
     for (name, value) in [first, second] {
         let field = vbox(2);
         field.append(&label(name, &["caption", "dim-label"]));
         let value = label(value, &["numeric"]);
+        value.set_wrap(true);
         value.set_selectable(true);
         field.append(&value);
         line.append(&field);
@@ -268,6 +269,7 @@ pub fn inspector_head(title: &str, line: &impl IsA<gtk::Widget>) -> gtk::Box {
     head.add_css_class("inspector-head");
     let title = label(title, &["inspector-title"]);
     title.set_wrap(true);
+    title.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     head.append(&title);
     head.append(line);
     head
@@ -292,8 +294,12 @@ pub fn tag_chip(app: &App, name: &str) -> gtk::Box {
 }
 
 /// The tags of something, each with its square, or "none"
-pub fn tag_chips(app: &App, names: &[String]) -> gtk::Box {
-    let chips = hbox(14);
+pub fn tag_chips(app: &App, names: &[String]) -> adw::WrapBox {
+    let chips = adw::WrapBox::builder()
+        .valign(gtk::Align::Center)
+        .child_spacing(14)
+        .line_spacing(6)
+        .build();
     for name in names {
         chips.append(&tag_chip(app, name));
     }

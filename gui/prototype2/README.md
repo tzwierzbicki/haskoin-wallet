@@ -39,9 +39,11 @@ row with a click or the arrow keys to see its details and actions.
   btc or bch according to the network.
 
 The window opens at 1320 × 840 and can shrink to 640 × 480. The navigation
-uses 238 to 248 pixels and the inspector uses 300 to 320. At 1280 scaled
-pixels or less, the inspector slides over the page. Enter or a double click
-on a row opens it. At 940 or less, the navigation folds too. F9 toggles it.
+uses 238 to 248 pixels. The inspector stays at 320 scaled pixels so that
+selecting a different row keeps the ledger columns in place. At 1280
+scaled pixels or less, the inspector slides over the page. Enter or a
+double click on a row opens it. At 940 or less, the navigation folds too.
+F9 toggles it.
 When space is tight, Sync and Receive keep their icons and tooltips, and
 New Payment reads Pay. Review Payment and Preview & Save open the actions
 for the two forms when the inspector is closed.
