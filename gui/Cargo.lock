@@ -400,6 +400,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hw-gui-prototype3"
+version = "0.1.0"
+dependencies = [
+ "gtk4",
+ "libadwaita",
+ "qrcode",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
