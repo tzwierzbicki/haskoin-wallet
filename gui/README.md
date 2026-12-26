@@ -37,6 +37,9 @@ first.
 
 ## Find out why a balance is unavailable
 
+Bitcoin icons are orange and Bitcoin Cash icons are green. A solid
+circle marks mainnet. An outline marks testnet or regtest.
+
 The overview separates **Spendable** and **Unspendable** from the
 confirmation figures. A change output can be spendable before it confirms.
 A confirmed coin can still be locked. **Not synced** means the wallet

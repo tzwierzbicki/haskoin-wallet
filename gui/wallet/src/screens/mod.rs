@@ -72,26 +72,26 @@ pub fn identity(portfolio: &hw_client::Portfolio) -> gtk::Box {
 fn network_icon(network: &str) -> gtk::gdk::Paintable {
     let snapshot = gtk::Snapshot::new();
     let cr = snapshot.append_cairo(&gtk::graphene::Rect::new(0., 0., 24., 24.));
-    let angle = match network {
-        "btc" => {
-            cr.set_source_rgb(0.96, 0.57, 0.10);
-            0.24
-        }
-        "bch" => {
-            cr.set_source_rgb(0.04, 0.71, 0.55);
-            -0.24
-        }
-        _ => {
-            cr.set_source_rgb(0.38, 0.47, 0.58);
-            0.0
-        }
+    // Colour and tilt identify the currency. Only mainnets use solid coins.
+    let ((red, green, blue), angle) = match network {
+        "btc" => ((0.95, 0.52, 0.06), 0.24),
+        "btctest" | "btctest4" | "btcreg" => ((0.81, 0.46, 0.05), 0.24),
+        "bch" | "bchtest3" | "bchtest4" | "bchreg" => ((0.03, 0.60, 0.37), -0.24),
+        _ => ((0.38, 0.47, 0.58), 0.0),
     };
-    let fill = cr.source();
+    let solid = matches!(network, "btc" | "bch");
+    cr.set_source_rgb(red, green, blue);
     cr.translate(12., 12.);
-    cr.arc(0., 0., 12., 0., std::f64::consts::TAU);
-    cr.fill().ok();
+    if solid {
+        cr.arc(0., 0., 12., 0., std::f64::consts::TAU);
+        cr.fill().ok();
+        cr.set_source_rgb(1., 1., 1.);
+    } else {
+        cr.arc(0., 0., 11., 0., std::f64::consts::TAU);
+        cr.set_line_width(2.);
+        cr.stroke().ok();
+    }
     cr.rotate(angle);
-    cr.set_source_rgb(1., 1., 1.);
     for x in [-2.5, 0.5] {
         cr.rectangle(x, -8., 1.4, 16.);
     }
@@ -101,7 +101,11 @@ fn network_icon(network: &str) -> gtk::gdk::Paintable {
     cr.curve_to(6., -6., 6., -1.5, 3.5, -0.5);
     cr.curve_to(7., 0., 6., 6., 1., 6.);
     cr.fill().ok();
-    cr.set_source(&fill).ok();
+    if solid {
+        cr.set_source_rgb(red, green, blue);
+    } else {
+        cr.set_operator(gtk::cairo::Operator::Clear);
+    }
     for y in [-4., 1.] {
         cr.move_to(-1.5, y);
         cr.curve_to(3.5, y - 0.4, 3.5, y + 3.4, -1.5, y + 3.);
