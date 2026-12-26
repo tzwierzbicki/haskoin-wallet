@@ -18,6 +18,9 @@ use super::{
 use crate::mock;
 use crate::model::{Active, Unit};
 
+/// Keep the ledger columns in place when the selection changes.
+const INSPECTOR_WIDTH: f64 = 320.0;
+
 /// The panes of the window around the page
 pub struct Panes {
     nav: adw::OverlaySplitView,
@@ -156,9 +159,8 @@ fn panes(window: &adw::ApplicationWindow) -> Panes {
     let inspector = Inspector::new();
     let details = adw::OverlaySplitView::builder()
         .sidebar_position(gtk::PackType::End)
-        .min_sidebar_width(300.0)
-        .max_sidebar_width(320.0)
-        .sidebar_width_fraction(0.3)
+        .min_sidebar_width(INSPECTOR_WIDTH)
+        .max_sidebar_width(INSPECTOR_WIDTH)
         .content(&page)
         .sidebar(&inspector.widget)
         .build();

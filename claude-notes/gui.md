@@ -32,6 +32,10 @@ prototypes show invented data (`src/mock.rs`) and do not run `hw`.
   one's changes come back below it.
 - "GtkBox exceeds AdwBreakpointBin width" on stderr: a page is wider than
   its pane at some width. Fold or drop columns at a breakpoint.
+- If the inspector changes width with the selected row, check the horizontal
+  policy of its scrolled window. `Never` passes the minimum width of the
+  contents to the split view, even above its maximum. Use `Automatic` and
+  wrap the fields inside the inspector.
 
 ## Style
 

@@ -54,6 +54,8 @@ fn entry(app: &App, tx: &Transaction, line: &Line, grid: &gtk::Grid, row: i32) -
         (None, None) => "<span alpha=\"58%\">Not in the address book</span>".into(),
     };
     let name = markup(&name, &[]);
+    name.set_wrap(true);
+    name.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     name.set_hexpand(true);
     name.set_valign(gtk::Align::Baseline);
     grid.attach(&name, 1, row, 1, 1);
