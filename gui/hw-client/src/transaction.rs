@@ -85,7 +85,26 @@ impl Transaction {
             .map_or_else(|| std::slice::from_ref(total), Vec::as_slice)
     }
 
-    pub(crate) fn has_valid_output_breakdown(&self) -> bool {
+    pub(crate) fn has_valid_outputs(&self) -> bool {
+        self.has_valid_change() && self.has_valid_output_breakdown()
+    }
+
+    // Only check consistency. Choosing the change address belongs to hw.
+    fn has_valid_change(&self) -> bool {
+        let mut change = self
+            .own_outputs
+            .iter()
+            .filter(|(_, output)| output.change == Some(true));
+        let Some((address, _)) = change.next() else {
+            return true;
+        };
+        matches!(self.direction.as_str(), "outgoing" | "internal")
+            && change.next().is_none()
+            && !self.repeated_outputs.contains_key(address)
+            && (self.own_outputs.len() > 1 || !self.other_outputs.is_empty())
+    }
+
+    fn has_valid_output_breakdown(&self) -> bool {
         self.repeated_outputs.iter().all(|(address, amounts)| {
             if address.is_empty() || amounts.len() < 2 {
                 return false;
@@ -156,6 +175,8 @@ pub struct OwnInput {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct OwnOutput {
     pub value: u64,
+    /// True for change, false for a recipient, absent when hw gives no role.
+    pub change: Option<bool>,
     pub path: String,
     #[serde(rename = "type")]
     pub account_type: String,

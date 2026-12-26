@@ -1,28 +1,33 @@
 //! hw groups amounts by address. Only the payments to the same address
-//! have a known relative order. No address is classified as change here.
+//! have a known relative order. Group the addresses by their role.
 
-use super::{Amounts, field, identifier, label, record, section, tags, wrapped};
+use super::{Amounts, field, identifier, label, order, record, section, tags, wrapped};
 use adw::prelude::*;
 use gtk::Orientation::Vertical;
 use hw_client::{NonstandardInput, Tag, Transaction};
 
 pub(super) fn outputs(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
     let body = entries(tx, "Outputs by address");
-    for (address, value) in &tx.other_outputs {
-        let row = address_entry(tx, address, None);
-        output_values(&row, tx.output_amounts(address, value), amounts);
-        body.append(&row);
-    }
-    for (address, output) in &tx.own_outputs {
-        let row = address_entry(
-            tx,
-            address,
-            Some((&output.account_type, &output.path, &output.label)),
+    let mut group = None;
+    for output in order::outputs(tx) {
+        heading(&body, &mut group, output.group.heading());
+        let row = section("");
+        if let Some(own) = output.own {
+            if output.group == order::Group::Recipients {
+                row.append(&label("This portfolio", "inspector-owner"));
+            }
+            account(&row, &own.account_type, &own.path, &own.label);
+        }
+        address_entry(&row, tx, output.address, output.own.is_some());
+        output_values(
+            &row,
+            tx.output_amounts(output.address, output.total),
+            amounts,
         );
-        output_values(&row, tx.output_amounts(address, &output.value), amounts);
         body.append(&row);
     }
     for output in &tx.nonstandard_outputs {
+        heading(&body, &mut group, "Other outputs");
         let row = section("Nonstandard output");
         if let Some(address) = &output.address {
             row.append(&identifier("Address", address));
@@ -61,12 +66,12 @@ fn output_values(row: &gtk::Box, values: &[u64], amounts: Amounts<'_>) {
 
 pub(super) fn inputs(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
     let body = entries(tx, "Inputs by address");
-    for (address, input) in &tx.own_inputs {
-        let row = address_entry(
-            tx,
-            address,
-            Some((&input.account_type, &input.path, &input.label)),
-        );
+    let mut group = None;
+    for (address, input) in order::own_inputs(tx) {
+        heading(&body, &mut group, "This portfolio");
+        let row = section("");
+        account(&row, &input.account_type, &input.path, &input.label);
+        address_entry(&row, tx, address, true);
         row.append(&field("Input total", &amounts.show(input.value)));
         for coin in &input.outpoints {
             if let Some(text) = tx.input_labels.get(&coin.txid) {
@@ -79,12 +84,20 @@ pub(super) fn inputs(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
         }
         body.append(&row);
     }
-    for (address, value) in &tx.other_inputs {
-        let row = address_entry(tx, address, None);
+    for (address, value) in order::other_inputs(tx) {
+        let title = if tx.other_portfolios.contains_key(address) {
+            "Other portfolios"
+        } else {
+            "Other inputs"
+        };
+        heading(&body, &mut group, title);
+        let row = section("");
+        address_entry(&row, tx, address, false);
         row.append(&field("Input total", &amounts.show(*value)));
         body.append(&row);
     }
     for input in &tx.nonstandard_inputs {
+        heading(&body, &mut group, "Other inputs");
         body.append(&nonstandard_input(input, amounts));
     }
     if tx.own_inputs.is_empty() && tx.other_inputs.is_empty() && tx.nonstandard_inputs.is_empty() {
@@ -120,6 +133,12 @@ fn nonstandard_input(input: &NonstandardInput, amounts: Amounts<'_>) -> gtk::Box
     row
 }
 
+fn heading(body: &gtk::Box, current: &mut Option<&'static str>, title: &'static str) {
+    if current.replace(title) != Some(title) {
+        body.append(&wrapped(title, "inspector-group"));
+    }
+}
+
 fn entries(tx: &Transaction, name: &str) -> gtk::Box {
     let list = gtk::Box::new(Vertical, 0);
     let heading = section(record::description(tx));
@@ -129,14 +148,11 @@ fn entries(tx: &Transaction, name: &str) -> gtk::Box {
     list
 }
 
-fn address_entry(tx: &Transaction, address: &str, own: Option<(&str, &str, &str)>) -> gtk::Box {
-    let row = section("");
-    if let Some((kind, path, text)) = own {
-        account(&row, "This portfolio", kind, path, text);
-    } else if let Some(p) = tx.other_portfolios.get(address) {
-        let name = format!("wallet{} · portfolio{}", p.wallet, p.portfolio);
-        account(&row, &name, &p.account_type, &p.path, &p.label);
-    } else if !tx.contacts.contains_key(address) {
+fn address_entry(row: &gtk::Box, tx: &Transaction, address: &str, own: bool) {
+    if let Some(p) = tx.other_portfolios.get(address) {
+        row.append(&wrapped(&order::portfolio_name(p), "inspector-owner"));
+        account(row, &p.account_type, &p.path, &p.label);
+    } else if !own && !tx.contacts.contains_key(address) {
         row.append(&label("External address", "heading"));
     }
     if let Some(contact) = tx.contacts.get(address) {
@@ -148,17 +164,15 @@ fn address_entry(tx: &Transaction, address: &str, own: Option<(&str, &str, &str)
             },
             "heading",
         ));
-        tag_group(&row, "Contact tags", &contact.tags);
+        tag_group(row, "Contact tags", &contact.tags);
     }
     row.append(&identifier("Address", address));
     if let Some(list) = tx.address_tags.get(address) {
-        tag_group(&row, "Address tags", list);
+        tag_group(row, "Address tags", list);
     }
-    row
 }
 
-fn account(row: &gtk::Box, owner: &str, kind: &str, path: &str, text: &str) {
-    row.append(&wrapped(owner, "inspector-owner"));
+fn account(row: &gtk::Box, kind: &str, path: &str, text: &str) {
     if !text.is_empty() {
         row.append(&wrapped(text, "heading"));
     }

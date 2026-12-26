@@ -89,6 +89,14 @@ The first version loads the complete ledger into memory. Measure large
 histories before adding pagination. If the GUI reads only part of a history,
 make that coverage explicit in search results, totals and charts.
 
+The [inspector](wallet/src/screens/ledger/inspector/) uses one display
+order for the summary and the full output list. The signed ledger amount
+comes directly from `hw`. Address totals can include money from other
+inputs. The JSON preserves order only among payments to the same address.
+The reader accepts an optional boolean `change` on each `myoutputs` entry.
+Without it, the inspector groups ambiguous outputs by ownership. Only
+`hw` decides whether an output is change.
+
 ## Backend work for later milestones
 
 The current reader can use serial commands while the wallet dependencies

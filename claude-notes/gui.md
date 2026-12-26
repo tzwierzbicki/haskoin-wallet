@@ -43,6 +43,9 @@ three prototypes use invented data and never run `hw`.
 - A stray hyphen in a wrapped identifier can come from Pango. Disable
   automatic hyphens as in `wrapped` in the ledger inspector. The label
   text and the clipboard can both be correct while the display is wrong.
+- A long contact name can squeeze a payment amount onto several lines
+  inside a fixed-width inspector. Wrap only the name in that row. Check
+  the amount's Pango line count as well as the width of the pane.
 - In Prototype 3, keep the short-window breakpoint in `network.rs` on
   its own bin around the table. The height rule can then hide the balance
   strip while the inner width rules still hide the extra columns.

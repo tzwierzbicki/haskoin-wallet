@@ -1,14 +1,17 @@
 //! Wallet status and amounts, followed by the exact transaction identifiers.
 
-use super::{Amounts, field, identifier, label, record, section, tags, wrapped};
+use super::{Amounts, field, identifier, label, purpose, record, section, tags, wrapped};
 use adw::prelude::*;
 use gtk::Orientation::{Horizontal, Vertical};
 use hw_client::{BlockRef, CoinHold, Transaction};
 
-pub(super) fn view(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
+pub(super) fn view(tx: &Transaction, amounts: Amounts<'_>, tabs: &adw::ToggleGroup) -> gtk::Box {
     let body = gtk::Box::new(Vertical, 0);
     body.append(&headline(tx, amounts));
     notices(&body, tx);
+    if let Some(purpose) = purpose::view(tx, amounts, tabs) {
+        body.append(&purpose);
+    }
     body.append(&accounting(tx, amounts));
     let ids = section("");
     if let Some(id) = &tx.txid {
@@ -54,6 +57,10 @@ fn headline(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
     hero
 }
 
+fn spends(tx: &Transaction) -> bool {
+    matches!(tx.direction.as_str(), "outgoing" | "internal")
+}
+
 fn accounting(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
     let data = section("");
     let date = record::timestamp(tx).map(|time| time.trim_end_matches('Z').replace('T', " "));
@@ -62,21 +69,8 @@ fn accounting(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
     } else {
         "Date (UTC)"
     };
-    data.append(&field("Direction", record::direction(tx)));
-    let contacts: Vec<_> = tx
-        .contacts
-        .values()
-        .map(|c| c.label.as_str())
-        .filter(|name| !name.is_empty())
-        .collect();
-    if let [name] = contacts.as_slice() {
-        data.append(&field("Contact", name));
-    } else if !contacts.is_empty() {
-        data.append(&field("Contacts", &contacts.join(", ")));
-    }
-    data.append(&field(date_title, date.as_deref().unwrap_or("Unavailable")));
-    if let Some(BlockRef::Confirmed { height, .. }) = tx.block {
-        data.append(&field("Block", &height.to_string()));
+    if spends(tx) {
+        data.append(&field("Transaction fee", &amounts.show(tx.fee)));
     }
     let balance = tx.balance.map(|value| {
         format!(
@@ -86,13 +80,11 @@ fn accounting(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
         )
     });
     data.append(&field("Running balance", balance.as_deref().unwrap_or("—")));
-    data.append(&field("Transaction fee", &amounts.show(tx.fee)));
-    if let Some(rate) = tx.fee_rate {
-        data.append(&field("Fee rate", &format!("{rate} sat/vB")));
+    data.append(&field("Direction", record::direction(tx)));
+    data.append(&field(date_title, date.as_deref().unwrap_or("Unavailable")));
+    if let Some(BlockRef::Confirmed { height, .. }) = tx.block {
+        data.append(&field("Block", &height.to_string()));
     }
-    let unsigned = tx.pending.as_ref().is_some_and(|p| !p.signed);
-    let size_title = if unsigned { "Estimated size" } else { "Size" };
-    data.append(&field(size_title, &format!("{} vB", tx.size)));
     data
 }
 
@@ -155,6 +147,15 @@ fn section_with_id(name: &str, id: &str) -> gtk::Box {
 fn technical(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Expander {
     let fields = gtk::Box::new(Vertical, 8);
     fields.add_css_class("ledger-technical-body");
+    if !spends(tx) {
+        fields.append(&field("Transaction fee", &amounts.show(tx.fee)));
+    }
+    if let Some(rate) = tx.fee_rate {
+        fields.append(&field("Fee rate", &format!("{rate} sat/vB")));
+    }
+    let unsigned = tx.pending.as_ref().is_some_and(|p| !p.signed);
+    let size_title = if unsigned { "Estimated size" } else { "Size" };
+    fields.append(&field(size_title, &format!("{} vB", tx.size)));
     if let Some(BlockRef::Confirmed { position, .. }) = tx.block {
         fields.append(&field("Block position", &position.to_string()));
     }

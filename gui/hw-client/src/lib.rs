@@ -156,7 +156,7 @@ impl Client {
                 if row.network != network
                     || row.tx.pending.is_some()
                     || row.tx.txid.is_none()
-                    || !row.tx.has_valid_output_breakdown()
+                    || !row.tx.has_valid_outputs()
                 {
                     return Err(Error::InvalidResponse { command: "txs" });
                 }
@@ -177,7 +177,7 @@ impl Client {
             }
             if row.tx.network != network
                 || row.tx.tx.pending.is_none()
-                || !row.tx.tx.has_valid_output_breakdown()
+                || !row.tx.tx.has_valid_outputs()
             {
                 return Err(Error::InvalidResponse {
                     command: "pendingtxs",

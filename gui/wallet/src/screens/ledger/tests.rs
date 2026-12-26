@@ -39,9 +39,9 @@ fn each_payment_to_the_same_address_is_shown_once_in_order() {
     assert_eq!(
         amounts,
         [
-            "0.00008000 btc",
             "0.00025000 btc",
             "0.00015000 btc",
+            "0.00008000 btc",
             "0.00002000 btc",
             "0.00007000 btc",
             "0.00000000 btc",
@@ -139,4 +139,99 @@ fn a_pending_payment_with_an_uncertain_handoff_is_not_shown_as_confirmed() {
     let status = super::record::status(&tx);
     assert_eq!(status.detail, "May already be on the network");
     assert_eq!(status.class, "ledger-waiting");
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn a_receipt_leads_with_our_address_and_leaves_the_payers_return_in_outputs() {
+    let rows = ledger_rows();
+    let mut receipt = rows[3].clone();
+    receipt.nonstandard_inputs.clear();
+    receipt
+        .other_portfolios
+        .clone_from(&rows[1].other_portfolios);
+    receipt
+        .other_inputs
+        .insert("17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo".into(), 90_000);
+    receipt
+        .other_outputs
+        .insert("17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo".into(), 39_000);
+    receipt.fee = 1000;
+    let (_page, register) = view("btc", Unit::Sat, vec![receipt].into(), None);
+    let inspector = register.inspector_tabs.parent().unwrap();
+    let text = labels(&inspector);
+    assert!(text.iter().any(|label| label == "+50 000 sat"));
+    assert!(
+        text.windows(4)
+            .any(|line| line == ["Received at", "bip44/0/0", "From", "wallet1 · portfolio3"])
+    );
+    assert!(!text.iter().any(|label| label == "39 000 sat"));
+    register.inspector_tabs.set_active_name(Some("outputs"));
+    let text = labels(&inspector);
+    let amounts: Vec<_> = text
+        .iter()
+        .filter(|s| s.ends_with(" sat"))
+        .map(String::as_str)
+        .collect();
+    assert_eq!(amounts, ["50 000 sat", "39 000 sat"]);
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn more_recipients_opens_the_full_outputs_for_the_same_payment() {
+    let mut rows = ledger_rows();
+    let payment = &mut std::rc::Rc::make_mut(&mut rows)[1];
+    payment
+        .other_outputs
+        .insert("1BoatSLRHtKNngkdXEeobR76b53LETtpyT".into(), 3000);
+    payment
+        .other_inputs
+        .insert("1BoatSLRHtKNngkdXEeobR76b53LETtpyT".into(), 9000);
+    let (_page, register) = view("btc", Unit::Sat, rows, None);
+    register.selection.set_selected(1);
+    let inspector = register.inspector_tabs.parent().unwrap();
+    let text = labels(&inspector);
+    // The two workshop payments total 25,000 + 15,000 sat.
+    assert!(
+        text.windows(3)
+            .any(|line| line == ["Paid to", "Repair Workshop", "40 000 sat"])
+    );
+    assert!(!text.iter().any(|label| label == "3 000 sat"));
+    let more = widgets::<gtk::Button>(&inspector)
+        .into_iter()
+        .find(|button| button.label().as_deref() == Some("View 1 more in Outputs"))
+        .unwrap();
+    more.emit_clicked();
+    assert_eq!(
+        register.inspector_tabs.active_name().as_deref(),
+        Some("outputs")
+    );
+    assert_eq!(register.selection.selected(), 1);
+    assert!(labels(&inspector).iter().any(|s| s == "3 000 sat"));
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn a_long_contact_name_wraps_without_splitting_the_payment_amount() {
+    let mut rows = ledger_rows();
+    let payment = &mut std::rc::Rc::make_mut(&mut rows)[1];
+    let contact = payment.contacts.values_mut().next().unwrap();
+    contact.label = "European Operations and Overseas Infrastructure Maintenance Services".into();
+    let (page, register) = view("btc", Unit::Coin, rows, None);
+    register.selection.set_selected(1);
+    let window = adw::Window::builder()
+        .content(&page)
+        .default_width(1150)
+        .default_height(720)
+        .build();
+    window.present();
+    glib::timeout_future(std::time::Duration::from_millis(100)).await;
+    let inspector = register.inspector_tabs.parent().unwrap();
+    let amount = widgets::<gtk::Label>(&inspector)
+        .into_iter()
+        .find(|label| label.text() == "0.00040000 btc")
+        .unwrap();
+    assert_eq!(amount.layout().line_count(), 1);
+    assert_eq!(inspector.width(), 340);
+    window.close();
 }

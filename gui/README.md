@@ -59,21 +59,32 @@ Select **Summary**, **Outputs** or **Inputs** in the details pane. The pane
 keeps the same width and tab as you move between rows. Copy buttons put
 the full identifier, address or spent coin reference on the clipboard.
 
-- **Summary** shows the amount, status, tags, contacts, block, fee and
-  fee rate when available. An unsigned payment has an unsigned transaction
-  hash. After signing, the pending payment also has a transaction ID.
-  A proposed replacement and a replacement observed by the wallet have
-  different labels. Expand **Technical details** for the block position,
-  account types and lock time.
-- **Outputs** groups payments by address. When several outputs pay the
-  same address, each amount appears once in its original order. The JSON
-  does not specify the order across different addresses. An address in
-  this portfolio can be a recipient, so ownership alone cannot identify
-  change.
-- **Inputs** shows the amount spent from each address and identifies
-  individual coins where the wallet supplies their transaction IDs and
-  output indexes. Both tabs include account paths, labels, tags and
-  nonstandard entries when available.
+- **Summary** starts with the net change in this portfolio. A receipt
+  names the receiving address by its label and path. **From** identifies
+  another portfolio only when it supplied every input. A payment shows
+  recipients and the transaction fee. An internal transfer shows the
+  source and the amounts moved within the portfolio. Follow the link
+  below the first two destinations to see the rest in **Outputs**.
+- **Outputs** starts with this portfolio’s receipts for incoming payments
+  and with recipients for outgoing payments. Contacts and labelled
+  addresses come first within a group, then larger amounts. Summary
+  shows one total per address. Outputs lists each payment to that address
+  in its original order, including repeated payments.
+- **Inputs** lists this portfolio first, then other known portfolios,
+  then the remaining inputs. Each entry gives the amount spent and, when
+  available, individual coins with their transaction IDs and output indexes.
+  Both address lists keep labels, paths, tags and nonstandard entries.
+
+An output to this portfolio can be an intentional payment. The app uses
+**Change** only when `hw` identifies it. With an unclassified output,
+**To this portfolio** can include both payments and change.
+
+An unsigned payment has an unsigned transaction hash. After signing, the
+pending payment also has a transaction ID. Proposed and observed replacements
+have different labels. Expand **Technical details** for the fee rate, size,
+block position, account types and lock time. On a receipt, the fee for the
+whole transaction appears here because it need not be an expense of this
+portfolio.
 
 ## Development
 

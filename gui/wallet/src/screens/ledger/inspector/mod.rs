@@ -2,6 +2,8 @@
 //! ledger never creates all the input and output widgets in the background.
 
 mod entries;
+mod order;
+mod purpose;
 mod summary;
 
 use std::rc::Rc;
@@ -63,7 +65,7 @@ pub(super) fn view(
             match tabs.active_name().as_deref() {
                 Some("outputs") => entries::outputs(tx, amounts),
                 Some("inputs") => entries::inputs(tx, amounts),
-                _ => summary::view(tx, amounts),
+                _ => summary::view(tx, amounts, tabs),
             }
         } else {
             section("Select a transaction to see its details.")

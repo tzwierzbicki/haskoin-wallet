@@ -44,6 +44,68 @@ fn outputs_keep_each_address_total_and_the_order_of_its_individual_amounts() {
 }
 
 #[test]
+fn change_a_recipient_and_an_unclassified_output_remain_distinct() {
+    let mut pending: Value = serde_json::from_str(PENDING).unwrap();
+    pending["txs"][0]["tx"]["myoutputs"][OWN_ADDRESS]["change"] = json!(true);
+    let mut history: Value = serde_json::from_str(HISTORY).unwrap();
+    history["groups"][0]["txs"][0]["myoutputs"][OWN_ADDRESS]["change"] = json!(false);
+    let rows = ledger(&history.to_string(), &pending.to_string())
+        .client()
+        .transactions(1, 2, "btc")
+        .unwrap();
+    assert_eq!(rows[0].own_outputs[OWN_ADDRESS].change, Some(true));
+    assert_eq!(rows[1].own_outputs[OWN_ADDRESS].change, Some(false));
+    assert_eq!(rows[2].own_outputs[OWN_ADDRESS].change, None);
+}
+
+#[test]
+fn an_address_paid_twice_cannot_be_marked_as_change() {
+    let mut history: Value = serde_json::from_str(HISTORY).unwrap();
+    history["groups"][0]["txs"][0]["myoutputs"][OWN_ADDRESS]["change"] = json!(true);
+    let error = ledger(&history.to_string(), PENDING)
+        .client()
+        .transactions(1, 2, "btc")
+        .unwrap_err();
+    assert!(matches!(error, Error::InvalidResponse { command: "txs" }));
+}
+
+#[test]
+fn a_contradictory_change_flag_fails_the_pending_read() {
+    let mut pending: Value = serde_json::from_str(PENDING).unwrap();
+    pending["txs"][0]["tx"]["myoutputs"][OWN_ADDRESS]["change"] = json!(true);
+
+    let mut receipt = pending.clone();
+    receipt["txs"][0]["tx"]["type"] = json!("incoming");
+
+    let mut transfer = pending.clone();
+    transfer["txs"][0]["tx"]["type"] = json!("internal");
+    transfer["txs"][0]["tx"]["otheroutputs"] = json!({});
+
+    pending["txs"][0]["tx"]["myoutputs"]["1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj"] = json!({
+        "type": "bip44", "path": "/0/0", "value": 5000, "change": true, "label": ""
+    });
+    for (case, reply) in [
+        ("an incoming payment", receipt),
+        ("a single destination", transfer),
+        ("two change addresses", pending),
+    ] {
+        let error = ledger(HISTORY, &reply.to_string())
+            .client()
+            .transactions(1, 2, "btc")
+            .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                Error::InvalidResponse {
+                    command: "pendingtxs"
+                }
+            ),
+            "{case}: {error}"
+        );
+    }
+}
+
+#[test]
 fn addresses_keep_their_ownership_and_annotations() {
     let rows = ledger_rows();
     let payment = &rows[1];
