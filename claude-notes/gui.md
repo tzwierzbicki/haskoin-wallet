@@ -18,6 +18,9 @@ prototypes show invented data (`src/mock.rs`) and do not run `hw`.
   desktop of the user, whose `WAYLAND_DISPLAY` is set: in `gui/`,
   `env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a -s "-screen 0 1400x900x24" cargo run -p CRATE`
   (`hw-gui-prototype1`, `hw-gui-prototype2`).
+- To capture a smaller window, wait for the first layout before calling
+  `set_default_size`. An immediate resize at the start of the tour kept
+  the opening size. On Xvfb a 640 × 480 window gave 630 × 470 in the PNG.
 - On the Broadway backend, dialogs are missing from the captures: use Xvfb.
 - A popover captures as a square panel at the left edge of the window. The
   app shows it normally: the capture is wrong, not the layout.

@@ -83,7 +83,7 @@ pub fn view(app: &Rc<App>, network: Network, search: &gtk::SearchEntry) -> TabVi
     let unit = app.unit();
     table.column("Date", Width::Fixed(120), Align::Start, |row: &Row| {
         let markup = format!(
-            "{} <span alpha=\"58%\">{}</span>",
+            "{} <span alpha=\"72%\">{}</span>",
             format::day(row.time),
             format::clock(row.time)
         );
@@ -245,6 +245,7 @@ fn filter_bar(
     let bar = hbox(12);
     bar.add_css_class("filter-bar");
     bar.append(&kinds);
+    bar.append(&super::widgets::spacer());
     bar.append(&tags);
     bar
 }

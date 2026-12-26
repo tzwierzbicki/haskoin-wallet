@@ -49,7 +49,7 @@ pub fn page(app: &Rc<App>) -> View {
     table.column("Name", Width::Fill, Align::Start, |row: &Row| {
         Cell::text(&row.contact.name)
     });
-    table.column("Address", Width::Fixed(162), Align::Start, |row: &Row| {
+    let address = table.column("Address", Width::Fixed(162), Align::Start, |row: &Row| {
         Cell::text(format::cut_address(&row.contact.address)).mono()
     });
     table.column("Network", Width::Fixed(116), Align::Start, |row: &Row| {
@@ -80,7 +80,7 @@ pub fn page(app: &Rc<App>) -> View {
     View::of_table(
         app,
         &table,
-        &table.scrolled(),
+        &super::table::responsive(&table.scrolled(), &[(730, address)]),
         "Contacts",
         |row| row.contact.name.clone(),
         |app, row| {

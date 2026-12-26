@@ -17,8 +17,6 @@ use crate::format;
 use crate::mock;
 use crate::model::{Contact, Network, Unit};
 
-/// The width of the column of the contacts, in pixels
-const CONTACT_WIDTH: i32 = 96;
 /// The width of an amount: one of 8 decimals, "21.00000000", fits. Pay to
 /// takes the rest, so that a bc1q address of 42 characters shows whole at
 /// the default size of the window.
@@ -29,12 +27,11 @@ const GAP: i32 = 8;
 /// The page New Payment, to pay from a network
 pub fn page(app: &Rc<App>, network: Network) -> View {
     let form = Form::new(app, network);
-    let mut sections = Vec::new();
-    if app.portfolio().networks.len() > 1 {
-        sections.push(form.network_choice(app));
-    }
-    sections.push(section("Recipients", None, &form.recipients_table()));
-    sections.push(section("Payment", None, &form.details()));
+    let sections = [
+        form.network_choice(app),
+        section("Recipients", None, &form.recipients_table()),
+        section("Payment options", None, &form.details()),
+    ];
     let mut view = View::new(&scrolled_page(&sections), "New Payment");
     let (shown, updated) = (form.clone(), form.clone());
     view.inspect = Box::new(move || shown.show_totals());
@@ -49,6 +46,7 @@ struct Recipient {
     address: gtk::Entry,
     contact: gtk::Label,
     amount: gtk::Entry,
+    remove: gtk::Button,
     suggestions: gtk::Popover,
     offered: gtk::ListBox,
 }
@@ -72,6 +70,7 @@ pub struct Form {
     recipients: RefCell<Vec<Rc<Recipient>>>,
     rows: gtk::Box,
     amount_title: gtk::Label,
+    spendable: gtk::Label,
     /// The buttons Max and Remove of each row, and the room above them in
     /// the row of titles, so that the titles stand over their columns
     buttons: gtk::SizeGroup,
@@ -95,6 +94,7 @@ impl Form {
             recipients: RefCell::new(Vec::new()),
             rows: vbox(0),
             amount_title: label("", &["caption-heading", "dim-label"]),
+            spendable: label("", &["numeric"]),
             buttons: gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal),
             label: gtk::Entry::builder()
                 .placeholder_text("What the payment is for")
@@ -153,12 +153,20 @@ impl Form {
                 app.show(Page::Payment(network));
             }
         });
-        let spendable = figures::balance(&app.portfolio(), self.network).spendable;
         let line = hbox(12);
-        line.append(&choice);
+        if app.portfolio().networks.len() > 1 {
+            line.append(&choice);
+        } else {
+            line.append(&label(self.network.chain(), &["heading"]));
+        }
         line.append(&spacer());
-        line.append(&label("Spendable", &["dim-label"]));
-        line.append(&super::widgets::amount(spendable, app.unit(), self.network));
+        let funds = vbox(3);
+        let name = label("Spendable", &["caption", "dim-label"]);
+        name.set_xalign(1.0);
+        self.spendable.set_xalign(1.0);
+        funds.append(&name);
+        funds.append(&self.spendable);
+        line.append(&funds);
         section("Pay from", None, &line)
     }
 
@@ -166,12 +174,9 @@ impl Form {
     fn recipients_table(&self) -> gtk::Box {
         let titles = hbox(GAP);
         titles.add_css_class("form-table-titles");
-        let pay_to = label("Pay to", &["caption-heading", "dim-label"]);
+        let pay_to = label("Address or contact", &["caption-heading", "dim-label"]);
         pay_to.set_hexpand(true);
         titles.append(&pay_to);
-        let contact = label("Contact", &["caption-heading", "dim-label"]);
-        contact.set_width_request(CONTACT_WIDTH);
-        titles.append(&contact);
         self.amount_title.set_width_request(AMOUNT_WIDTH);
         self.amount_title.set_xalign(1.0);
         titles.append(&self.amount_title);
@@ -191,7 +196,9 @@ impl Form {
             .build();
         add.add_css_class("flat");
         add.add_css_class("add-row");
-        let more = self.on(|form| form.add_recipient());
+        let more = self.on(|form| {
+            form.add_recipient().address.grab_focus();
+        });
         add.connect_clicked(move |_| more());
         let table = vbox(0);
         table.add_css_class("form-table");
@@ -228,17 +235,18 @@ impl Form {
         self.rates.set_active_name(Some("median"));
         self.custom.set_value(rates[1] as f64);
         self.custom.set_visible(false);
-        let rate = hbox(12);
-        rate.append(&self.rates);
-        rate.append(&self.custom);
-        rate.append(&self.rate_note);
-        let note = label(
-            "The low, median and high fee rates of the last blocks.",
-            &["caption", "dim-label"],
-        );
-        let fee = vbox(6);
-        fee.append(&rate);
-        fee.append(&note);
+        self.rates.set_halign(gtk::Align::Start);
+        let custom = hbox(8);
+        custom.append(&self.custom);
+        custom.append(&label("sat/vB", &["dim-label"]));
+        self.custom
+            .bind_property("visible", &custom, "visible")
+            .sync_create()
+            .build();
+        let fee = vbox(8);
+        fee.append(&self.rates);
+        fee.append(&self.rate_note);
+        fee.append(&custom);
         self.tag.set_halign(gtk::Align::Start);
         form(&[
             ("Label", self.label.clone().upcast()),
@@ -258,11 +266,13 @@ impl Form {
         }
     }
 
-    fn add_recipient(&self) {
+    fn add_recipient(&self) -> Rc<Recipient> {
         let recipient = self.recipient();
         self.rows.append(&recipient.row);
-        self.recipients.borrow_mut().push(recipient);
+        self.recipients.borrow_mut().push(recipient.clone());
+        self.update_remove_buttons();
         self.show_totals();
+        recipient
     }
 
     fn remove_recipient(&self, row: &gtk::Box) {
@@ -271,7 +281,16 @@ impl Form {
         }
         self.recipients.borrow_mut().retain(|r| &r.row != row);
         self.rows.remove(row);
+        self.update_remove_buttons();
         self.show_totals();
+    }
+
+    /// Keep a recipient row available while the form is open.
+    fn update_remove_buttons(&self) {
+        let recipients = self.recipients.borrow();
+        for recipient in recipients.iter() {
+            recipient.remove.set_sensitive(recipients.len() > 1);
+        }
     }
 
     fn recipient(&self) -> Rc<Recipient> {
@@ -280,10 +299,9 @@ impl Form {
             .hexpand(true)
             .build();
         address.add_css_class("monospace");
-        let contact = label("", &["dim-label"]);
-        contact.set_width_request(CONTACT_WIDTH);
-        // The column keeps its width in every row: a longer name is cut,
-        // and its tooltip gives it whole
+        let contact = label("", &["caption", "dim-label"]);
+        contact.set_visible(false);
+        // A long contact name must not determine the width of the entry.
         contact.set_max_width_chars(1);
         contact.set_ellipsize(gtk::pango::EllipsizeMode::End);
         let amount = gtk::Entry::builder()
@@ -294,19 +312,24 @@ impl Form {
             .width_request(AMOUNT_WIDTH)
             .build();
         amount.add_css_class("numeric");
+        amount.set_valign(gtk::Align::Start);
         let max = button("Max", &["flat"]);
         max.set_tooltip_text(Some("All the spendable coins, less the fee"));
         let remove = gtk::Button::from_icon_name("user-trash-symbolic");
         remove.add_css_class("flat");
-        remove.set_tooltip_text(Some("Remove the Recipient"));
+        remove.set_tooltip_text(Some("Remove recipient"));
         let buttons = hbox(GAP);
+        buttons.set_valign(gtk::Align::Start);
         buttons.append(&max);
         buttons.append(&remove);
         self.buttons.add_widget(&buttons);
         let row = hbox(GAP);
         row.add_css_class("form-table-row");
-        row.append(&address);
-        row.append(&contact);
+        let pay_to = vbox(4);
+        pay_to.set_hexpand(true);
+        pay_to.append(&address);
+        pay_to.append(&contact);
+        row.append(&pay_to);
         row.append(&amount);
         row.append(&buttons);
         let offered = gtk::ListBox::new();
@@ -326,6 +349,7 @@ impl Form {
             address,
             contact,
             amount,
+            remove: remove.clone(),
             suggestions,
             offered,
         });
@@ -421,6 +445,7 @@ impl Form {
             .map(|c| c.name.clone());
         recipient.contact.set_text(name.as_deref().unwrap_or(""));
         recipient.contact.set_tooltip_text(name.as_deref());
+        recipient.contact.set_visible(name.is_some());
     }
 
     /// The spendable coins, less the fee and what the others get
@@ -477,10 +502,12 @@ impl Form {
         self.custom.set_visible(custom);
         self.rate_note.set_visible(!custom);
         self.rate_note.set_text(&format::fee_rate(self.rate()));
+        let spendable = figures::balance(&app.portfolio(), self.network).spendable;
+        self.spendable
+            .set_text(&format::amount(spendable, self.unit.get(), self.network));
         let totals = self.totals();
-        let ready = totals.recipients > 0
-            && totals.balance_after.is_some()
-            && self.payments().len() == self.recipients.borrow().len();
+        let complete = self.payments().len() == self.recipients.borrow().len();
+        let ready = complete && totals.balance_after.is_some();
         let save = button("Save Unsigned…", &[]);
         save.set_sensitive(ready);
         save.set_tooltip_text(Some("Prepare it for an offline computer that signs"));
@@ -495,12 +522,25 @@ impl Form {
             }
         });
         app.set_selected_tx(None);
-        app.show_details("Totals", &self.invoice(&app, totals), &[save, send]);
+        app.show_details(
+            "Totals",
+            &self.invoice(&app, totals, complete),
+            &[save, send],
+        );
     }
 
     /// The totals as at the bottom of an invoice
-    fn invoice(&self, app: &App, totals: PaymentTotals) -> gtk::Box {
+    fn invoice(&self, app: &App, totals: PaymentTotals, complete: bool) -> gtk::Box {
         let unit = app.unit();
+        let total = if complete {
+            "Total payment"
+        } else {
+            "Estimated total"
+        };
+        let total_amount = super::widgets::amount(totals.total, unit, self.network);
+        total_amount.add_css_class("figure");
+        total_amount.add_css_class("payment-total");
+        let summary = super::widgets::inspector_head(total, &total_amount);
         let grid = gtk::Grid::builder()
             .column_spacing(12)
             .row_spacing(10)
@@ -512,56 +552,51 @@ impl Form {
             value.set_hexpand(true);
             value
         };
-        let line =
-            |row: i32, name: &str, detail: Option<String>, value: gtk::Label, classes: &[&str]| {
-                let names = vbox(2);
-                names.append(&label(name, classes));
-                if let Some(detail) = detail {
-                    names.append(&label(&detail, &["caption", "dim-label", "numeric"]));
-                }
-                for class in classes {
-                    value.add_css_class(class);
-                }
-                value.set_valign(gtk::Align::Start);
-                grid.attach(&names, 0, row, 1, 1);
-                grid.attach(&value, 1, row, 1, 1);
-            };
+        let line = |row: i32, name: &str, detail: Option<String>, value: gtk::Label| {
+            let names = vbox(2);
+            names.append(&label(name, &[]));
+            if let Some(detail) = detail {
+                names.append(&label(&detail, &["caption", "dim-label", "numeric"]));
+            }
+            value.set_valign(gtk::Align::Start);
+            grid.attach(&names, 0, row, 1, 1);
+            grid.attach(&value, 1, row, 1, 1);
+        };
         let count = self.payments().len();
         line(
             0,
-            "Recipients",
+            "Recipient subtotal",
             Some(format::plural(count as i64, "recipient")),
             figure(totals.recipients),
-            &[],
         );
         let rate = format!("{} × {} vB", format::fee_rate(totals.rate), totals.size);
-        line(1, "Fee", Some(rate), figure(totals.fee), &[]);
-        let rule = gtk::Separator::new(gtk::Orientation::Horizontal);
-        grid.attach(&rule, 0, 2, 2, 1);
-        line(3, "Total", None, figure(totals.total), &["total"]);
+        line(1, "Estimated fee", Some(rate), figure(totals.fee));
         match totals.balance_after {
-            Some(after) => line(4, "Balance after", None, figure(after), &["dim-label"]),
+            Some(after) => line(2, "Balance after", None, figure(after)),
             None => {
                 let spendable = figures::balance(&app.portfolio(), self.network).spendable;
                 let over = label(
                     &format!(
-                        "More than the {} spendable",
+                        "This payment exceeds the {} spendable.",
                         format::amount(spendable, unit, self.network)
                     ),
                     &["waiting"],
                 );
                 over.set_wrap(true);
-                grid.attach(&over, 0, 4, 2, 1);
+                grid.attach(&over, 0, 2, 2, 1);
             }
         }
-        let unit = label(
-            &format!("Amounts in {}", format::unit_name(unit, self.network)),
-            &["caption", "dim-label"],
-        );
-        let body = vbox(16);
-        body.add_css_class("inspector-head");
-        body.append(&grid);
-        body.append(&unit);
+        let body = vbox(0);
+        body.append(&summary);
+        body.append(&super::widgets::inspector_part("Breakdown", &grid));
+        if !complete {
+            let note = label(
+                "Enter an address and an amount for each recipient.",
+                &["inspector-note", "dim-label"],
+            );
+            note.set_wrap(true);
+            body.append(&note);
+        }
         body
     }
 
@@ -581,8 +616,7 @@ impl Form {
         first.address.set_text("land");
         self.pick(&first);
         first.amount.set_text("0.006");
-        self.add_recipient();
-        let second = self.recipients.borrow()[1].clone();
+        let second = self.add_recipient();
         second
             .address
             .set_text("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq");
@@ -615,13 +649,7 @@ impl Form {
     /// Start a recipient as a user would, for the screenshot tour: the
     /// contacts whose name starts with "a" are offered
     pub fn suggest_example(&self) -> gtk::Popover {
-        self.add_recipient();
-        let last = self
-            .recipients
-            .borrow()
-            .last()
-            .cloned()
-            .expect("a recipient");
+        let last = self.add_recipient();
         last.address.set_text("a");
         last.suggestions.clone()
     }

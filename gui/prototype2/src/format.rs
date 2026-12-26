@@ -6,7 +6,7 @@ use crate::model::{Month, Network, Status, Time, Unit};
 const NARROW_SPACE: char = '\u{202f}';
 
 /// How much the trailing zeros of an amount are dimmed, in Pango markup
-const ZEROS_ALPHA: &str = "40%";
+const ZEROS_ALPHA: &str = "65%";
 
 /// The name of a unit on a network: btc and bch are the whole coins
 pub fn unit_name(unit: Unit, network: Network) -> &'static str {
@@ -322,7 +322,7 @@ mod tests {
         // 22260 sat is 0.00022260 btc: "0.0002226", then "0"
         assert_eq!(
             figure_markup(22_260, Unit::Coin),
-            "0.0002226<span alpha=\"40%\">0</span>"
+            "0.0002226<span alpha=\"65%\">0</span>"
         );
     }
 

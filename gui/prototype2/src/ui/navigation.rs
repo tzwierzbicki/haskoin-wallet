@@ -8,7 +8,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 
 use super::switcher::Switcher;
-use super::widgets::markup;
+use super::widgets::{hbox, label, logo, markup, network_icon, vbox};
 use super::{App, Page};
 use crate::figures;
 use crate::format;
@@ -30,14 +30,21 @@ impl Navigation {
     pub fn new(app: &Rc<App>) -> Navigation {
         let switcher = Switcher::new(app);
         let header = adw::HeaderBar::new();
-        // The switcher takes the whole width of the header, so the name
-        // of the portfolio and its description have room
-        switcher.button.set_hexpand(true);
-        header.set_title_widget(Some(&switcher.button));
+        let brand = hbox(11);
+        brand.add_css_class("brand");
+        brand.append(&logo(3));
+        brand.append(&label("Haskoin Wallet", &["heading"]));
+        header.set_title_widget(Some(&adw::Bin::new()));
+        header.pack_start(&brand);
         let sidebar = adw::Sidebar::new();
+        sidebar.set_vexpand(true);
+        let content = vbox(0);
+        content.append(&switcher.button);
+        content.append(&sidebar);
         let widget = adw::ToolbarView::new();
         widget.add_top_bar(&header);
-        widget.set_content(Some(&sidebar));
+        widget.set_content(Some(&content));
+        widget.add_bottom_bar(&utilities());
         widget.add_css_class("navigation");
         let pages = Rc::new(RefCell::new(Vec::new()));
         let (weak, chosen) = (Rc::downgrade(app), pages.clone());
@@ -63,15 +70,18 @@ impl Navigation {
         self.sidebar.remove_all();
         let mut pages = vec![Page::Summary];
         let overview = adw::SidebarSection::new();
-        overview.append(item("Summary", None));
+        overview.append(item("Summary", "view-grid-symbolic"));
         self.sidebar.append(overview.clone());
 
         let networks = adw::SidebarSection::new();
         networks.set_title(Some("Networks"));
         let mut totals = Vec::new();
         for &network in &app.portfolio().networks {
-            let total = markup("", &["numeric", "dim-label", "nav-total"]);
-            networks.append(item(network.chain(), Some(&total)));
+            let total = markup("", &["numeric", "nav-total"]);
+            let item = adw::SidebarItem::new(network.chain());
+            item.set_icon_paintable(Some(&network_icon(network)));
+            item.set_suffix(Some(&total));
+            networks.append(item);
             totals.push((network, total));
             pages.push(Page::Network(network));
         }
@@ -81,12 +91,12 @@ impl Navigation {
 
         let records = adw::SidebarSection::new();
         records.set_title(Some("Records"));
-        for (title, page) in [
-            ("Contacts", Page::Contacts),
-            ("Tags", Page::Tags),
-            ("Reports", Page::Reports),
+        for (title, icon, page) in [
+            ("Contacts", "system-users-symbolic", Page::Contacts),
+            ("Tags", "user-bookmarks-symbolic", Page::Tags),
+            ("Reports", "x-office-spreadsheet-symbolic", Page::Reports),
         ] {
-            records.append(item(title, None));
+            records.append(item(title, icon));
             pages.push(page);
         }
         self.sidebar.append(records);
@@ -129,10 +139,40 @@ impl Navigation {
     }
 }
 
-fn item(title: &str, suffix: Option<&gtk::Label>) -> adw::SidebarItem {
-    let item = adw::SidebarItem::new(title);
-    if let Some(suffix) = suffix {
-        item.set_suffix(Some(suffix));
+fn item(title: &str, icon: &str) -> adw::SidebarItem {
+    adw::SidebarItem::builder()
+        .title(title)
+        .icon_name(icon)
+        .build()
+}
+
+fn utilities() -> gtk::Box {
+    let actions = vbox(2);
+    actions.add_css_class("utilities");
+    for (icon, text, action, shortcut) in [
+        (
+            "preferences-system-symbolic",
+            "Preferences",
+            "win.preferences",
+            "Ctrl+,",
+        ),
+        (
+            "input-keyboard-symbolic",
+            "Keyboard Shortcuts",
+            "win.shortcuts",
+            "Ctrl+?",
+        ),
+    ] {
+        let content = hbox(10);
+        content.append(&gtk::Image::from_icon_name(icon));
+        content.append(&label(text, &[]));
+        let button = gtk::Button::builder()
+            .child(&content)
+            .css_classes(["flat"])
+            .build();
+        button.set_action_name(Some(action));
+        button.set_tooltip_text(Some(shortcut));
+        actions.append(&button);
     }
-    item
+    actions
 }

@@ -4,26 +4,35 @@
    colours of this file while libadwaita shows its dark style. */
 
 :root {
-  --accent-bg-color: #0f6b74;
+  --accent-bg-color: #076f69;
   --accent-fg-color: #ffffff;
-  --accent-color: #0b5f67;
-  --window-bg-color: #ffffff;
-  --view-bg-color: #ffffff;
-  --headerbar-bg-color: #ffffff;
-  --headerbar-backdrop-color: #ffffff;
-  --sidebar-bg-color: #f5f5f6;
-  --sidebar-backdrop-color: #f5f5f6;
-  --secondary-sidebar-bg-color: #fafafb;
-  --secondary-sidebar-backdrop-color: #fafafb;
-  --hairline: color-mix(in srgb, currentColor 9%, transparent);
+  --accent-color: #056c66;
+  --ink: #192d40;
+  --muted: #52677b;
+  --paper: #ffffff;
+  --panel: #f6f9fb;
+  --band: #edf2f6;
+  --rail: #172b3d;
+  --hairline: #dce4eb;
+  --outline: #c5d1dc;
+  --waiting-text: #965000;
+  --waiting-mark: #df8c17;
+  --bar-in: #0c8b80;
+  --bar-out: #829bb6;
+  --row-selected: #ddf2ef;
+  --row-selected-hover: #d1ece8;
+  --window-bg-color: var(--paper);
+  --window-fg-color: var(--ink);
+  --view-bg-color: var(--paper);
+  --view-fg-color: var(--ink);
+  --headerbar-bg-color: var(--paper);
+  --headerbar-backdrop-color: var(--paper);
+  --headerbar-fg-color: var(--ink);
   --sidebar-border-color: var(--hairline);
   --secondary-sidebar-border-color: var(--hairline);
-  --dim-opacity: 58%;
-  --waiting-text: #a65f00;
-  --waiting-mark: #e8a317;
-  --bar-out: #9a9aa1;
-  --row-selected: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
-  --row-selected-hover: color-mix(in srgb, var(--accent-bg-color) 16%, transparent);
+  --secondary-sidebar-bg-color: var(--panel);
+  --secondary-sidebar-backdrop-color: var(--panel);
+  --dim-opacity: 74%;
 }
 
 /* No weight above 700 */
@@ -68,39 +77,111 @@ toast {
   border-radius: 6px;
 }
 
-/* Pane borders and the line under each header */
+/* The three titles share a baseline. */
 .content-pane headerbar, .inspector headerbar, .navigation headerbar {
+  min-height: 48px;
   box-shadow: inset 0 -1px var(--hairline);
 }
 .page-title {
-  margin-left: 6px;
+  margin-left: 10px;
+  font-size: 1.3em;
+}
+.pane-title {
+  margin-left: 12px;
+  font-size: 1.1em;
+}
+headerbar .toolbar-action, headerbar .details-toggle {
+  padding: 0 10px;
+  margin-right: 3px;
+  min-height: 34px;
+  font-weight: 600;
+}
+headerbar .receive, headerbar .details-toggle:not(.suggested-action) {
+  color: var(--accent-color);
+  box-shadow: inset 0 0 0 1px var(--outline);
+}
+headerbar .receive:hover, headerbar .details-toggle:not(.suggested-action):hover {
+  background-color: var(--row-selected);
 }
 
-/* The navigation */
-sidebar .navigation-sidebar > row {
-  border-radius: 6px;
+/* Scope the rail colours to the navigation itself. Its portfolio
+   popover uses the system popover colours. */
+.navigation, .navigation headerbar, .navigation sidebar, .navigation list.navigation-sidebar {
+  background-color: var(--rail);
+  color: #e7eef6;
 }
-sidebar .navigation-sidebar > row > box {
-  min-height: 32px;
-  padding: 0 12px;
+.navigation headerbar {
+  box-shadow: none;
+}
+.brand {
+  margin-left: 12px;
+  font-size: 1.16em;
+  color: #fff;
+}
+.brand .logo { color: #61dfcb; }
+.switcher {
+  margin: 8px 12px 12px;
+}
+.switcher > button {
+  padding: 9px 12px;
+  background-color: rgb(255 255 255 / 7%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%);
+  color: #fff;
+}
+.switcher > button:hover, .switcher > button:checked {
+  background-color: rgb(255 255 255 / 14%);
+}
+.switcher > button .caption { color: #bdcddb; }
+.navigation .navigation-sidebar {
+  padding: 0 10px;
+}
+.navigation .navigation-sidebar > row {
+  border-radius: 5px;
+  color: #e2ecf4;
+}
+.navigation .navigation-sidebar > row > box {
+  min-height: 38px;
+  padding: 0 10px;
+}
+.navigation .navigation-sidebar > row:hover, .utilities button:hover {
+  background-color: rgb(255 255 255 / 8%);
+}
+.navigation .navigation-sidebar > row:selected {
+  color: white;
+  background-color: #24505c;
+  box-shadow: inset 3px 0 #5ad9c4;
+  font-weight: 600;
+}
+.navigation .navigation-sidebar > row:selected:hover { background-color: #2b5b67; }
+.navigation sidebar .heading {
+  font-size: 0.82em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9eb4c9;
 }
 .nav-total {
-  font-size: 0.85em;
+  font-size: 0.9em;
+  color: #c3d4e4;
 }
-.switcher {
-  padding: 2px 6px;
+row:selected .nav-total { color: white; }
+.utilities {
+  margin: 0 12px;
+  padding: 10px 0;
+  box-shadow: inset 0 1px rgb(255 255 255 / 13%);
 }
-.switcher .caption {
-  opacity: var(--dim-opacity);
+.utilities button {
+  font-weight: 400;
+  color: #cad9e8;
+  padding: 0 10px;
+  min-height: 34px;
 }
 
-/* Tables: rows about 34 pixels high, 12 pixels at the sides of a cell, the
-   first and the last cell 24 from the edge, as the pages */
+/* Ledger columns share the page margins. */
 columnview.data-table > listview > row > cell {
-  padding: 7px 12px;
+  padding: 9px 9px;
 }
 columnview.data-table > header > button {
-  padding: 6px 12px;
+  padding: 7px 9px;
   border-left-width: 0;
 }
 columnview.data-table > listview > row > cell:first-child,
@@ -112,10 +193,13 @@ columnview.data-table > header > button:last-child {
   padding-right: 24px;
 }
 columnview.data-table > header {
+  background-color: var(--band);
   box-shadow: inset 0 -1px var(--hairline), inset 0 1px var(--hairline);
 }
 columnview.data-table > header > button > box {
-  color: color-mix(in srgb, currentColor 58%, transparent);
+  color: var(--muted);
+  font-size: 0.93rem;
+  font-weight: 600;
 }
 columnview.data-table > listview.separators > row:not(.separator) {
   border-top-color: var(--hairline);
@@ -127,6 +211,7 @@ columnview.data-table > listview > row:first-child {
    its colour */
 columnview.data-table > listview > row:selected {
   background-color: var(--row-selected);
+  box-shadow: inset 3px 0 var(--accent-color);
   color: inherit;
 }
 columnview.data-table > listview > row:selected:hover {
@@ -139,7 +224,8 @@ columnview.data-table > listview > row.total {
   font-weight: 600;
 }
 .table-totals {
-  padding: 8px 24px;
+  padding: 9px 24px;
+  background-color: var(--panel);
   box-shadow: inset 0 1px var(--hairline);
 }
 .table-note {
@@ -148,6 +234,7 @@ columnview.data-table > listview > row.total {
 }
 .waiting {
   color: var(--waiting-text);
+  font-weight: 600;
 }
 
 /* Marks: a square for a tag, a dot for a state */
@@ -170,7 +257,7 @@ columnview.data-table > listview > row.total {
 }
 .mark.sync-ok {
   border-radius: 9999px;
-  background-color: color-mix(in srgb, currentColor 35%, transparent);
+  background-color: var(--bar-in);
 }
 .mark.sync-busy {
   border-radius: 9999px;
@@ -182,7 +269,7 @@ columnview.data-table > listview > row.total {
 .mark.tag-blue { background-color: #3a6fc4; }
 .mark.tag-pink { background-color: #c75a8f; }
 .mark.tag-brown { background-color: #8f6a48; }
-.mark.bar-in { background-color: var(--accent-bg-color); }
+.mark.bar-in { background-color: var(--bar-in); }
 .mark.bar-out { background-color: var(--bar-out); }
 
 /* Pages: sections one under the other; their content 24 pixels from the
@@ -191,7 +278,7 @@ columnview.data-table > listview > row.total {
   padding: 16px 0 32px;
 }
 .section {
-  margin-top: 28px;
+  margin-top: 20px;
 }
 .section:first-child {
   margin-top: 0;
@@ -202,39 +289,89 @@ columnview.data-table > listview > row.total {
 }
 .section-heading {
   min-height: 34px;
-  margin-bottom: 4px;
+  margin-bottom: 8px;
 }
 
-/* A strip of figures */
+.section-heading > .heading {
+  font-size: 1.14em;
+}
 .strip {
-  padding: 16px 24px 18px;
+  padding: 18px 24px;
+  background-color: var(--panel);
+  box-shadow: inset 0 -1px var(--hairline);
 }
-.page .strip {
-  padding-top: 4px;
+.page > .overview:first-child { margin-top: -16px; }
+.overview .strip { padding-bottom: 12px; box-shadow: none; }
+.overview .figure { font-size: 1.32em; }
+.network-total { color: var(--accent-color); }
+.breakdown {
+  background-color: var(--panel);
+  box-shadow: inset 0 -1px var(--hairline);
 }
+.breakdown title {
+  padding: 3px 19px 12px;
+  color: var(--accent-color);
+  font-weight: 600;
+}
+.breakdown title:hover { text-decoration-line: underline; }
+.breakdown title > arrow { margin-right: 6px; }
 .strip-figure {
-  min-width: 132px;
-  margin-right: 36px;
+  padding-left: 18px;
+  box-shadow: inset 1px 0 var(--hairline);
+}
+.strip-figure:first-child {
+  padding-left: 0;
+  box-shadow: none;
+}
+.strip-figure .caption, .strip .caption {
+  font-weight: 600;
+  color: var(--muted);
+  opacity: 1;
+  font-size: 0.94em;
 }
 .figure {
   font-size: 1.4em;
   font-weight: 600;
 }
+.figure-unit { font-size: 0.92em; }
+.strip-figure:first-child .figure { color: var(--accent-color); }
 
-/* The bars of a network page */
+/* Tabs navigate. The lighter controls below them filter one table. */
 .view-bar {
-  padding: 0 24px 10px;
+  padding: 0 24px;
+  box-shadow: inset 0 -1px var(--hairline);
 }
+.view-bar searchentry { min-height: 32px; }
+.view-bar toggle-group {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
+.view-bar toggle-group > toggle {
+  color: var(--muted);
+  padding: 0 8px;
+  min-height: 52px;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+}
+.view-bar toggle-group > toggle:checked {
+  color: var(--accent-color);
+  box-shadow: inset 0 -3px var(--accent-color);
+}
+.view-bar toggle-group > toggle:hover { background: var(--panel); }
+.view-bar toggle-group separator, .filter-bar toggle-group separator { opacity: 0; }
 .filter-bar {
-  padding: 0 24px 10px;
+  padding: 9px 24px;
 }
 
 /* The inspector */
 .inspector-head {
-  padding: 16px 20px 14px;
+  padding: 18px 20px;
 }
+.inspector-amount, .payment-total { color: var(--accent-color); }
 .inspector-title, .inspector-amount {
-  font-size: 1.4em;
+  font-size: 1.36em;
   font-weight: 600;
 }
 .inspector-part {
@@ -242,7 +379,9 @@ columnview.data-table > listview > row.total {
   box-shadow: inset 0 1px var(--hairline);
 }
 .inspector-part > .caption-heading {
-  margin-bottom: 10px;
+  font-size: 1em;
+  opacity: 1;
+  margin-bottom: 4px;
 }
 .inspector-note {
   padding: 0 20px 12px;
@@ -270,10 +409,10 @@ columnview.data-table > listview > row.total {
 
 /* The status bar */
 .statusbar {
-  min-height: 28px;
-  padding: 0 12px 0 16px;
+  min-height: 34px;
+  padding: 0 14px 0 20px;
   font-size: 0.85em;
-  background-color: var(--sidebar-bg-color);
+  background-color: var(--band);
   box-shadow: inset 0 1px var(--hairline);
 }
 .units {
@@ -287,6 +426,7 @@ columnview.data-table > listview > row.total {
   font-weight: 400;
 }
 .units > toggle:checked {
+  color: var(--accent-color);
   font-weight: 600;
 }
 
@@ -305,10 +445,21 @@ columnview.data-table > listview > row.total {
   min-height: 1px;
   background-color: var(--hairline);
 }
-.bar.bar-in { background-color: var(--accent-bg-color); }
+.bar.bar-in { background-color: var(--bar-in); }
 .bar.bar-out { background-color: var(--bar-out); }
 
 /* Forms */
+entry, searchentry, passwordentry, spinbutton, dropdown > button {
+  background-color: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--outline);
+  border-radius: 5px;
+}
+entry:focus-within, searchentry:focus-within, passwordentry:focus-within {
+  box-shadow: inset 0 0 0 2px var(--accent-color);
+}
+.inspector-actions button { padding: 0 10px; min-height: 34px; }
+.form-name { font-weight: 500; }
+
 .form-table-titles {
   padding-bottom: 6px;
   box-shadow: inset 0 -1px var(--hairline);
@@ -345,9 +496,8 @@ columnview.data-table > listview > row.total {
   background-color: color-mix(in srgb, var(--waiting-mark) 14%, transparent);
 }
 .receive-address-box {
-  padding: 16px;
-  border-radius: 6px;
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  padding: 16px 0;
+  box-shadow: inset 0 1px var(--hairline), inset 0 -1px var(--hairline);
 }
 
 /* The portfolio switcher */
@@ -367,15 +517,14 @@ columnview.data-table > listview > row.total {
 
 /* A button in a row of a table stays within the height of the row */
 button.small-button {
-  min-height: 24px;
+  min-height: 25px;
+  color: var(--accent-color);
+  box-shadow: inset 0 0 0 1px var(--outline);
+  background-color: var(--paper);
   padding: 2px 10px;
 }
 
-/* The section titles of the navigation, smaller than its items */
-sidebar .heading {
-  font-size: 0.85em;
-  color: color-mix(in srgb, currentColor 58%, transparent);
-}
+button.small-button:hover { background-color: var(--row-selected); }
 
 /* The filter of a ledger: lighter than the view switcher above it */
 .filter-bar toggle-group {
@@ -385,7 +534,8 @@ sidebar .heading {
   font-weight: 400;
 }
 .filter-bar toggle-group > toggle:checked {
-  background-color: color-mix(in srgb, currentColor 9%, transparent);
+  background-color: var(--row-selected);
+  color: var(--accent-color);
   box-shadow: none;
   font-weight: 600;
 }

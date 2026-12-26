@@ -1,21 +1,19 @@
-/* The colours of the dark style, over style.css */
-
+/* Dark surfaces, with the same levels of emphasis as in the light style. */
 :root {
-  --accent-bg-color: #1b8b95;
-  --accent-fg-color: #ffffff;
-  --accent-color: #6fd0d8;
-  --window-bg-color: #1f1f21;
-  --view-bg-color: #1f1f21;
-  --headerbar-bg-color: #1f1f21;
-  --headerbar-backdrop-color: #1f1f21;
-  --sidebar-bg-color: #18181a;
-  --sidebar-backdrop-color: #18181a;
-  --secondary-sidebar-bg-color: #242427;
-  --secondary-sidebar-backdrop-color: #242427;
-  --waiting-text: #f0b543;
-  --waiting-mark: #f0b543;
-  --bar-out: #6b6b72;
-  /* A dark surface needs more of the accent for the same tint */
-  --row-selected: color-mix(in srgb, var(--accent-bg-color) 24%, transparent);
-  --row-selected-hover: color-mix(in srgb, var(--accent-bg-color) 30%, transparent);
+  --accent-bg-color: #087c75;
+  --accent-color: #67d8c6;
+  --ink: #e6edf4;
+  --muted: #a7b8c9;
+  --paper: #18212c;
+  --panel: #1d2835;
+  --band: #233242;
+  --rail: #101923;
+  --hairline: #334352;
+  --outline: #475b70;
+  --waiting-text: #f7bd63;
+  --waiting-mark: #efab42;
+  --bar-in: #3bc4ae;
+  --bar-out: #8199b6;
+  --row-selected: #1c4246;
+  --row-selected-hover: #235057;
 }

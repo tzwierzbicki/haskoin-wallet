@@ -8,7 +8,7 @@ use adw::prelude::*;
 
 use super::App;
 use super::table::escape;
-use super::widgets::{hbox, label, logo, markup, vbox};
+use super::widgets::{hbox, label, markup, vbox};
 use crate::figures;
 use crate::format;
 use crate::model::{Active, Network, Portfolio, Unit};
@@ -31,15 +31,15 @@ impl Switcher {
     /// The switcher; `refresh` fills it
     pub fn new(app: &Rc<App>) -> Switcher {
         let name = label("", &["heading"]);
-        let detail = label("", &["caption", "dim-label"]);
+        name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let detail = label("", &["caption"]);
         detail.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        let text = vbox(0);
+        let text = vbox(2);
         text.set_valign(gtk::Align::Center);
         text.set_hexpand(true);
         text.append(&name);
         text.append(&detail);
         let content = hbox(10);
-        content.append(&logo(3));
         content.append(&text);
         content.append(&gtk::Image::from_icon_name("pan-down-symbolic"));
 
@@ -89,10 +89,9 @@ impl Switcher {
         {
             let data = app.data();
             let (wallet, portfolio) = (data.wallet(active), data.portfolio(active));
-            // The portfolio and its wallet on the first line, its
-            // description on the second: the line that is cut, if any
+            // Keep the description on its own line below the names.
             self.name.set_markup(&format!(
-                "{}  <span weight=\"400\" alpha=\"58%\">{}</span>",
+                "{}  <span weight=\"400\" alpha=\"76%\">{}</span>",
                 escape(&portfolio.name),
                 escape(&wallet.name)
             ));

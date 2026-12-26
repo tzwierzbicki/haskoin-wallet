@@ -26,17 +26,40 @@ pub struct Panes {
     content: adw::Bin,
     /// The main button of the header bar, hidden on its own page
     new_payment: gtk::Button,
+    details_toggle: gtk::Button,
     pub inspector: Inspector,
 }
 
 impl Panes {
-    /// Put a page in the content pane, under its title. New Payment…
+    /// Put a page in the content pane, under its title. New Payment
     /// leaves the header bar while its page is shown.
     pub fn show_page(&self, page: Page, view: &View) {
         self.title.set_text(&view.title);
+        let details = match page {
+            Page::Payment(_) => "Review Payment",
+            Page::Reports => "Preview & Save",
+            Page::Summary => "Portfolio",
+            _ => "Details",
+        };
+        self.details_toggle.set_label(details);
+        if page == Page::Reports {
+            self.new_payment.remove_css_class("suggested-action");
+        } else {
+            self.new_payment.add_css_class("suggested-action");
+        }
+        if matches!(page, Page::Payment(_) | Page::Reports) {
+            self.details_toggle.add_css_class("suggested-action");
+        } else {
+            self.details_toggle.remove_css_class("suggested-action");
+        }
         self.content.set_child(Some(&view.widget));
         self.new_payment
             .set_visible(!matches!(page, Page::Payment(_)));
+    }
+
+    /// An empty portfolio has no network to pay from.
+    pub fn new_payment_available(&self, available: bool) {
+        self.new_payment.set_sensitive(available);
     }
 
     /// On a narrow window, the navigation slides away once a page is chosen
@@ -70,7 +93,7 @@ pub fn build(application: &adw::Application) -> Rc<App> {
         .width_request(640)
         .height_request(480)
         .build();
-    let (panes, header) = panes();
+    let panes = panes(&window);
     let toasts = adw::ToastOverlay::new();
     let app = Rc::new(App {
         window,
@@ -100,8 +123,6 @@ pub fn build(application: &adw::Application) -> Rc<App> {
     let _ = app.status.set(status);
     app.toasts.set_child(Some(&body));
     app.window.set_content(Some(&app.toasts));
-    add_header_buttons(&app, &header);
-    fold_when_narrow(&app);
     add_actions(&app);
     app.show(Page::Summary);
     // The signals of the screens hold the app weakly: the window holds it
@@ -115,8 +136,9 @@ pub fn build(application: &adw::Application) -> Rc<App> {
 
 /// The three panes, and the header bar of the middle one, which starts
 /// with a toggle of the navigation while it is folded
-fn panes() -> (Panes, adw::HeaderBar) {
+fn panes(window: &adw::ApplicationWindow) -> Panes {
     let title = label("", &["heading", "page-title"]);
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     let header = adw::HeaderBar::new();
     header.set_title_widget(Some(&adw::Bin::new()));
     let nav_toggle = gtk::ToggleButton::builder()
@@ -141,9 +163,9 @@ fn panes() -> (Panes, adw::HeaderBar) {
         .sidebar(&inspector.widget)
         .build();
     let nav = adw::OverlaySplitView::builder()
-        .min_sidebar_width(220.0)
-        .max_sidebar_width(230.0)
-        .sidebar_width_fraction(0.18)
+        .min_sidebar_width(238.0)
+        .max_sidebar_width(248.0)
+        .sidebar_width_fraction(0.19)
         .content(&details)
         .vexpand(true)
         .build();
@@ -151,9 +173,15 @@ fn panes() -> (Panes, adw::HeaderBar) {
         .bidirectional()
         .sync_create()
         .build();
-    nav.bind_property("collapsed", &nav_toggle, "visible")
-        .sync_create()
-        .build();
+    let toggle = nav_toggle.downgrade();
+    let update_toggle = move |nav: &adw::OverlaySplitView| {
+        if let Some(toggle) = toggle.upgrade() {
+            toggle.set_visible(nav.is_collapsed() || !nav.shows_sidebar());
+        }
+    };
+    update_toggle(&nav);
+    nav.connect_collapsed_notify(update_toggle.clone());
+    nav.connect_show_sidebar_notify(update_toggle);
     let close = inspector.close.clone();
     let weak = details.downgrade();
     close.connect_clicked(move |_| {
@@ -161,30 +189,33 @@ fn panes() -> (Panes, adw::HeaderBar) {
             details.set_show_sidebar(false);
         }
     });
-    let new_payment = button("New Payment…", &["suggested-action"]);
-    new_payment.set_action_name(Some("win.new-payment"));
-    new_payment.set_tooltip_text(Some("Pay from this network (Ctrl+N)"));
-    let panes = Panes {
+    let (new_payment, details_toggle) = header_buttons(window, &header, &nav, &details);
+    Panes {
         nav,
         details,
         title,
         content,
         new_payment,
+        details_toggle,
         inspector,
-    };
-    (panes, header)
+    }
 }
 
-/// The actions at the end of the header bar, and the inspector toggle
-/// while the inspector is closed
-fn add_header_buttons(app: &Rc<App>, header: &adw::HeaderBar) {
-    let details_toggle = gtk::Button::builder()
-        .icon_name("sidebar-show-right-symbolic")
-        .tooltip_text("Show the Details (Ctrl+I)")
-        .action_name("win.inspector")
-        .build();
-    app.panes
-        .details
+/// The actions at the end of the header and their compact captions.
+fn header_buttons(
+    window: &adw::ApplicationWindow,
+    header: &adw::HeaderBar,
+    nav: &adw::OverlaySplitView,
+    details: &adw::OverlaySplitView,
+) -> (gtk::Button, gtk::Button) {
+    let details_toggle = button("Details", &["details-toggle"]);
+    details_toggle.set_tooltip_text(Some("Show the Details (Ctrl+I)"));
+    details_toggle.set_action_name(Some("win.inspector"));
+    let (new_payment, payment_content) =
+        header_action("list-add-symbolic", "New Payment", "suggested-action");
+    new_payment.set_action_name(Some("win.new-payment"));
+    new_payment.set_tooltip_text(Some("Pay from this network (Ctrl+N)"));
+    details
         .bind_property("show-sidebar", &details_toggle, "visible")
         .invert_boolean()
         .sync_create()
@@ -195,30 +226,57 @@ fn add_header_buttons(app: &Rc<App>, header: &adw::HeaderBar) {
         .primary(true)
         .tooltip_text("Main Menu (F10)")
         .build();
-    // Flat, as GNOME header bars have them: New Payment… is the one
-    // button with a fill
-    let receive = button("Receive…", &["flat"]);
+    let (receive, receive_content) =
+        header_action("folder-download-symbolic", "Receive", "receive");
     receive.set_action_name(Some("win.receive"));
     receive.set_tooltip_text(Some("Give out a new address (Ctrl+R)"));
-    let sync = button("Sync", &["flat"]);
+    let (sync, sync_content) = header_action("view-refresh-symbolic", "Sync", "flat");
     sync.set_action_name(Some("win.sync"));
     sync.set_tooltip_text(Some("Sync every portfolio with its server (F5)"));
     for widget in [
-        details_toggle.upcast_ref::<gtk::Widget>(),
-        menu.upcast_ref(),
-        app.panes.new_payment.upcast_ref(),
+        menu.upcast_ref::<gtk::Widget>(),
+        details_toggle.upcast_ref(),
+        new_payment.upcast_ref(),
         receive.upcast_ref(),
         sync.upcast_ref(),
     ] {
         header.pack_end(widget);
     }
+    fold_when_narrow(
+        window,
+        nav,
+        details,
+        &[
+            (sync_content, ""),
+            (receive_content, ""),
+            (payment_content, "Pay"),
+        ],
+    );
+    (new_payment, details_toggle)
+}
+
+/// The caption can leave at a breakpoint. Keep the accessible name.
+fn header_action(icon: &str, text: &str, class: &str) -> (gtk::Button, adw::ButtonContent) {
+    let content = adw::ButtonContent::builder()
+        .icon_name(icon)
+        .label(text)
+        .build();
+    let action = button("", &["toolbar-action", class]);
+    action.set_child(Some(&content));
+    action.update_property(&[gtk::accessible::Property::Label(text)]);
+    (action, content)
 }
 
 /// The inspector folds below 1280 pixels, and the navigation too below
 /// 940. A window applies one breakpoint at a time, the last that fits, so
 /// the narrower one folds both panes.
-fn fold_when_narrow(app: &App) {
-    let fold = |width: &str, panes: &[&adw::OverlaySplitView]| {
+fn fold_when_narrow(
+    window: &adw::ApplicationWindow,
+    nav: &adw::OverlaySplitView,
+    details: &adw::OverlaySplitView,
+    captions: &[(adw::ButtonContent, &str)],
+) {
+    let fold = |width: &str, panes: &[&adw::OverlaySplitView], compact: bool| {
         let condition = adw::BreakpointCondition::parse(&format!("max-width: {width}"))
             .expect("a valid condition");
         let breakpoint = adw::Breakpoint::new(condition);
@@ -226,10 +284,19 @@ fn fold_when_narrow(app: &App) {
             breakpoint.add_setter(*pane, "collapsed", Some(&true.to_value()));
             breakpoint.add_setter(*pane, "show-sidebar", Some(&false.to_value()));
         }
-        app.window.add_breakpoint(breakpoint);
+        if compact {
+            for (content, caption) in captions {
+                breakpoint.add_setter(content, "label", Some(&caption.to_value()));
+            }
+        }
+        window.add_breakpoint(breakpoint);
     };
-    fold("1280sp", &[&app.panes.details]);
-    fold("940sp", &[&app.panes.details, &app.panes.nav]);
+    let both = [details, nav];
+    fold("1280sp", &[details], false);
+    // Folding the navigation gives the header its width back.
+    fold("1020sp", &[details], true);
+    fold("940sp", &both, false);
+    fold("800sp", &both, true);
 }
 
 fn primary_menu() -> gio::Menu {
@@ -301,6 +368,8 @@ fn add_actions(app: &Rc<App>) {
     });
     action("search", |app| app.focus_search());
     action("switch-portfolio", |app| {
+        app.panes.fold_inspector();
+        app.panes.nav.set_show_sidebar(true);
         if let Some(navigation) = app.navigation.get() {
             navigation.open_switcher();
         }
