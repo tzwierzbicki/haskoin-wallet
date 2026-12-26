@@ -1,0 +1,256 @@
+//! Virtualized columns and result count for a network history.
+
+use super::record::{description, signed_amount, status, timestamp};
+use super::{Row, label};
+use crate::format::{self, Unit};
+use adw::prelude::*;
+use gtk::glib;
+use hw_client::Transaction;
+use std::rc::Rc;
+const MISSING: &str = "—";
+
+pub(super) fn register(
+    table: &gtk::ColumnView,
+    model: &gtk::FilterListModel,
+    total: usize,
+) -> gtk::Box {
+    let scroll = gtk::ScrolledWindow::builder()
+        .child(table)
+        .vexpand(true)
+        .build();
+    let empty_title = if total == 0 {
+        "No transactions"
+    } else {
+        "No transactions match your search"
+    };
+    let empty = adw::StatusPage::builder()
+        .title(empty_title)
+        .icon_name("view-list-symbolic")
+        .css_classes(["compact"])
+        .build();
+    let stack = gtk::Stack::builder()
+        .vexpand(true)
+        .hhomogeneous(false)
+        .vhomogeneous(false)
+        .build();
+    stack.add_named(&scroll, Some("table"));
+    stack.add_named(&empty, Some("empty"));
+
+    let count = label("", "ledger-count");
+    let refresh = move |model: &gtk::FilterListModel, stack: &gtk::Stack, count: &gtk::Label| {
+        let visible = model.n_items() as usize;
+        stack.set_visible_child_name(if visible == 0 { "empty" } else { "table" });
+        let text = if visible == total {
+            let noun = if total == 1 {
+                "transaction"
+            } else {
+                "transactions"
+            };
+            format!("{total} {noun}")
+        } else {
+            format!("{visible} of {total} transactions")
+        };
+        count.set_text(&text);
+    };
+    refresh(model, &stack, &count);
+    let (weak_stack, weak_count) = (stack.downgrade(), count.downgrade());
+    model.connect_items_changed(move |model, _, _, _| {
+        if let (Some(stack), Some(count)) = (weak_stack.upgrade(), weak_count.upgrade()) {
+            refresh(model, &stack, &count);
+        }
+    });
+
+    let register = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    register.append(&stack);
+    register.append(&count);
+    register
+}
+
+pub(super) fn columns(
+    rows: &Rc<[Transaction]>,
+    selection: &gtk::SingleSelection,
+    unit: Unit,
+) -> gtk::ColumnView {
+    let table = gtk::ColumnView::new(Some(selection.clone()));
+    table.add_css_class("ledger-table");
+    table.set_show_row_separators(true);
+    table.set_reorderable(false);
+    column(
+        &table,
+        rows,
+        "Date (UTC)",
+        Some(108),
+        "ledger-date",
+        false,
+        |label, tx| {
+            let timestamp = timestamp(tx);
+            let date = timestamp.map(|time| time.split('T').next().unwrap_or(time));
+            label.set_text(date.unwrap_or(MISSING));
+            label.set_tooltip_text(timestamp);
+        },
+    );
+    column(
+        &table,
+        rows,
+        "Description",
+        None,
+        "ledger-description",
+        false,
+        |label, tx| {
+            let text = description(tx);
+            label.set_text(text);
+            label.set_tooltip_text(Some(text));
+            if tx.label.is_empty() {
+                label.remove_css_class("ledger-user-label");
+            } else {
+                label.add_css_class("ledger-user-label");
+            }
+        },
+    );
+    column(
+        &table,
+        rows,
+        "Status",
+        Some(109),
+        "ledger-status",
+        false,
+        |label, tx| {
+            let status = status(tx);
+            label.set_text(status.title);
+            label.set_css_classes(&["ledger-status", status.class]);
+            label.set_tooltip_text(Some(&status.detail));
+        },
+    );
+    amount_columns(&table, rows, unit);
+    align_amount_headers(&table);
+    table
+}
+
+fn amount_columns(table: &gtk::ColumnView, rows: &Rc<[Transaction]>, unit: Unit) {
+    for (title, width, class, value) in [
+        (
+            "Outgoing",
+            104,
+            "ledger-outgoing",
+            outgoing as fn(&Transaction) -> Option<i64>,
+        ),
+        ("Incoming", 104, "ledger-incoming", incoming),
+        ("Balance", 116, "ledger-balance", |tx| tx.balance),
+    ] {
+        // Reserve room for the largest figure, even with a long satoshi count.
+        let largest = rows
+            .iter()
+            .filter_map(value)
+            .map(i64::unsigned_abs)
+            .max()
+            .unwrap_or(0);
+        let sample = format!("−{}", format::amount(largest, unit));
+        let text_width = table.create_pango_layout(Some(&sample)).pixel_size().0;
+        let width = width.max(text_width + if title == "Balance" { 32 } else { 20 });
+        column(
+            table,
+            rows,
+            title,
+            Some(width),
+            class,
+            true,
+            move |label, tx| {
+                let text = value(tx).map(|sat| {
+                    if title == "Outgoing" {
+                        format::amount(sat.unsigned_abs(), unit)
+                    } else {
+                        signed_amount(sat, unit, false)
+                    }
+                });
+                label.set_text(text.as_deref().unwrap_or(MISSING));
+                label.set_tooltip_text(text.as_deref());
+                label.set_css_classes(&[
+                    "ledger-number",
+                    class,
+                    if text.is_some() {
+                        "ledger-has-number"
+                    } else {
+                        "ledger-muted"
+                    },
+                ]);
+            },
+        );
+    }
+}
+
+/// Each factory allocates widgets for visible cells and reuses them as the
+/// table scrolls. Its indexed rows share the original transaction data.
+fn column(
+    table: &gtk::ColumnView,
+    rows: &Rc<[Transaction]>,
+    title: &str,
+    width: Option<i32>,
+    class: &'static str,
+    numeric: bool,
+    bind: impl Fn(&gtk::Label, &Transaction) + 'static,
+) {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(move |_, object| {
+        let item = object
+            .downcast_ref::<gtk::ListItem>()
+            .expect("ledger list item");
+        let text = label("", class);
+        text.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        text.set_xalign(if numeric { 1.0 } else { 0.0 });
+        if class == "ledger-status" {
+            text.set_halign(gtk::Align::Start);
+        }
+        item.set_child(Some(&text));
+    });
+    let rows = rows.clone();
+    factory.connect_bind(move |_, object| {
+        let item = object
+            .downcast_ref::<gtk::ListItem>()
+            .expect("ledger list item");
+        let label = item
+            .child()
+            .and_downcast::<gtk::Label>()
+            .expect("ledger cell");
+        let row = item
+            .item()
+            .and_downcast::<glib::BoxedAnyObject>()
+            .expect("ledger row");
+        bind(&label, &rows[row.borrow::<Row>().index]);
+    });
+    let column = gtk::ColumnViewColumn::new(Some(title), Some(factory));
+    if let Some(width) = width {
+        column.set_fixed_width(width);
+    } else {
+        column.set_fixed_width(104);
+        column.set_expand(true);
+    }
+    table.append_column(&column);
+}
+
+/// GTK draws the headings as labels inside buttons and exposes no x-alignment
+/// property on the columns. Keep the three figure headings aligned with values.
+fn align_amount_headers(table: &gtk::ColumnView) {
+    let mut button = table.first_child().and_then(|header| header.first_child());
+    for index in 0..6 {
+        let Some(current) = button else { break };
+        if index >= 3
+            && let Some(label) = current
+                .first_child()
+                .and_then(|content| content.first_child())
+                .and_downcast::<gtk::Label>()
+        {
+            label.set_hexpand(true);
+            label.set_xalign(1.0);
+        }
+        button = current.next_sibling();
+    }
+}
+
+fn outgoing(tx: &Transaction) -> Option<i64> {
+    (tx.amount < 0 || tx.amount == 0 && matches!(tx.direction.as_str(), "outgoing" | "internal"))
+        .then_some(tx.amount)
+}
+
+fn incoming(tx: &Transaction) -> Option<i64> {
+    (tx.amount > 0 || tx.amount == 0 && tx.direction == "incoming").then_some(tx.amount)
+}

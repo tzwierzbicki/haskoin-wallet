@@ -1,15 +1,17 @@
 # The GUI
 
-The desktop app in `gui/`: Rust, GTK4, libadwaita. `gui/` is a Cargo
-workspace with one crate for each prototype (`prototype1/`, …). The decisions
-they share are in `gui/design.md`; each one's look is in its `README.md`. The
-prototypes show invented data (`src/mock.rs`) and do not run `hw`.
+See `gui/README.md` for the desktop app and an isolated launch, and
+`gui/design.md` for the split between `hw-client` and `hw-gui`. Only the
+three prototypes use invented data and never run `hw`.
 
 ## Checks
 
 - In `gui/`, before a commit: `cargo fmt --check`, `cargo clippy --all-targets
   -- -D warnings` and `cargo test`. They cover every crate of the workspace.
   `haskell-format` and `haskell-dev` do not see `gui/`.
+- When restoring the ledger selection, downcast each filtered item.
+  `FilterListModel` declares a generic item type. Iterating directly as
+  `BoxedAnyObject` panics on a unit change or refresh with a selection.
 
 ## Seeing the screens
 

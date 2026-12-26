@@ -1,0 +1,238 @@
+//! The window owns the actions. A worker sends plain Rust data back to GTK.
+
+use std::{cell::RefCell, rc::Rc};
+
+use adw::prelude::*;
+use gtk::{
+    Orientation::{Horizontal, Vertical},
+    gio, glib,
+};
+use hw_client::Client;
+
+use crate::{
+    format::Unit,
+    screens::{self, ledger, overview},
+    state::{Effect, Message, State},
+};
+
+struct App {
+    state: RefCell<State>,
+    split: adw::OverlaySplitView,
+    page: adw::Bin,
+    register: RefCell<Option<ledger::Register>>,
+    identity: adw::Bin,
+    refresh: gio::SimpleAction,
+    spinner: gtk::Spinner,
+    error: adw::Banner,
+    units: adw::ToggleGroup,
+    status: gtk::Label,
+}
+
+pub fn open(application: &adw::Application) {
+    let window = adw::ApplicationWindow::builder()
+        .application(application)
+        .title("Haskoin Wallet")
+        .default_width(1360)
+        .default_height(870)
+        .width_request(640)
+        .height_request(480)
+        .build();
+    let page = adw::Bin::new();
+    let split = adw::OverlaySplitView::builder()
+        .content(&page)
+        .min_sidebar_width(232.0)
+        .max_sidebar_width(232.0)
+        .vexpand(true)
+        .build();
+    let app = Rc::new(App {
+        state: RefCell::default(),
+        page,
+        register: RefCell::default(),
+        split,
+        identity: adw::Bin::new(),
+        refresh: gio::SimpleAction::new("refresh", None),
+        spinner: gtk::Spinner::new(),
+        error: adw::Banner::new(""),
+        units: adw::ToggleGroup::new(),
+        status: screens::flexible("Read only  ·  Local wallet data", "caption"),
+    });
+    app.actions(&window);
+    application.set_accels_for_action("win.refresh", &["F5", "<Control>r"]);
+    application.set_accels_for_action("win.overview", &["<Alt>Left"]);
+    let root = gtk::Box::new(Vertical, 0);
+    root.append(&app.header(&window));
+    root.append(&app.error);
+    root.append(&app.split);
+    root.append(&app.footer());
+    window.set_content(Some(&root));
+    app.page.set_child(Some(&screens::status(
+        "Reading portfolio",
+        "",
+        "folder-open-symbolic",
+    )));
+    app.dispatch(Message::Refresh);
+    window.present();
+}
+
+impl App {
+    fn actions(self: &Rc<Self>, window: &adw::ApplicationWindow) {
+        let weak = Rc::downgrade(self);
+        self.refresh.connect_activate(move |_, _| {
+            if let Some(app) = weak.upgrade() {
+                app.dispatch(Message::Refresh);
+            }
+        });
+        window.add_action(&self.refresh);
+        let overview = gio::SimpleAction::new("overview", None);
+        let app = self.clone();
+        overview.connect_activate(move |_, _| app.dispatch(Message::Overview));
+        window.add_action(&overview);
+        let open = gio::SimpleAction::new("network", Some(glib::VariantTy::STRING));
+        let app = self.clone();
+        open.connect_activate(move |_, target| {
+            if let Some(network) = target.and_then(|t| t.str()) {
+                app.dispatch(Message::Open(network.into()));
+            }
+        });
+        window.add_action(&open);
+    }
+
+    fn header(&self, window: &adw::ApplicationWindow) -> adw::HeaderBar {
+        let bar = adw::HeaderBar::builder()
+            .css_classes(["masthead", "flat"])
+            .title_widget(&gtk::Box::new(Horizontal, 0))
+            .build();
+        let toggle = gtk::Button::builder()
+            .icon_name("sidebar-show-symbolic")
+            .visible(false)
+            .tooltip_text("Show navigation")
+            .build();
+        let split = self.split.clone();
+        toggle.connect_clicked(move |_| split.set_show_sidebar(!split.shows_sidebar()));
+        bar.pack_start(&toggle);
+        bar.pack_start(&screens::brand());
+        bar.pack_start(&self.identity);
+        let refresh = gtk::Button::builder()
+            .action_name("win.refresh")
+            .tooltip_text("Read local data again (F5)")
+            .css_classes(["refresh"])
+            .child(
+                &adw::ButtonContent::builder()
+                    .label("Refresh")
+                    .icon_name("view-refresh-symbolic")
+                    .build(),
+            )
+            .build();
+        bar.pack_end(&refresh);
+        bar.pack_end(&self.spinner);
+        for (size, compact) in [(940, false), (720, true)] {
+            let rule = adw::Breakpoint::new(
+                adw::BreakpointCondition::parse(&format!("max-width: {size}sp")).unwrap(),
+            );
+            rule.add_setter(&self.split, "collapsed", Some(&true.to_value()));
+            rule.add_setter(&self.split, "show-sidebar", Some(&false.to_value()));
+            rule.add_setter(&toggle, "visible", Some(&true.to_value()));
+            if compact {
+                rule.add_setter(&self.identity, "visible", Some(&false.to_value()));
+            }
+            window.add_breakpoint(rule);
+        }
+        bar
+    }
+
+    fn footer(self: &Rc<Self>) -> gtk::Box {
+        let footer = gtk::Box::new(Horizontal, 10);
+        footer.add_css_class("status-strip");
+        footer.append(&gtk::Image::from_icon_name("changes-prevent-symbolic"));
+        footer.append(&self.status);
+        footer.append(&screens::label("Unit", "caption"));
+        for name in ["Coin", "bit", "sat"] {
+            self.units.add(adw::Toggle::builder().label(name).build());
+        }
+        let app = Rc::downgrade(self);
+        self.units.connect_active_notify(move |units| {
+            if let Some(app) = app.upgrade()
+                && let Some(&unit) = [Unit::Coin, Unit::Bit, Unit::Sat].get(units.active() as usize)
+            {
+                app.dispatch(Message::Unit(unit));
+            }
+        });
+        footer.append(&self.units);
+        footer
+    }
+
+    fn dispatch(self: &Rc<Self>, message: Message) {
+        if matches!(message, Message::Open(_) | Message::Overview) && self.split.is_collapsed() {
+            self.split.set_show_sidebar(false);
+        }
+        let effect = self.state.borrow_mut().update(message);
+        match effect {
+            Effect::None => (),
+            Effect::Render => self.render(),
+            Effect::Load(request) => {
+                let weak = Rc::downgrade(self);
+                glib::spawn_future_local(async move {
+                    let result = gio::spawn_blocking(move || request.run(&Client::new("hw")))
+                        .await
+                        .map_err(|_| "The wallet reader stopped.".to_owned())
+                        .and_then(|result| result.map_err(|error| error.to_string()));
+                    if let Some(app) = weak.upgrade() {
+                        app.dispatch(Message::Loaded(result));
+                    }
+                });
+            }
+        }
+        let state = self.state.borrow();
+        self.refresh.set_enabled(!state.busy);
+        self.spinner.set_spinning(state.busy);
+        self.units
+            .set_sensitive(!state.busy && state.snapshot.is_some());
+        if let Some(sidebar) = self.split.sidebar() {
+            sidebar.set_sensitive(!state.busy);
+        }
+        if let Some(error) = &state.error {
+            self.error
+                .set_title(&format!("{error} Showing the previous data."));
+        }
+        self.error
+            .set_revealed(state.error.is_some() && state.snapshot.is_some());
+    }
+
+    fn render(&self) {
+        let state = self.state.borrow();
+        let Some(snapshot) = &state.snapshot else {
+            let reason = state.error.as_deref().unwrap_or_default();
+            self.page.set_child(Some(&screens::status(
+                "Could not read the wallet",
+                &format!(
+                    "{reason}\nCheck that hw is installed and configured, then select Refresh."
+                ),
+                "dialog-warning-symbolic",
+            )));
+            return;
+        };
+        let unit = state.display_unit();
+        self.identity
+            .set_child(state.active().map(screens::identity).as_ref());
+        self.split.set_sidebar(Some(&overview::navigation(&state)));
+        let caption = state
+            .active()
+            .map(|p| format!("Read only  ·  wallet{}  ·  {}", p.wallet, p.name))
+            .unwrap_or_else(|| "Read only  ·  Local wallet data".to_owned());
+        self.status.set_text(&caption);
+        self.status.set_tooltip_text(Some(&caption));
+        let previous = self.register.take();
+        let page = match &snapshot.ledger {
+            Some(ledger) => {
+                let (widget, register) =
+                    ledger::view(&ledger.network, unit, ledger.rows.clone(), previous);
+                self.register.replace(Some(register));
+                widget
+            }
+            None => overview::view(&snapshot.overview, unit),
+        };
+        self.page.set_child(Some(&page));
+        drop(state);
+        self.units.set_active(unit as u32);
+    }
+}

@@ -1,0 +1,11 @@
+[package]
+name = "hw-client"
+version = "0.1.0"
+description = "Typed client for the JSON interface of hw"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

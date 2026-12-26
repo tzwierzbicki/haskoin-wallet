@@ -1,0 +1,12 @@
+[package]
+name = "hw-gui"
+version = "0.1.0"
+description = "Haskoin Wallet desktop application"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hw-client = { path = "../hw-client" }
+adw.workspace = true
+gtk.workspace = true

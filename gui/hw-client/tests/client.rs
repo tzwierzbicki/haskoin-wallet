@@ -1,0 +1,232 @@
+#![cfg(unix)]
+
+mod support;
+
+use hw_client::{Client, Error};
+use std::io;
+use support::FakeHw;
+
+const CONFIG_ARGS: &str = "showconfig --unit --portfolio --json";
+const PORTFOLIOS_ARGS: &str = "portfolios --json";
+const ACTIVE_ARGS: &str = "showconfig --portfolio --json";
+const TXS_ARGS: &str = "txs --network btc --json";
+const PENDING_ARGS: &str = "pendingtxs --network btc --json";
+
+const ACTIVE: &str =
+    r#"{"type":"showconfig","settings":[],"activeportfolio":{"wallet":1,"portfolio":2}}"#;
+const CONFIG: &str = r#"{
+  "type":"showconfig",
+  "settings":[{"key":"unit","value":"sat"}],
+  "activeportfolio":{"wallet":1,"portfolio":2}
+}"#;
+
+#[test]
+fn a_wallet_with_no_portfolios_still_reports_its_unit() {
+    let fake = FakeHw::serving(&[
+        (
+            CONFIG_ARGS,
+            r#"{"type":"showconfig","settings":[{"key":"unit","value":"bit"}],"activeportfolio":null}"#,
+            0,
+        ),
+        (
+            PORTFOLIOS_ARGS,
+            r#"{"type":"portfolios","portfolios":[]}"#,
+            0,
+        ),
+    ]);
+
+    let overview = fake.client().overview().unwrap();
+    assert_eq!(overview.unit, "bit");
+    assert!(overview.portfolios.is_empty());
+}
+
+#[test]
+fn a_never_synced_network_and_a_synced_zero_balance_stay_distinct() {
+    let portfolios = r#"{
+      "type":"portfolios",
+      "portfolios":[{
+        "wallet":1,"portfolio":2,"name":"portfolio2","description":"Test","active":true,
+        "networks":[
+          {"network":"btc","synced":false,"addresses":1,
+           "balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}},
+          {"network":"bch","synced":true,"addresses":0,
+           "balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}
+        ]
+      }]
+    }"#;
+    let fake = FakeHw::serving(&[(CONFIG_ARGS, CONFIG, 0), (PORTFOLIOS_ARGS, portfolios, 0)]);
+
+    let overview = fake.client().overview().unwrap();
+    assert_eq!(overview.unit, "sat");
+    let [portfolio] = overview.portfolios.as_slice() else {
+        panic!("Expected one portfolio");
+    };
+    assert_eq!((portfolio.wallet, portfolio.portfolio), (1, 2));
+    assert_eq!(portfolio.description, "Test");
+    let [btc, bch] = portfolio.networks.as_slice() else {
+        panic!("Expected two networks");
+    };
+    assert_eq!(
+        (&*btc.network, btc.synced, btc.addresses),
+        ("btc", false, 1)
+    );
+    assert_eq!((&*bch.network, bch.synced, bch.addresses), ("bch", true, 0));
+    assert_eq!(bch.balance.total, 0);
+}
+
+#[test]
+fn pending_rows_stay_in_scope_and_history_keeps_the_order_from_hw() {
+    let history = r#"{
+      "type":"txs",
+      "groups":[{"wallet":1,"portfolio":2,"network":"btc","synced":true,"txs":[
+        {"network":"btc","type":"outgoing","amount":-400,"txid":"spend","label":"Test spend",
+         "time":null,"confirmations":0,"dead":false,"pending":null,"fee":100,"size":200,
+         "tags":[{"name":"example","color":null}],"balance":600},
+        {"network":"btc","type":"incoming","amount":1000,"txid":"funding","label":"",
+         "time":"2026-01-01T10:00:00Z","confirmations":2,"dead":false,"pending":null,
+         "fee":60,"size":120,"tags":[],"balance":1000}
+      ]}]
+    }"#;
+    let waiting = r#"{"network":"btc","type":"outgoing","amount":-200,"txid":null,
+      "label":"Test draft","time":null,"confirmations":0,"dead":false,"fee":50,"size":100,
+      "tags":[],"pending":{"nosighash":"draft","signed":false,"online":false,
+      "conflicted":false,"created":null}}"#;
+    let pending = format!(
+        r#"{{"type":"pendingtxs","txs":[
+          {{"wallet":1,"portfolio":5,"network":"btc","tx":{waiting}}},
+          {{"wallet":1,"portfolio":2,"network":"btc","tx":{waiting}}},
+          {{"wallet":2,"portfolio":2,"network":"btc","tx":{waiting}}}
+        ]}}"#
+    );
+    let fake = FakeHw::serving(&[
+        (ACTIVE_ARGS, ACTIVE, 0),
+        (TXS_ARGS, history, 0),
+        (PENDING_ARGS, &pending, 0),
+    ]);
+
+    let rows = fake.client().transactions(1, 2, "btc").unwrap();
+    let [draft, spend, funding] = rows.as_slice() else {
+        panic!("Expected one pending and two history rows");
+    };
+    assert_eq!(draft.pending.as_ref().unwrap().nosighash, "draft");
+    assert_eq!((draft.txid.as_deref(), draft.balance), (None, None));
+    assert_eq!((spend.txid.as_deref(), spend.amount), (Some("spend"), -400));
+    assert_eq!(spend.direction, "outgoing");
+    assert_eq!(spend.tags[0].name, "example");
+    // 1000 sat received minus 400 sat spent = 600 sat left.
+    assert_eq!(spend.balance, Some(600));
+    assert_eq!(funding.txid.as_deref(), Some("funding"));
+    assert_eq!(funding.time.as_deref(), Some("2026-01-01T10:00:00Z"));
+}
+
+#[test]
+fn a_history_group_from_another_portfolio_is_rejected_even_when_empty() {
+    let fake = FakeHw::serving(&[
+        (ACTIVE_ARGS, ACTIVE, 0),
+        (
+            TXS_ARGS,
+            r#"{"type":"txs","groups":[{"wallet":1,"portfolio":3,"network":"btc","txs":[]}]}"#,
+            0,
+        ),
+    ]);
+
+    assert!(matches!(
+        fake.client().transactions(1, 2, "btc"),
+        Err(Error::InvalidResponse { command: "txs" })
+    ));
+}
+
+#[test]
+fn empty_results_are_rejected_after_the_active_portfolio_changes() {
+    let fake = FakeHw::new(
+        r#"
+case "$*" in
+  'showconfig --portfolio --json')
+    portfolio=2
+    if test -f "$0.changed"; then portfolio=3; fi
+    printf '{"type":"showconfig","settings":[],"activeportfolio":{"wallet":1,"portfolio":%s}}\n' "$portfolio";;
+  'txs --network btc --json')
+    printf '%s\n' '{"type":"txs","groups":[]}';;
+  'pendingtxs --network btc --json')
+    touch "$0.changed"
+    printf '%s\n' '{"type":"pendingtxs","txs":[]}';;
+  *) exit 91;;
+esac
+"#,
+    );
+
+    assert!(matches!(
+        fake.client().transactions(1, 2, "btc"),
+        Err(Error::ActivePortfolioChanged)
+    ));
+}
+
+#[test]
+fn a_nonzero_exit_cannot_turn_valid_json_into_a_success() {
+    let fake = FakeHw::serving(&[(CONFIG_ARGS, CONFIG, 2)]);
+
+    assert!(matches!(
+        fake.client().overview(),
+        Err(Error::Exit {
+            command: "showconfig",
+            code: Some(2),
+        })
+    ));
+}
+
+#[test]
+fn a_failed_command_reports_a_safe_error() {
+    let fake = FakeHw::new(
+        r#"
+printf '%s\n' 'stderr fixture details' >&2
+printf '%s\n' '{"type":"error","error":"JSON fixture details"}'
+exit 1
+"#,
+    );
+
+    let error = fake.client().overview().unwrap_err();
+    assert_eq!(error.to_string(), "hw showconfig reported an error.");
+    assert_eq!(format!("{error:?}"), "Command { command: \"showconfig\" }");
+}
+
+#[test]
+fn a_missing_active_portfolio_field_is_distinct_from_explicit_null() {
+    let fake = FakeHw::serving(&[(
+        CONFIG_ARGS,
+        r#"{"type":"showconfig","settings":[{"key":"unit","value":"sat"}]}"#,
+        0,
+    )]);
+
+    assert!(matches!(
+        fake.client().overview(),
+        Err(Error::InvalidResponse {
+            command: "showconfig"
+        })
+    ));
+}
+
+#[test]
+fn empty_stdout_is_a_response_error_on_successful_exit() {
+    let fake = FakeHw::new("exit 0");
+
+    assert!(matches!(
+        fake.client().overview(),
+        Err(Error::InvalidResponse {
+            command: "showconfig"
+        })
+    ));
+}
+
+#[test]
+fn a_missing_executable_is_a_process_error() {
+    let fake = FakeHw::new("exit 0");
+    let client = Client::new(fake.directory.join("missing"));
+
+    assert!(matches!(
+        client.overview(),
+        Err(Error::Process {
+            command: "showconfig",
+            kind: io::ErrorKind::NotFound,
+        })
+    ));
+}

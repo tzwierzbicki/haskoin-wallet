@@ -1,9 +1,9 @@
-# The GUI of hw: design
+# Haskoin Wallet desktop design
 
-Status: draft, at the prototype stage (December 2026). This page records the
-decisions about the desktop app of `hw` and the reasons for them. The
-prototypes in this folder show the screens with invented data: they do not
-run `hw` yet.
+The [desktop app](README.md) has reached its first read-only milestone.
+[Prototype 3](prototype3/README.md) is the visual reference. Each prototype
+keeps its own demonstration data. The application uses the JSON answers of
+`hw` and has no dependency on the prototypes.
 
 ## What the GUI is
 
@@ -14,42 +14,85 @@ incoming, outgoing), so that the manual, the command line and the GUI agree.
 
 It runs on Linux only: `hw` builds only on Unix, and the GUI needs `hw`.
 
-## The GUI runs `hw`; it does not link its library
+## Language and toolkit
 
-The GUI is a separate program. It runs `hw` as a child process and reads its
-answers in JSON (`--json`). It never imports a Haskell module of `hw`.
+Keep the wallet in Haskell and build the desktop client in Rust with
+[gtk4-rs](https://gtk-rs.org/) and libadwaita. The two programs can evolve
+and build independently. A change to haskoin-core reaches the GUI only if
+it affects the observable behaviour of `hw`.
+
+Rust gives the desktop code typed messages, GTK list models and typed
+JSON decoding with Serde. Haskell already holds the wallet rules and their
+tests. Linking directly to the library would tie the GUI to its internal
+types and require a second path through command validation. The extra cost
+of this choice is a Rust toolchain, separate checks and an explicit
+agreement on JSON fields and errors.
+
+## The boundary with hw
 
 ```
-┌──────────────────────┐   arguments, secrets on stdin   ┌───────────────┐
-│ GUI (Rust, GTK4,     │ ───────────────────────────────▶│ hw --json     │
-│ libadwaita)          │ ◀───────────────────────────────│ database,     │
-│ screens, no wallet   │   JSON answers, questions,      │ keys, store,  │
-│ rules                │   progress                      │ all the rules │
-└──────────────────────┘                                 └───────────────┘
+GTK window  →  application state  →  hw-client  →  hw --json
+            ←  complete result    ←  typed data ←  stdout and exit status
 ```
 
-Why:
+Only `hw` opens the wallet database, handles keys and contacts services.
+It decides spendability, transaction order, running balances and payment
+rules. The desktop app owns presentation, search, selection and navigation.
+Amounts stay in integer satoshis until display. No screen calculates a
+balance from the transactions that happen to match a search.
 
-- **The rules stay in one place.** The rules of payments, tag locks,
-  refusals and backups are in `hw` and in its tests. A GUI that called the
-  library could skip a check, or copy it and drift from it.
-- **It is the safest choice for the user.** One program touches the keys,
-  the database and the server. The GUI holds a secret only while it passes
-  it to `hw` on stdin, and never writes it anywhere.
-- **The interface exists.** Every command takes `--json`. Every failure exits
-  with code 1 and says why in its JSON answer. The GUI is a script of `hw`
-  like any other.
-- **The toolkit is free.** The GUI can use the best toolkit for Linux, in the
-  language that suits it best, whatever `hw` is written in.
+The client starts commands directly with separate arguments and closed
+standard input. It checks the exit status, response type, required fields
+and requested scope. Errors shown in the UI exclude raw process output.
+A command can fail before it writes JSON. A future sync can exit with a
+partial result that still contains useful data, so it needs its own
+handling. The current reader accepts only complete successful reads.
 
-What we reject: a GUI in Haskell that imports the modules of `hw`. It would
-couple the GUI to the inner structure of `hw`, and the bindings of GTK4 for
-Haskell are weak (see below).
+## Application structure
 
-## What `hw` needs before the GUI can run it
+- [hw-client](hw-client/src/lib.rs) has no GTK dependency. Its blocking
+  methods own the command arguments and response validation. The wire
+  types consume just the fields the desktop app needs.
+- [State](wallet/src/state.rs) accepts messages and decides when to read
+  or redraw. A request describes the wallet, portfolio and network to read.
+- [The window](wallet/src/application.rs) runs one request at a time on
+  a worker and applies its result on the GTK thread. A failed refresh
+  preserves the previous view and shows a warning. A successful refresh
+  replaces the overview and ledger together.
+- [Screens](wallet/src/screens/) render the state. The overview keeps
+  networks separate. The ledger uses a searchable GTK column view and a
+  fixed 340sp inspector. In a narrow window the inspector and navigation
+  slide over the page. Keyboard shortcuts and the unit selector remain
+  available. [Formatting](wallet/src/format.rs) is independent of GTK.
 
-The prototype does not need these. The real GUI does. Each is a change to
-`hw`, with its own design, tests and manual pages.
+## Current read path
+
+Read the unit and active portfolio with `showconfig --unit --portfolio`,
+then read `portfolios`. Treat an empty wallet, a network that has never
+synced and a known zero balance as distinct states. A user can open the
+ledger for a synced network of the active portfolio. Refresh repeats these
+reads. No sync runs automatically.
+
+Read `txs` and `pendingtxs` for one network. The latter can include other
+portfolios. Match the wallet number, portfolio number and network before
+showing a pending row. Show pending entries first and preserve the order
+within each listing. Restore selection by unsigned hash or transaction ID.
+
+Each command reads its own snapshot. Check the active portfolio before
+and after reading the ledger and validate the scope of each history
+group. If the portfolio changed before a refresh, return to its overview.
+If a change is detected during the read, reject the result. These checks
+cannot detect every intervening write. A coherent snapshot across all
+reads would require support in `hw`.
+
+The first version loads the complete ledger into memory. Measure large
+histories before adding pagination. If the GUI reads only part of a history,
+make that coverage explicit in search results, totals and charts.
+
+## Backend work for later milestones
+
+The current reader can use serial commands while the wallet dependencies
+change. The following items concern future screens and interactive work.
 
 1. **Reads during a sync.** Every command of `hw` takes the write lock of the
    database for its whole run, reads too (`runDB`). A sync keeps the lock
@@ -80,16 +123,16 @@ The prototype does not need these. The real GUI does. Each is a change to
    `hw indexerstatus` gives. The GUI then knows whether to wait again, to
    show the progress or to show an error.
 
-Secrets need no change: `hw` reads them on stdin, one line each, and that
-works through a pipe.
+The current GUI accepts no secrets. Future signing work must keep secrets
+out of arguments and logs and use the standard input of `hw`.
 
 ## How the GUI learns that the wallet changed
 
 `hw` runs, answers and exits, so it always reads the state of the moment.
-The GUI stays open: it must learn that a payment came in, without a sync
+The GUI stays open. In a later milestone it should learn that a payment came in, without a sync
 every few seconds.
 
-Decided:
+The planned behaviour is as follows.
 
 - **The sync stays as it is.** It compares states: `hw` asks the balances of
   all its addresses and looks closer at those that changed. A sync repairs
@@ -155,55 +198,6 @@ What we reject:
   knows the only wallet that it serves.
 - An indexer that runs `hw sync` itself: see the circle above.
 
-## Language and toolkit
-
-Rust, with [gtk4-rs](https://gtk-rs.org/) and libadwaita, the toolkit and
-the style of GNOME. Ubuntu 26.04 has GTK 4.22 and libadwaita 1.9.
-
-- **The bindings are the best after C.** The GTK team keeps gtk4-rs, it has
-  a tutorial book, and many recent GNOME apps use it.
-- **The screens are mostly lists**: transactions, coins, addresses, contacts.
-  The list widgets of GTK4 need an object type for each row, which Rust
-  makes easy and Haskell makes clumsy.
-- **The JSON maps to types.** With `serde`, each answer of `hw` becomes a
-  Rust enum with fields, as Aeson does in Haskell.
-- **The language keeps the programs apart.** Rust code cannot import the
-  Haskell library, even by mistake.
-
-The cost: a second toolchain (`cargo`, `rustfmt`, `clippy`) and a CI job of
-its own, since the shared workflow of jprupp/tools is for Haskell.
-
-What we reject:
-
-- Haskell with gi-gtk4: the bindings are generated, with the C reference as
-  their documentation. gi-adwaita is not in the Stackage snapshot, and the
-  one declarative wrapper is for GTK3 and no longer kept.
-- Python with PyGObject: too weakly typed for a wallet.
-- C or Vala: not memory safe, and Vala has a small community.
-- Qt: it suits an app for several systems. On Linux only, GTK4 and
-  libadwaita fit the GNOME desktop better.
-
-## The structure of the program
-
-Each prototype starts the structure that the real GUI keeps. The views
-stay; the invented data gives way to the answers of `hw`. The paths below
-are in the folder of a prototype.
-
-- `src/model.rs`: the data the screens show, as plain types. Later, the
-  types of the JSON answers of `hw`. Pure code.
-- `src/format.rs`: amounts in each unit, times, short ids. Pure code, with
-  unit tests.
-- `src/mock.rs`: the invented data of the prototype. The client of `hw`
-  takes its place.
-- `src/ui/`: one module for each screen, and `widgets.rs` for the parts they
-  share (an amount, a tag, the logo, a QR code, a chart).
-- `src/style.css`: the style of the app, on top of libadwaita, and
-  `src/style-dark.css`, the colours of the dark style.
-
-Later, `src/hw/` holds the client of `hw`: it runs a command, passes the
-secrets on stdin, reads the questions and the progress, and decodes the
-answer. It is the only IO part that touches `hw`, and it stays small.
-
 ## The prototypes
 
 Each prototype is a crate of the Cargo workspace in this folder, with
@@ -222,7 +216,7 @@ Each one's `README.md` describes its look and its screens.
 
 ## Open questions
 
-- The name of the app and its application id. The prototypes use
+- The final name and application ID. The app uses `com.haskoin.Wallet`. The prototypes use
   "Haskoin Wallet" and `com.haskoin.Wallet.PrototypeN` as working choices:
   each prototype has its own id, so they can run at the same time.
 - Whether the GUI lives in this repository for good, and how it is packaged
