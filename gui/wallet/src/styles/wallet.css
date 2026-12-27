@@ -35,6 +35,7 @@ windowcontrols button { border-radius: 100%; }
 .title-1, .title-3, .heading { font-weight: 700; }
 .masthead, .masthead:backdrop {
   background: var(--rail);
+  border-bottom: 1px solid var(--hairline);
   color: #fff;
   padding: 6px 12px;
   min-height: 48px;
