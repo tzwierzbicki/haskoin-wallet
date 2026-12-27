@@ -17,6 +17,10 @@ three prototypes use invented data and never run `hw`.
   The flag alone left focus outside the table after closing details too.
 - The GTK checks run separately on a private display. See the Development
   section of `gui/README.md`. The copy tests write to the display clipboard.
+- A startup abort in `g_variant_new_signature` can come from an exported
+  window action. Check its parameter type with `Variant::is_signature`.
+  GVariant accepts `Option<String>` (`ms`), but D-Bus rejects it when
+  `org.gtk.Actions.DescribeAll` runs. Direct button tests miss this.
 - For the GUI memory peak on Linux, read `VmHWM` in the GUI process's
   `/proc/self/status` after opening and refreshing. External `time -v`
   can report the larger peak of the child `hw`. Measure that command alone.

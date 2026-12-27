@@ -73,11 +73,13 @@ pub fn tags(tx: &Transaction) -> impl Iterator<Item = &str> {
         .map(|tag| tag.name.as_str())
 }
 
+// GTK exports window actions over D-Bus. GVariant's optional strings
+// aren't valid D-Bus types, so an empty string denotes an absent ID.
 #[derive(glib::Variant)]
 pub struct Link {
     pub network: String,
-    draft: Option<String>,
-    txid: Option<String>,
+    draft: String,
+    txid: String,
     untagged: bool,
 }
 
@@ -90,8 +92,13 @@ impl Entry {
     pub fn link(&self, untagged: bool) -> Link {
         Link {
             network: self.network.clone(),
-            draft: self.tx.pending.as_ref().map(|p| p.nosighash.clone()),
-            txid: self.tx.txid.clone(),
+            draft: self
+                .tx
+                .pending
+                .as_ref()
+                .map(|p| p.nosighash.clone())
+                .unwrap_or_default(),
+            txid: self.tx.txid.clone().unwrap_or_default(),
             untagged,
         }
     }
@@ -99,10 +106,12 @@ impl Entry {
 
 impl Link {
     pub fn resolve(&self, rows: &[Transaction]) -> Option<Selection> {
+        let draft = (!self.draft.is_empty()).then_some(self.draft.as_str());
+        let txid = (!self.txid.is_empty()).then_some(self.txid.as_str());
         let position = rows
             .iter()
             .filter(|tx| !self.untagged || tags(tx).next().is_none())
-            .position(|tx| matches_payment(tx, self.draft.as_deref(), self.txid.as_deref()))?;
+            .position(|tx| matches_payment(tx, draft, txid))?;
         Some(Selection {
             position: position.try_into().ok()?,
             untagged: self.untagged,
@@ -123,6 +132,16 @@ pub fn matches_payment(tx: &Transaction, draft: Option<&str>, txid: Option<&str>
 mod tests {
     use super::*;
     use crate::test_support::support::ledger_rows;
+    use glib::variant::StaticVariantType;
+
+    #[test]
+    fn the_overview_action_can_be_exported_on_dbus() {
+        let signature = Link::static_variant_type();
+        assert!(
+            glib::Variant::is_signature(signature.as_str()),
+            "{signature}"
+        );
+    }
 
     #[test]
     fn pending_payments_appear_once_and_replaced_rows_stay_out_of_recent_activity() {
