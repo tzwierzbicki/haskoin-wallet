@@ -7,7 +7,6 @@
     "synced": false,
     "accounts": [{"type":"bip84","external":1,"internal":0}],
     "addresses": [{
-      "account": 6,
       "type": "bip84",
       "index": 0,
       "derivation": "/0/0",

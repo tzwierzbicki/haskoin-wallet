@@ -8,7 +8,6 @@
     "accounts": [{"type":"bip44","external":2,"internal":1}],
     "addresses": [
       {
-        "account": 5,
         "type": "bip44",
         "index": 1,
         "derivation": "/0/1",
@@ -21,7 +20,6 @@
         "balance": {"txs":1,"coins":1,"received":2000,"total":2000,"spendable":0,"confirmed":2000,"unconfirmed":0}
       },
       {
-        "account": 5,
         "type": "bip44",
         "index": 0,
         "derivation": "/0/0",
@@ -42,7 +40,6 @@
     "accounts": [{"type":"bip84","external":2,"internal":0}],
     "addresses": [
       {
-        "account": 6,
         "type": "bip84",
         "index": 1,
         "derivation": "/0/1",
@@ -55,7 +52,6 @@
         "balance": {"txs":0,"coins":0,"received":0,"total":0,"spendable":0,"confirmed":0,"unconfirmed":0}
       },
       {
-        "account": 6,
         "type": "bip84",
         "index": 0,
         "derivation": "/0/0",

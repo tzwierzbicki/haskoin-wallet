@@ -35,11 +35,21 @@ GTK window  →  application state  →  hw-client  →  hw --json
             ←  complete result    ←  typed data ←  stdout and exit status
 ```
 
-Only `hw` opens the wallet database, handles keys and contacts services.
-It decides spendability, transaction order, running balances and payment
-rules. The desktop app owns presentation, search, selection and navigation.
+The GUI is a thin client. Only `hw` opens the wallet database, handles
+keys and contacts services. It decides spendability, transaction order,
+running balances and payment rules. If a screen needs a wallet operation
+or calculation that `hw` lacks, add it to `hw` and expose it through JSON.
+The desktop app owns presentation, search, row selection and navigation.
 Amounts stay in integer satoshis until display. No screen calculates a
 balance from the transactions that happen to match a search.
+
+The terminal and the GUI share one active portfolio. The current reader
+follows the selection saved by `hw`. When the GUI gains a switcher, it
+will call `hw switch --wallet W --portfolio P --json` and reload the
+portfolio from `hw`. It will keep no separate preference. Another process
+can switch portfolios while a form is open. For a portfolio-dependent
+write, `hw` must check the intended wallet and portfolio as part of the
+operation, before making any change.
 
 The client starts commands directly with separate arguments and closed
 standard input. It checks the exit status, response type, required fields
@@ -150,10 +160,11 @@ type before publishing them. The type can come last in the JSON. Waiting
 for it in a tagged enum would buffer a second representation of every row.
 
 With 25,000 synthetic transactions and a 40 MiB response, the debug GUI
-peaked at 189 MiB on open and 298 MiB on refresh while retaining the old
-view. The separate `hw` process took about 50 seconds to list the history.
-Replaying the captured response took under a second through first paint.
-Keep one history read for now. Independent pages can see different database
+took 2.34 seconds through first paint on both open and refresh. Its peak
+memory was 192 MiB on open and 300 MiB through refresh while retaining
+the old view. These are medians of three offline runs on private Wayland
+with Cairo. Measured separately, `hw txs` took 1.45 seconds and peaked
+at 170 MiB. Keep one history read. Independent pages can see different database
 states. Any future paging must preserve selection, search scope, totals
 and running balances. Mark partial coverage explicitly.
 

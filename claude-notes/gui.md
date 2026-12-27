@@ -24,6 +24,10 @@ three prototypes use invented data and never run `hw`.
 - For the GUI memory peak on Linux, read `VmHWM` in the GUI process's
   `/proc/self/status` after opening and refreshing. External `time -v`
   can report the larger peak of the child `hw`. Measure that command alone.
+- The local `private-display` helper replaces `HOME`. To benchmark a prepared
+  synthetic wallet, pass `env HOME="$scratch/home"` as the first command
+  after the helper, before the test binary. Put the matching `hw` first on
+  `PATH` so the worker reads the fixture with the intended build.
 - A stale count after switching between empty search results means the
   outer GTK filter emitted no change. Watch its source too, as in
   `ledger/table.rs` (`observe`). The underlying list can change size.
