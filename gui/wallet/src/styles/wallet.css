@@ -49,6 +49,16 @@ windowcontrols button { border-radius: 100%; }
 .status-strip { background: var(--band); border-top: 1px solid var(--hairline); padding: 3px 18px; }
 .status-strip toggle { border-radius: 4px; padding: 0 10px; min-height: 27px; }
 .status-strip toggle:checked { color: var(--accent-color); }
+/* The panels paint over Adwaita's inset dividers. Draw on the ledger
+   side of each edge without changing either sidebar's allocation. */
+overlay-split-view > .sidebar-pane:dir(ltr),
+overlay-split-view > .sidebar-pane.end:dir(rtl) {
+  box-shadow: 1px 0 var(--outline);
+}
+overlay-split-view > .sidebar-pane:dir(rtl),
+overlay-split-view > .sidebar-pane.end:dir(ltr) {
+  box-shadow: -1px 0 var(--outline);
+}
 .sidebar-surface, .navigation { background: var(--panel); }
 .navigation { padding: 0 16px; }
 .navigation .section-name {
