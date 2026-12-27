@@ -36,6 +36,23 @@ first.
 )
 ```
 
+## Open a transaction from the overview
+
+**Recent transactions** shows up to six payments and receipts across
+the active portfolio’s visible, synced networks. Each row gives the
+network, date in UTC, status and signed amount. Select a row to open its
+details in the full ledger. You can also focus a link with Tab and press
+Enter. Alt+Left returns to the overview.
+
+**Needs attention** lists pending payments separately. Open a payment to
+check its status. An online payment may already have reached the network.
+The links only open details.
+
+The untagged count covers the recent rows shown for that network. Open
+the link to see **all** untagged rows in that ledger, starting at the
+first untagged transaction from the overview. Links clear earlier searches
+and filters. If the record has disappeared, refresh the overview.
+
 ## Find out why a balance is unavailable
 
 Bitcoin icons are orange and Bitcoin Cash icons are green. A solid
@@ -121,7 +138,7 @@ is unavailable or does not apply.
 
 The app currently follows the CLI's active portfolio. Setup, portfolio
 switching, syncing, signing and spending remain in `hw`. The app requests
-the full history of one network at a time and keeps it in memory. Reads
+the full history when opening a network ledger and keeps it in memory. Reads
 run in sequence. Each command sees its own database state.
 
 ## Navigate with the keyboard

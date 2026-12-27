@@ -4,6 +4,7 @@
 //! worker thread for these blocking calls. Each call waits for its subprocess
 //! to exit, and a ledger read loads the complete transaction history in memory.
 
+mod activity;
 mod addresses;
 mod holdings;
 mod transaction;
@@ -21,7 +22,7 @@ pub use transaction::{
     OwnInput, OwnOutput, PastGap, Pending, Rival, Spender, Tag, Transaction,
 };
 pub use wire::{Balance, Network, Portfolio, PortfolioRef};
-use wire::{Failure, History, Reply};
+use wire::{Failure, Reply};
 
 /// A wallet read that could not be completed. Its details are safe to display.
 #[derive(Debug)]
@@ -133,72 +134,6 @@ impl Client {
             unit: unit.to_owned(),
             portfolios,
         })
-    }
-
-    /// Read the requested active portfolio's pending rows followed by its
-    /// transaction history, keeping the order and running balances from `hw`.
-    /// The CLI provides each response independently, so the active portfolio
-    /// is checked on both sides of the two listings.
-    pub fn transactions(
-        &self,
-        wallet: u64,
-        portfolio: u64,
-        network: &str,
-    ) -> Result<Vec<Transaction>, Error> {
-        if !valid_network(network) {
-            return Err(Error::InvalidNetwork);
-        }
-        let requested = PortfolioRef { wallet, portfolio };
-        self.require_active(requested)?;
-
-        let History { kind, groups } = self.run("txs", &["--network", network])?;
-        if kind != "txs" {
-            return Err(Error::InvalidResponse { command: "txs" });
-        }
-        let mut history = Vec::with_capacity(groups.iter().map(|g| g.txs.len()).sum());
-        for group in groups {
-            if group.portfolio != requested || group.network != network || !group.synced {
-                return Err(Error::InvalidResponse { command: "txs" });
-            }
-            for mut row in group.txs {
-                if row.network != network
-                    || row.tx.pending.is_some()
-                    || row.tx.txid.is_none()
-                    || !row.tx.has_valid_outputs()
-                {
-                    return Err(Error::InvalidResponse { command: "txs" });
-                }
-                row.tx.balance = row.balance;
-                history.push(row.tx);
-            }
-        }
-
-        let Reply::PendingTxs { txs } = self.run("pendingtxs", &["--network", network])? else {
-            return Err(Error::InvalidResponse {
-                command: "pendingtxs",
-            });
-        };
-        let mut pending = Vec::new();
-        for row in txs {
-            if row.portfolio != requested || row.network != network {
-                continue;
-            }
-            if row.tx.network != network
-                || row.tx.tx.pending.is_none()
-                || !row.tx.tx.has_valid_outputs()
-            {
-                return Err(Error::InvalidResponse {
-                    command: "pendingtxs",
-                });
-            }
-            pending.push(row.tx.tx);
-        }
-        self.require_active(requested)?;
-        if pending.is_empty() {
-            return Ok(history);
-        }
-        pending.extend(history);
-        Ok(pending)
     }
 
     fn require_active(&self, requested: PortfolioRef) -> Result<(), Error> {

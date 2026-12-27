@@ -7,7 +7,7 @@ mod filters;
 mod footer;
 mod inspector;
 mod navigation;
-mod record;
+pub(super) mod record;
 mod table;
 #[cfg(test)]
 mod tests;
@@ -37,19 +37,25 @@ pub struct Register {
     rows: Arc<[Transaction]>,
 }
 
-// A draft retains its unsigned hash when signed. When a sent payment
-// moves into history, only the signed transaction ID survives.
 fn same_payment(old: &Transaction, new: &Transaction) -> bool {
-    match (&old.pending, &new.pending) {
-        (Some(a), Some(b)) => a.nosighash == b.nosighash,
-        (None, Some(_)) => false,
-        (_, None) => old.txid.is_some() && old.txid == new.txid,
-    }
+    crate::state::activity::matches_payment(
+        new,
+        old.pending.as_ref().map(|p| p.nosighash.as_str()),
+        old.txid.as_deref(),
+    )
 }
 
 impl Register {
-    /// Open the exact pending row requested from a held coin, including
-    /// on a narrow window where the inspector starts folded.
+    /// Only called on a fresh register. The target position belongs to
+    /// the same filter used to resolve the link in the new ledger.
+    pub fn follow(&self, selection: &crate::state::activity::Selection) {
+        if selection.untagged {
+            self.filters.kinds.set_active_name(Some("Untagged"));
+        }
+        self.inspect(selection.position);
+    }
+
+    /// Open the row even when the inspector starts folded.
     pub fn inspect(&self, position: u32) {
         self.sheet.selection.set_selected(position);
         self.sheet.table.add_tick_callback(move |table, _| {

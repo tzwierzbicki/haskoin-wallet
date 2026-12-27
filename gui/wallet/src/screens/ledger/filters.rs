@@ -24,14 +24,7 @@ const KINDS: [(Kind, &str); 5] = [
     (Kind::Untagged, "Untagged"),
 ];
 
-/// A transaction or a contact can categorize a payment. Tags on the
-/// portfolio's addresses group coins and do not affect hw txs --untagged.
-pub(super) fn tags(tx: &Transaction) -> impl Iterator<Item = &str> {
-    tx.tags
-        .iter()
-        .chain(tx.contacts.values().flat_map(|c| &c.tags))
-        .map(|tag| tag.name.as_str())
-}
+pub(super) use crate::state::activity::tags;
 
 struct Query {
     kind: Kind,

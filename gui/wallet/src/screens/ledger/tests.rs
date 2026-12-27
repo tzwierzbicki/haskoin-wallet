@@ -409,3 +409,28 @@ fn a_posted_selection_stays_in_history_when_a_pending_row_has_the_same_id() {
     let (_page, new) = view(&network(), Unit::Sat, refreshed.into(), Some(old));
     assert_eq!(new.sheet.selection.selected(), 1);
 }
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn an_untagged_overview_link_selects_its_receipt_among_untagged_rows() {
+    use crate::state::activity::Entry;
+    let mut rows = ledger_rows().to_vec();
+    let receipt = Entry {
+        network: "btc".into(),
+        tx: rows[3].clone(),
+    };
+    // A newer untagged draft precedes the receipt. The two tagged rows
+    // disappear when the link activates the Untagged filter.
+    rows[0].tags.clear();
+    rows[0].contacts.clear();
+    let selection = receipt.link(true).resolve(&rows).unwrap();
+    let (_page, register) = view(&network(), Unit::Sat, rows.into(), None);
+    register.follow(&selection);
+    assert_eq!(
+        register.filters.kinds.active_name().as_deref(),
+        Some("Untagged")
+    );
+    assert_eq!(register.sheet.selection.n_items(), 2);
+    assert_eq!(register.sheet.selection.selected(), 1);
+    assert_eq!(register.selected().unwrap().label, "Funding");
+}

@@ -1,10 +1,12 @@
 //! Each read publishes one complete page. Switching tabs drops the previous
 //! listing so looking at coins does not keep a large history in memory.
 
+pub mod activity;
 mod addresses;
 pub mod coins;
 
 use crate::format::Unit;
+use activity::{Activity, Link, Selection};
 use coins::Filter;
 use hw_client::{Address, Client, Coin, CoinBalance, Network, Overview, Portfolio, Transaction};
 use std::{collections::BTreeMap, sync::Arc};
@@ -23,8 +25,8 @@ pub struct Snapshot {
 }
 
 pub enum Page {
-    Overview(BTreeMap<String, CoinBalance>),
-    Transactions(Network, Arc<[Transaction]>, Option<u32>),
+    Overview(BTreeMap<String, CoinBalance>, Result<Activity, String>),
+    Transactions(Network, Arc<[Transaction]>, Option<Selection>),
     Coins(Network, Arc<[Coin]>, Filter),
     Addresses(Network, Arc<[Address]>),
 }
@@ -35,6 +37,7 @@ pub enum Message {
     Coins(String, Filter),
     Addresses(String),
     Pending(String),
+    Inspect(Link),
     Overview,
     Unit(Unit),
     Loaded(Result<Snapshot, String>),
@@ -58,6 +61,7 @@ struct Scope {
 enum Tab {
     Transactions,
     Pending(String),
+    Inspect(Link),
     Coins(Filter),
     Addresses,
 }
@@ -77,7 +81,7 @@ impl State {
             Page::Transactions(n, ..) | Page::Coins(n, ..) | Page::Addresses(n, _) => {
                 Some(&n.network)
             }
-            Page::Overview(_) => None,
+            Page::Overview(..) => None,
         }
     }
 
@@ -120,6 +124,9 @@ impl State {
                 return self.start(Some((network, Tab::Coins(filter))));
             }
             Message::Addresses(network) => return self.start(Some((network, Tab::Addresses))),
+            Message::Inspect(link) => {
+                return self.start(Some((link.network.clone(), Tab::Inspect(link))));
+            }
             Message::Pending(hash) => {
                 let Some(network) = self.network() else {
                     return Effect::None;
@@ -166,7 +173,15 @@ impl Request {
             }) {
             scope.read(client, network)?
         } else {
-            Page::Overview(breakdown(client, active)?)
+            let balances = breakdown(client, active)?;
+            let activity = match active.map(|p| Activity::read(client, p)) {
+                None => Ok(Activity::default()),
+                Some(Err(e @ hw_client::Error::ActivePortfolioChanged)) => {
+                    return Err(e.to_string());
+                }
+                Some(result) => result.map_err(|e| e.to_string()),
+            };
+            Page::Overview(balances, activity)
         };
         Ok(Snapshot { overview, page })
     }
@@ -210,9 +225,14 @@ impl Scope {
             .transactions(self.wallet, self.portfolio, &self.network)
             .map_err(|e| e.to_string())?;
         let target = match self.tab {
-            Tab::Pending(hash) => Some(
-                pending_position(&rows, &hash)
+            Tab::Pending(hash) => Some(Selection {
+                position: pending_position(&rows, &hash)
                     .ok_or("The payment is no longer pending. Refresh the coin list.")?,
+                untagged: false,
+            }),
+            Tab::Inspect(link) => Some(
+                link.resolve(&rows)
+                    .ok_or("This transaction is no longer in the list. Refresh the overview.")?,
             ),
             _ => None,
         };
@@ -244,7 +264,7 @@ mod tests {
                 unit: "bit".into(),
                 portfolios: vec![],
             },
-            page: Page::Overview(BTreeMap::new()),
+            page: Page::Overview(BTreeMap::new(), Ok(Activity::default())),
         })));
         state.update(Message::Refresh);
         assert!(matches!(state.update(Message::Refresh), Effect::None));

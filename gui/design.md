@@ -80,6 +80,22 @@ The [client](hw-client/src/holdings.rs) checks that the lock categories
 sum to the unspendable amount. The app checks total and spendable amounts
 against `portfolios` before showing the breakdown.
 
+For [overview activity](wallet/src/state/activity.rs), read the first six
+`txs` rows with `--max 6` on each visible, synced network. A single limit
+across networks could leave out a quieter chain. Skip dead rows and merge
+the heads of the lists by UTC time, keeping each ledger in wallet order.
+Ties follow portfolio order. Missing times sort after known times on other
+chains. Display at most six movements. Count untagged rows only in this
+preview. Read `pendingtxs` once and keep only the active portfolio’s rows
+on these networks. If activity is unavailable, show a warning alongside
+the verified balances. A portfolio switch invalidates the read.
+
+Resolve each link by network and full transaction ID or unsigned hash
+after reading the ledger again. Use a fresh register so a previous search
+cannot hide the target. For an untagged link, find the row within the
+same filter that the register will apply. If the payment disappeared or
+gained a tag, keep the overview visible and ask for a refresh.
+
 Opening **Coins** reads `coins --network NET` in wallet order. Check the
 count, total and spendable amount against the network. Filter by the
 reported lock and spendability. A pending spend and a pending replacement

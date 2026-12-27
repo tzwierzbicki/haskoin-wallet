@@ -202,19 +202,22 @@
   color: var(--accent-color);
 }
 
-.transaction-ledger .ledger-status {
+.transaction-ledger .ledger-status,
+.overview-activity .ledger-status {
   border-radius: 4px;
   font-size: 0.88em;
   font-weight: 650;
   padding: 3px 6px;
 }
 
-.transaction-ledger .ledger-confirmed {
+.transaction-ledger .ledger-confirmed,
+.overview-activity .ledger-status.ledger-confirmed {
   color: var(--accent-color);
   background: color-mix(in srgb, var(--accent-color) 11%, transparent);
 }
 
-.transaction-ledger .ledger-unconfirmed {
+.transaction-ledger .ledger-unconfirmed,
+.overview-activity .ledger-status.ledger-unconfirmed {
   color: var(--muted);
   background: var(--band);
 }

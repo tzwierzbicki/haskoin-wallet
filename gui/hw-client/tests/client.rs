@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+#[path = "client/activity.rs"]
+mod activity;
 #[path = "client/addresses.rs"]
 mod addresses;
 #[path = "client/holdings.rs"]
@@ -158,9 +160,9 @@ case "$*" in
     portfolio=2
     if test -f "$0.changed"; then portfolio=3; fi
     printf '{"type":"showconfig","settings":[],"activeportfolio":{"wallet":1,"portfolio":%s}}\n' "$portfolio";;
-  'txs --network btc --json')
+  'txs --network btc --json'|'txs --network btc --max 3 --json')
     printf '%s\n' '{"type":"txs","groups":[]}';;
-  'pendingtxs --network btc --json')
+  'pendingtxs --network btc --json'|'pendingtxs --json')
     touch "$0.changed"
     printf '%s\n' '{"type":"pendingtxs","txs":[]}';;
   'coins --network btc --json')

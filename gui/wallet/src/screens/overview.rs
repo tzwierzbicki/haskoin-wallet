@@ -1,5 +1,7 @@
 //! Show the balances supplied by hw. An unsynced network has no known total.
 
+mod activity;
+
 use adw::prelude::*;
 use gtk::Orientation::{Horizontal, Vertical};
 use hw_client::{CoinBalance, Network, Overview, Portfolio};
@@ -8,7 +10,7 @@ use std::collections::BTreeMap;
 use super::{flexible, label, network_icon, status};
 use crate::{
     format::{Unit, amount, network_name, unit_name},
-    state::State,
+    state::{State, activity::Activity},
 };
 
 fn icon(network: &str, size: i32) -> gtk::Image {
@@ -92,7 +94,12 @@ fn balance(n: &Network, unit: Unit) -> String {
     }
 }
 
-pub fn view(data: &Overview, balances: &BTreeMap<String, CoinBalance>, unit: Unit) -> gtk::Widget {
+pub fn view(
+    data: &Overview,
+    balances: &BTreeMap<String, CoinBalance>,
+    activity: Result<&Activity, &String>,
+    unit: Unit,
+) -> gtk::Widget {
     if data.portfolios.is_empty() {
         return status(
             "No portfolios yet",
@@ -129,6 +136,19 @@ pub fn view(data: &Overview, balances: &BTreeMap<String, CoinBalance>, unit: Uni
                 fold.add_setter(&row, "orientation", Some(&Vertical.to_value()));
                 fold.add_setter(&row, "homogeneous", Some(&false.to_value()));
                 body.append(&row);
+            }
+            if p.networks.iter().any(|n| n.synced) {
+                match activity {
+                    Ok(data) => body.append(&activity::view(data, unit, &fold)),
+                    Err(reason) => {
+                        let warning = label(
+                            &format!("Activity unavailable. {reason} Select Refresh to try again."),
+                            "notice",
+                        );
+                        warning.set_wrap(true);
+                        body.append(&warning);
+                    }
+                }
             }
         }
         Some(_) => body.append(&label(

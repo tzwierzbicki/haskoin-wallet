@@ -12,7 +12,7 @@ use hw_client::Client;
 use crate::{
     format::Unit,
     screens::{self, ledger, overview},
-    state::{Effect, Message, Page, State, coins::Filter},
+    state::{Effect, Message, Page, State, activity::Link, coins::Filter},
 };
 
 enum Register {
@@ -114,6 +114,15 @@ impl App {
             window.add_action(&action);
         }
 
+        let inspect = gio::SimpleAction::new("activity", Some(&Link::static_variant_type()));
+        let app = self.clone();
+        inspect.connect_activate(move |_, target| {
+            if let Some(link) = target.and_then(|t| t.get::<Link>()) {
+                app.dispatch(Message::Inspect(link));
+            }
+        });
+        window.add_action(&inspect);
+
         let coins =
             gio::SimpleAction::new("coins", Some(&<(String, String)>::static_variant_type()));
         let app = self.clone();
@@ -191,7 +200,11 @@ impl App {
     fn dispatch(self: &Rc<Self>, message: Message) {
         if matches!(
             message,
-            Message::Open(_) | Message::Overview | Message::Coins(..) | Message::Addresses(_)
+            Message::Open(_)
+                | Message::Inspect(_)
+                | Message::Overview
+                | Message::Coins(..)
+                | Message::Addresses(_)
         ) && self.split.is_collapsed()
         {
             self.split.set_show_sidebar(false);
@@ -260,8 +273,8 @@ impl App {
                 };
                 let open = previous.is_none();
                 let (widget, register) = ledger::view(network, unit, rows.clone(), previous);
-                if open && let Some(position) = target {
-                    register.inspect(*position);
+                if open && let Some(selection) = target {
+                    register.follow(selection);
                 }
                 self.register
                     .replace(Some(Register::Transactions(register)));
@@ -287,7 +300,9 @@ impl App {
                 self.register.replace(Some(Register::Addresses(register)));
                 widget
             }
-            Page::Overview(balances) => overview::view(&snapshot.overview, balances, unit),
+            Page::Overview(balances, activity) => {
+                overview::view(&snapshot.overview, balances, activity.as_ref(), unit)
+            }
         };
         self.page.set_child(Some(&page));
         drop(state);
