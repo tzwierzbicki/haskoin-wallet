@@ -97,7 +97,7 @@ fn changing_units_preserves_the_filtered_selection_and_its_full_history_balance(
     register.filters.tags.set_selected(1);
     assert_eq!(register.sheet.selection.n_items(), 2);
     assert_eq!(
-        register.selected_id(),
+        register.selected().and_then(|tx| tx.txid.as_deref()),
         Some("a94ab55b668b0e2b42edd7d2dcead11137f4b8431d6816245da1b004f83836b1")
     );
     let (_next, next) = view(&network(), Unit::Sat, rows, Some(register));
@@ -143,7 +143,7 @@ fn a_removed_tag_stays_selected_after_refresh_until_cleared() {
     );
     assert_eq!(next.filters.selected_tag().as_deref(), Some("vendor"));
     assert_eq!(next.sheet.selection.n_items(), 0);
-    assert_eq!(next.selected_id(), None);
+    assert_eq!(next.selected(), None);
     next.filters.clear.emit_clicked();
     assert_eq!(next.sheet.selection.n_items(), 1);
 }
@@ -156,7 +156,7 @@ async fn search_can_narrow_incoming_to_no_matches_and_clear_returns_to_all() {
     controls.kinds.set_active_name(Some("Incoming"));
     assert_eq!(register.sheet.selection.n_items(), 1);
     assert_eq!(
-        register.selected_id(),
+        register.selected().and_then(|tx| tx.txid.as_deref()),
         Some("a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e")
     );
     controls.search.set_text("Workshop");

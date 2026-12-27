@@ -93,6 +93,17 @@ mod tests {
     }
 
     #[test]
+    fn a_user_lock_keeps_an_unconfirmed_coin_out_of_the_waiting_list() {
+        let mut coins = support::coin_rows();
+        let coin = &mut coins[0];
+        coin.spendable = false;
+        assert!(Filter::Waiting.matches(coin));
+        coin.lock = Some(CoinLock::User);
+        assert!(Filter::User.matches(coin));
+        assert!(!Filter::Waiting.matches(coin));
+    }
+
+    #[test]
     fn pending_replacements_and_pending_spends_share_the_same_balance_category() {
         let mut coins = support::coin_rows();
         let coin = &mut coins[2];

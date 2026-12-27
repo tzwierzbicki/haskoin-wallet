@@ -52,11 +52,6 @@ impl From<&Portfolio> for PortfolioRef {
 #[derive(Deserialize)]
 #[serde(tag = "type")]
 pub(crate) enum Reply {
-    #[serde(rename = "error")]
-    Error {
-        #[serde(rename = "error")]
-        _error: IgnoredAny,
-    },
     #[serde(rename = "showconfig")]
     ShowConfig {
         settings: Vec<Setting>,
@@ -71,8 +66,6 @@ pub(crate) enum Reply {
     Coins { groups: Vec<CoinGroup> },
     #[serde(rename = "addresses")]
     Addresses { groups: Vec<AddressGroup> },
-    #[serde(rename = "txs")]
-    Txs { groups: Vec<Group> },
     #[serde(rename = "pendingtxs")]
     PendingTxs { txs: Vec<HeldTransaction> },
 }
@@ -127,11 +120,30 @@ pub(crate) struct ListedAddress {
     pub row: Address,
 }
 
+/// hw writes "type" last. An internally tagged enum makes Serde buffer
+/// every preceding row as a generic tree before decoding any of them.
+/// Decode the large history directly and check its type before using it.
+#[derive(Deserialize)]
+pub(crate) struct History {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub groups: Vec<Group>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Failure {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(rename = "error")]
+    _error: IgnoredAny,
+}
+
 #[derive(Deserialize)]
 pub(crate) struct Group {
     #[serde(flatten)]
     pub portfolio: PortfolioRef,
     pub network: String,
+    pub synced: bool,
     pub txs: Vec<ListedTransaction>,
 }
 

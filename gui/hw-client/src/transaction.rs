@@ -176,11 +176,17 @@ pub struct OwnInput {
 pub struct OwnOutput {
     pub value: u64,
     /// True for change, false for a recipient, absent when hw gives no role.
+    #[serde(default, deserialize_with = "change_flag")]
     pub change: Option<bool>,
     pub path: String,
     #[serde(rename = "type")]
     pub account_type: String,
     pub label: String,
+}
+
+// Older answers omit this key. An explicit null is a malformed role.
+fn change_flag<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(d).map(Some)
 }
 
 /// The transaction ID and output index of a spent or held coin.

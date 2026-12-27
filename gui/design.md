@@ -109,9 +109,10 @@ refresh or a unit change. The short ID is for display and search.
 Read `txs` and `pendingtxs` for one network. The latter can include other
 portfolios. Match the wallet number, portfolio number and network before
 showing a pending row. Show pending entries first and preserve the order
-within each listing. On refresh or a unit change, restore selection by
-unsigned hash or transaction ID. Reveal that row once the new table has
-a viewport. Newer transactions can change its position.
+within each listing. Match pending rows by unsigned hash across signing.
+Once the payment enters history, follow its signed transaction ID. A
+selected history row stays in history even if a pending row shares its ID.
+Reveal the selection once the new table has a viewport.
 
 The [balance strip](wallet/src/screens/ledger/balance.rs) uses the network
 figures from the portfolio read. Search and filters change only the rows
@@ -120,17 +121,25 @@ and inspector fold separately.
 
 Each command reads its own snapshot. Check the active portfolio before
 and after reading a listing and validate the scope of each returned
-group. If the portfolio changed before a refresh, return to its overview.
+group. A synced network with no history can return no groups. Reject
+a history group marked unsynced, since its balance is unknown.
+If the portfolio changed before a refresh, return to its overview.
 If a change is detected during the read, reject the result. These checks
 cannot detect every intervening write. A coherent snapshot across all
 reads would require support in `hw`.
 
-The first version loads the complete ledger into memory. GTK reuses cells
-as the table scrolls. A trial with 25,000 synthetic rows kept scrolling
-responsive, but memory use grows with the full JSON response and decoded
-history. Recheck with populated wallets before adding pagination. Paged
-reads must preserve selection, search scope, totals and running balances.
-Mark any partial coverage explicitly in results, totals and charts.
+Load the complete ledger for one network. GTK reuses cells as the table
+scrolls. Decode the history directly into typed rows and check the response
+type before publishing them. The type can come last in the JSON. Waiting
+for it in a tagged enum would buffer a second representation of every row.
+
+With 25,000 synthetic transactions and a 40 MiB response, the debug GUI
+peaked at 189 MiB on open and 298 MiB on refresh while retaining the old
+view. The separate `hw` process took about 50 seconds to list the history.
+Replaying the captured response took under a second through first paint.
+Keep one history read for now. Independent pages can see different database
+states. Any future paging must preserve selection, search scope, totals
+and running balances. Mark partial coverage explicitly.
 
 The [filters](wallet/src/screens/ledger/filters.rs) combine a transaction
 category, an exact tag and search words locally. Transaction and contact
@@ -149,9 +158,11 @@ The [inspector](wallet/src/screens/ledger/inspector/) uses one display
 order for the summary and the full output list. The signed ledger amount
 comes directly from `hw`. Address totals can include money from other
 inputs. The JSON preserves order only among payments to the same address.
-The reader accepts an optional boolean `change` on each `myoutputs` entry.
-Without it, the inspector groups ambiguous outputs by ownership. Only
-`hw` decides whether an output is change.
+Use `myoutputs[address].change` from `hw` to distinguish a destination
+from money returned to this portfolio. Show the returned amount separately
+in Summary. A missing flag leaves ambiguous outputs grouped by ownership.
+Reject a non-boolean flag. Neither the address chain nor `changeinfee`
+identifies a change output.
 
 ## Backend work for later milestones
 

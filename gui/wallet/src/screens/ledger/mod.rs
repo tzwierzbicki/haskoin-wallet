@@ -37,11 +37,14 @@ pub struct Register {
     rows: Arc<[Transaction]>,
 }
 
-fn identity(tx: &Transaction) -> Option<&str> {
-    tx.pending
-        .as_ref()
-        .map(|p| p.nosighash.as_str())
-        .or(tx.txid.as_deref())
+// A draft retains its unsigned hash when signed. When a sent payment
+// moves into history, only the signed transaction ID survives.
+fn same_payment(old: &Transaction, new: &Transaction) -> bool {
+    match (&old.pending, &new.pending) {
+        (Some(a), Some(b)) => a.nosighash == b.nosighash,
+        (None, Some(_)) => false,
+        (_, None) => old.txid.is_some() && old.txid == new.txid,
+    }
 }
 
 impl Register {
@@ -61,14 +64,14 @@ impl Register {
         });
     }
 
-    fn selected_id(&self) -> Option<&str> {
+    fn selected(&self) -> Option<&Transaction> {
         let item = self
             .sheet
             .selection
             .selected_item()?
             .downcast::<glib::BoxedAnyObject>()
             .ok()?;
-        identity(&self.rows[item.borrow::<Row>().index])
+        Some(&self.rows[item.borrow::<Row>().index])
     }
 }
 
@@ -184,15 +187,10 @@ fn select(
         .autoselect(true)
         .can_unselect(false)
         .build();
-    if let Some(id) = previous.and_then(Register::selected_id) {
-        let index = (0..model.n_items()).find(|&index| {
-            let object = model
-                .item(index)
-                .and_downcast::<glib::BoxedAnyObject>()
-                .expect("ledger row");
-            identity(&rows[object.borrow::<Row>().index]) == Some(id)
-        });
-        if let Some(index) = index {
+    if let Some(old) = previous.and_then(Register::selected) {
+        if let Some(index) = (0..model.n_items())
+            .find(|&index| same_payment(old, &rows[table::row_index(model, index)]))
+        {
             selection.set_selected(index);
         }
     } else if model.n_items() != 0 {

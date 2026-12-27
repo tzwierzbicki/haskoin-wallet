@@ -98,7 +98,8 @@ address. You can do all three before the first sync.
   the list stays empty until you change or clear that filter.
 - Choose **Compact** beside search to fit more rows. Refreshing or
   changing units keeps this setting and brings the selected transaction
-  back into view if it still matches.
+  back into view if it still matches. After a sync, the selection follows
+  a sent payment from **Pending** into history.
 - Select a row to inspect it. In a narrow window, choose **Details** or
   press Enter on the row.
 - Use the bottom bar to change units for this session. The initial setting
@@ -143,7 +144,8 @@ the full identifier, address or spent coin reference on the clipboard.
 - **Summary** starts with the net change in this portfolio. A receipt
   names the receiving address by its label and path. **From** identifies
   another portfolio only when it supplied every input. A payment shows
-  recipients and the transaction fee. An internal transfer shows the
+  recipients, any change returned to this portfolio and the transaction
+  fee. An internal transfer shows the
   source and the amounts moved within the portfolio. Follow the link
   below the first two destinations to see the rest in **Outputs**.
 - **Outputs** starts with this portfolio’s receipts for incoming payments
@@ -158,7 +160,8 @@ the full identifier, address or spent coin reference on the clipboard.
 
 An output to this portfolio can be an intentional payment. The app uses
 **Change** only when `hw` identifies it. With an unclassified output,
-**To this portfolio** can include both payments and change.
+**To this portfolio** can include both payments and change. **Change added
+to fee** in Technical details is already part of the fee.
 
 An unsigned payment has an unsigned transaction hash. After signing, the
 pending payment also has a transaction ID. Proposed and observed replacements

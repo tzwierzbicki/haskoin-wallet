@@ -128,11 +128,23 @@ fn a_history_group_from_another_portfolio_is_rejected_even_when_empty() {
         (ACTIVE_ARGS, ACTIVE, 0),
         (
             TXS_ARGS,
-            r#"{"type":"txs","groups":[{"wallet":1,"portfolio":3,"network":"btc","txs":[]}]}"#,
+            r#"{"type":"txs","groups":[{"wallet":1,"portfolio":3,"network":"btc","synced":true,"txs":[]}]}"#,
             0,
         ),
     ]);
 
+    assert!(matches!(
+        fake.client().transactions(1, 2, "btc"),
+        Err(Error::InvalidResponse { command: "txs" })
+    ));
+}
+
+#[test]
+fn a_network_that_lost_sync_cannot_supply_an_empty_ledger() {
+    let fake = support::ledger(
+        r#"{"type":"txs","groups":[{"wallet":1,"portfolio":2,"network":"btc","synced":false,"txs":[]}]}"#,
+        support::PENDING,
+    );
     assert!(matches!(
         fake.client().transactions(1, 2, "btc"),
         Err(Error::InvalidResponse { command: "txs" })
@@ -240,5 +252,26 @@ fn a_missing_executable_is_a_process_error() {
             command: "showconfig",
             kind: io::ErrorKind::NotFound,
         })
+    ));
+}
+
+#[test]
+fn an_empty_listing_of_another_type_is_not_a_transaction_history() {
+    let fake = support::ledger(r#"{"groups":[],"type":"coins"}"#, support::PENDING);
+    assert!(matches!(
+        fake.client().transactions(1, 2, "btc"),
+        Err(Error::InvalidResponse { command: "txs" })
+    ));
+}
+
+#[test]
+fn a_history_command_error_is_distinct_from_an_invalid_listing() {
+    let fake = FakeHw::serving(&[
+        (ACTIVE_ARGS, ACTIVE, 0),
+        (TXS_ARGS, r#"{"error":"private detail","type":"error"}"#, 1),
+    ]);
+    assert!(matches!(
+        fake.client().transactions(1, 2, "btc"),
+        Err(Error::Command { command: "txs" })
     ));
 }

@@ -24,6 +24,22 @@ fn an_internal_destination_precedes_larger_change() {
 }
 
 #[test]
+fn a_single_destination_on_a_change_path_is_still_the_destination() {
+    let mut rows = ledger_rows();
+    let transfer = &mut rows[0];
+    transfer.direction = "internal".into();
+    transfer.amount = -1000;
+    transfer.other_outputs.clear();
+    let output = transfer.own_outputs.values_mut().next().unwrap();
+    // 50,000 sat input less the 1,000 sat fee.
+    output.value = 49_000;
+    output.change = Some(false);
+    let ordered = outputs(transfer);
+    assert_eq!(ordered[0].own.unwrap().path, "/1/0");
+    assert_eq!(ordered[0].group.heading(), "Destination");
+}
+
+#[test]
 fn an_own_output_without_a_role_is_neither_a_recipient_nor_change() {
     let rows = ledger_rows();
     let groups: Vec<_> = outputs(&rows[0])

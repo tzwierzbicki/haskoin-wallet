@@ -39,6 +39,9 @@ pub(super) fn view(
     if count > 2 {
         body.append(&more(tabs, "outputs", count - 2));
     }
+    if let Some(change) = rows.iter().find(|row| row.group == Group::Change) {
+        body.append(&field("Change", &amounts.show(*change.total)));
+    }
     if !tx.own_inputs.is_empty() && !tx.other_inputs.is_empty() {
         body.append(&wrapped(
             "This transaction also spends funds from outside this portfolio.",
@@ -139,4 +142,41 @@ fn more(tabs: &adw::ToggleGroup, tab: &'static str, count: usize) -> gtk::Button
         }
     });
     button
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::format::Unit;
+    use crate::screens::ledger::view;
+    use crate::test_support::{labels, ledger_rows, network, widgets};
+    use adw::prelude::*;
+    use std::sync::Arc;
+
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn pending_change_follows_the_recipient_and_stays_separate_from_the_fee() {
+        let mut rows = ledger_rows();
+        let payment = &mut Arc::make_mut(&mut rows)[0];
+        payment.own_outputs.values_mut().next().unwrap().change = Some(true);
+        let (_page, register) = view(&network(), Unit::Sat, rows, None);
+        let inspector = register.inspector_tabs.parent().unwrap();
+        widgets::<gtk::Expander>(&inspector)[0].set_expanded(true);
+        let text = labels(&inspector);
+        // 50,000 sat spent = 40,000 paid + 9,000 change + 1,000 fee.
+        assert!(text.windows(8).any(|line| line
+            == [
+                "Recipients",
+                "Repair Workshop",
+                "40 000 sat",
+                "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
+                "Change",
+                "9 000 sat",
+                "Transaction fee",
+                "1 000 sat"
+            ]));
+        assert!(
+            text.windows(2)
+                .any(|line| line == ["Change added to fee", "28 sat"])
+        );
+    }
 }

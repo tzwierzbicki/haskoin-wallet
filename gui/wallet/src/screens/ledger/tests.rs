@@ -253,7 +253,7 @@ async fn entering_a_tag_immediately_moves_focus_to_the_matching_payment() {
     search.emit_activate();
     assert_eq!(register.sheet.selection.n_items(), 1);
     assert_eq!(
-        register.selected_id(),
+        register.selected().and_then(|tx| tx.txid.as_deref()),
         Some("a94ab55b668b0e2b42edd7d2dcead11137f4b8431d6816245da1b004f83836b1")
     );
     assert!(
@@ -369,4 +369,43 @@ async fn following_a_coin_opens_the_pending_payment_even_in_a_narrow_window() {
     let text = labels(&register.sheet.panes.sidebar().unwrap());
     assert!(text.iter().any(|label| label == "Draft replacement"));
     window.close();
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn a_selected_online_payment_follows_its_transaction_id_into_history() {
+    let mut before = ledger_rows().to_vec();
+    let mut sent = before[1].clone();
+    sent.pending = before[0].pending.clone();
+    let pending = sent.pending.as_mut().unwrap();
+    pending.signed = true;
+    pending.online = true;
+    pending.conflicted = false;
+    sent.balance = None;
+    before[1] = sent;
+    before.remove(0);
+    let (_page, old) = view(&network(), Unit::Sat, before.into(), None);
+
+    let mut after = ledger_rows().to_vec();
+    after.remove(0);
+    after.reverse();
+    let (_page, new) = view(&network(), Unit::Sat, after.into(), Some(old));
+    assert_eq!(new.sheet.selection.selected(), 2);
+    assert_eq!(
+        new.selected().unwrap().txid.as_deref(),
+        Some("a94ab55b668b0e2b42edd7d2dcead11137f4b8431d6816245da1b004f83836b1")
+    );
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn a_posted_selection_stays_in_history_when_a_pending_row_has_the_same_id() {
+    let rows = ledger_rows();
+    let (_page, old) = view(&network(), Unit::Sat, rows.clone(), None);
+    old.sheet.selection.set_selected(1);
+    let mut refreshed = rows.to_vec();
+    refreshed[0].txid = rows[1].txid.clone();
+    refreshed[0].pending.as_mut().unwrap().signed = true;
+    let (_page, new) = view(&network(), Unit::Sat, refreshed.into(), Some(old));
+    assert_eq!(new.sheet.selection.selected(), 1);
 }

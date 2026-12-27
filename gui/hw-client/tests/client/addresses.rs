@@ -25,6 +25,22 @@ fn receiving_addresses_keep_wallet_order_even_when_two_accounts_share_a_path() {
 }
 
 #[test]
+fn address_paths_do_not_need_the_database_account_number() {
+    let mut reply: Value = serde_json::from_str(RECEIVING).unwrap();
+    for group in reply["groups"].as_array_mut().unwrap() {
+        for address in group["addresses"].as_array_mut().unwrap() {
+            address.as_object_mut().unwrap().remove("account");
+        }
+    }
+    let fake = addresses(&reply.to_string(), CHANGE);
+    let rows = fake.client().addresses(1, 2, "btc", false).unwrap();
+    assert_eq!(
+        (&*rows[2].account_type, &*rows[2].derivation),
+        ("bip84", "/0/1")
+    );
+}
+
+#[test]
 fn change_is_read_separately_and_can_be_spendable_before_confirmation() {
     let rows = address_rows(true);
     let [change] = rows.as_slice() else {

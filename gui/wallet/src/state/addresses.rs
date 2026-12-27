@@ -67,6 +67,23 @@ mod tests {
     }
 
     #[test]
+    fn a_first_sync_between_receiving_and_change_reads_invalidates_the_page() {
+        let fake = support::addresses(support::UNSYNCED_ADDRESSES, support::CHANGE);
+        let scope = Scope {
+            wallet: 1,
+            portfolio: 2,
+            network: "btc".into(),
+            tab: Tab::Addresses,
+        };
+        let mut network = funded_network();
+        network.synced = false;
+        assert_eq!(
+            scope.read(&fake.client(), &network).err().as_deref(),
+            Some("The network sync status changed. Refresh to read the addresses again.")
+        );
+    }
+
+    #[test]
     fn a_missing_change_balance_cannot_be_published_as_a_complete_listing() {
         let fake = support::addresses(support::RECEIVING, r#"{"type":"addresses","groups":[]}"#);
         let scope = Scope {

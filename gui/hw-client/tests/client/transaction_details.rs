@@ -59,6 +59,22 @@ fn change_a_recipient_and_an_unclassified_output_remain_distinct() {
 }
 
 #[test]
+fn a_change_flag_must_be_boolean_when_present() {
+    let mut pending: Value = serde_json::from_str(PENDING).unwrap();
+    pending["txs"][0]["tx"]["myoutputs"][OWN_ADDRESS]["change"] = Value::Null;
+    let error = ledger(HISTORY, &pending.to_string())
+        .client()
+        .transactions(1, 2, "btc")
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        Error::InvalidResponse {
+            command: "pendingtxs"
+        }
+    ));
+}
+
+#[test]
 fn an_address_paid_twice_cannot_be_marked_as_change() {
     let mut history: Value = serde_json::from_str(HISTORY).unwrap();
     history["groups"][0]["txs"][0]["myoutputs"][OWN_ADDRESS]["change"] = json!(true);

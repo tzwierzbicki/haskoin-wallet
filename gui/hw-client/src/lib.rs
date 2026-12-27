@@ -20,8 +20,8 @@ pub use transaction::{
     BlockRef, CoinHold, Contact, NonstandardInput, NonstandardOutput, OtherPortfolio, OutPoint,
     OwnInput, OwnOutput, PastGap, Pending, Rival, Spender, Tag, Transaction,
 };
-use wire::Reply;
 pub use wire::{Balance, Network, Portfolio, PortfolioRef};
+use wire::{Failure, History, Reply};
 
 /// A wallet read that could not be completed. Its details are safe to display.
 #[derive(Debug)]
@@ -151,12 +151,13 @@ impl Client {
         let requested = PortfolioRef { wallet, portfolio };
         self.require_active(requested)?;
 
-        let Reply::Txs { groups } = self.run("txs", &["--network", network])? else {
+        let History { kind, groups } = self.run("txs", &["--network", network])?;
+        if kind != "txs" {
             return Err(Error::InvalidResponse { command: "txs" });
-        };
-        let mut history = Vec::new();
+        }
+        let mut history = Vec::with_capacity(groups.iter().map(|g| g.txs.len()).sum());
         for group in groups {
-            if group.portfolio != requested || group.network != network {
+            if group.portfolio != requested || group.network != network || !group.synced {
                 return Err(Error::InvalidResponse { command: "txs" });
             }
             for mut row in group.txs {
@@ -193,6 +194,9 @@ impl Client {
             pending.push(row.tx.tx);
         }
         self.require_active(requested)?;
+        if pending.is_empty() {
+            return Ok(history);
+        }
         pending.extend(history);
         Ok(pending)
     }
@@ -210,7 +214,11 @@ impl Client {
         }
     }
 
-    fn run(&self, command: &'static str, args: &[&str]) -> Result<Reply, Error> {
+    fn run<T: serde::de::DeserializeOwned>(
+        &self,
+        command: &'static str,
+        args: &[&str],
+    ) -> Result<T, Error> {
         let output = Command::new(&self.executable)
             .arg(command)
             .args(args)
@@ -225,7 +233,10 @@ impl Client {
             })?;
 
         let reply = serde_json::from_slice(&output.stdout);
-        if matches!(reply, Ok(Reply::Error { .. })) {
+        if reply.is_err()
+            && serde_json::from_slice::<Failure>(&output.stdout)
+                .is_ok_and(|failure| failure.kind == "error")
+        {
             return Err(Error::Command { command });
         }
         if !output.status.success() {
