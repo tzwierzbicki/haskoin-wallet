@@ -6,6 +6,8 @@ use crate::{
     wire::{History, Reply},
 };
 
+type NetworkRows = Vec<(String, Transaction)>;
+
 impl Client {
     /// Read up to `limit` posted transactions per visible, synced network,
     /// followed by all pending payments for those networks. Each listing
@@ -25,21 +27,20 @@ impl Client {
         }
 
         let requested = PortfolioRef { wallet, portfolio };
-        self.require_active(requested)?;
-        let mut rows = Vec::new();
-        for &network in networks {
-            let history = self.history(requested, network, Some(limit))?;
-            rows.extend(history.into_iter().map(|tx| (network.to_owned(), tx)));
-        }
-        rows.extend(self.pending(requested, networks, &[])?);
-        self.require_active(requested)?;
+        let (mut rows, pending) = self.listings(requested, networks, &[], || {
+            let mut rows = Vec::new();
+            for &network in networks {
+                let history = self.history(requested, network, Some(limit))?;
+                rows.extend(history.into_iter().map(|tx| (network.to_owned(), tx)));
+            }
+            Ok(rows)
+        })?;
+        rows.extend(pending);
         Ok(rows)
     }
 
     /// Read the requested active portfolio's pending rows followed by its
     /// transaction history, keeping the order and running balances from `hw`.
-    /// The CLI provides each response independently, so the active portfolio
-    /// is checked on both sides of the two listings.
     pub fn transactions(
         &self,
         wallet: u64,
@@ -50,11 +51,10 @@ impl Client {
             return Err(Error::InvalidNetwork);
         }
         let requested = PortfolioRef { wallet, portfolio };
-        self.require_active(requested)?;
-
-        let history = self.history(requested, network, None)?;
-        let pending = self.pending(requested, &[network], &["--network", network])?;
-        self.require_active(requested)?;
+        let (history, pending) =
+            self.listings(requested, &[network], &["--network", network], || {
+                self.history(requested, network, None)
+            })?;
         if pending.is_empty() {
             return Ok(history);
         }
@@ -63,6 +63,27 @@ impl Client {
             .map(|(_, tx)| tx)
             .chain(history)
             .collect())
+    }
+
+    // Each hw command reads its own snapshot. If sync moves a payment
+    // between listings, combining them can lose the payment or show it
+    // twice. Check the scoped pending rows on both sides of history.
+    fn listings<T>(
+        &self,
+        requested: PortfolioRef,
+        networks: &[&str],
+        args: &[&str],
+        history: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<(T, NetworkRows), Error> {
+        self.require_active(requested)?;
+        let pending = self.pending(requested, networks, args)?;
+        let rows = history()?;
+        let after = self.pending(requested, networks, args)?;
+        self.require_active(requested)?;
+        if pending != after {
+            return Err(Error::PendingChanged);
+        }
+        Ok((rows, pending))
     }
 
     fn history(

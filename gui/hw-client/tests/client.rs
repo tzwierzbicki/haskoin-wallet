@@ -128,6 +128,7 @@ fn pending_rows_stay_in_scope_and_history_keeps_the_order_from_hw() {
 fn a_history_group_from_another_portfolio_is_rejected_even_when_empty() {
     let fake = FakeHw::serving(&[
         (ACTIVE_ARGS, ACTIVE, 0),
+        (PENDING_ARGS, support::PENDING, 0),
         (
             TXS_ARGS,
             r#"{"type":"txs","groups":[{"wallet":1,"portfolio":3,"network":"btc","synced":true,"txs":[]}]}"#,
@@ -153,7 +154,7 @@ fn a_network_that_lost_sync_cannot_supply_an_empty_ledger() {
     ));
 }
 
-// Switch after the last listing but before the final scope check.
+// Switch during the listings, before the final scope check.
 const CHANGING_PORTFOLIO: &str = r#"
 case "$*" in
   'showconfig --portfolio --json')
@@ -270,6 +271,7 @@ fn an_empty_listing_of_another_type_is_not_a_transaction_history() {
 fn a_history_command_error_is_distinct_from_an_invalid_listing() {
     let fake = FakeHw::serving(&[
         (ACTIVE_ARGS, ACTIVE, 0),
+        (PENDING_ARGS, support::PENDING, 0),
         (TXS_ARGS, r#"{"error":"private detail","type":"error"}"#, 1),
     ]);
     assert!(matches!(

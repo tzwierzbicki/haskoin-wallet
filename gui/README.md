@@ -99,9 +99,10 @@ address. You can do all three before the first sync.
 
 ## Work with the ledger
 
-- **Refresh** (F5 or Ctrl+R) reads local data again. Run a sync separately
-  in `hw` when you need newer chain data. A failed refresh leaves the last
-  successful view visible with a warning.
+- **Refresh** (F5 or Ctrl+R) reads local data again. You can browse the
+  wallet while `hw sync` runs in a terminal. The new data becomes visible
+  when the sync commits its changes. Press **Refresh** after it finishes.
+  A failed refresh leaves the last successful view visible with a warning.
 - Choose a synced network to see its transactions. Ctrl+F searches
   descriptions, contact names, identifiers, directions and tags. Every
   search word must match somewhere in the transaction.
@@ -139,7 +140,9 @@ is unavailable or does not apply.
 The app currently follows the CLI's active portfolio. Setup, portfolio
 switching, syncing, signing and spending remain in `hw`. The app requests
 the full history when opening a network ledger and keeps it in memory. Reads
-run in sequence. Each command sees its own database state.
+run in sequence. Each command sees its own database state. If pending
+payments change while the app reads history, refresh again to get both
+lists up to date.
 
 ## Navigate with the keyboard
 

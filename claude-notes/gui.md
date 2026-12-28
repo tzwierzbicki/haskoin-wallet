@@ -28,6 +28,10 @@ three prototypes use invented data and never run `hw`.
   synthetic wallet, pass `env HOME="$scratch/home"` as the first command
   after the helper, before the test binary. Put the matching `hw` first on
   `PATH` so the worker reads the fixture with the intended build.
+- To check reads during sync without a server, hold `BEGIN IMMEDIATE` on
+  a prepared synthetic WAL database and change a transaction label. Wait
+  for the GUI to display the old label before committing. Refresh must
+  show the new one. A second writer should still time out after 3 seconds.
 - A stale count after switching between empty search results means the
   outer GTK filter emitted no change. Watch its source too, as in
   `ledger/table.rs` (`observe`). The underlying list can change size.

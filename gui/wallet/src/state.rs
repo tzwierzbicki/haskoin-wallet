@@ -9,7 +9,9 @@ pub mod monthly;
 use crate::format::Unit;
 use activity::{Activity, Link, Selection};
 use coins::Filter;
-use hw_client::{Address, Client, Coin, CoinBalance, Network, Overview, Portfolio, Transaction};
+use hw_client::{
+    Address, Client, Coin, CoinBalance, Error, Network, Overview, Portfolio, Transaction,
+};
 use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Default)]
@@ -177,7 +179,7 @@ impl Request {
             let balances = breakdown(client, active)?;
             let activity = match active.map(|p| Activity::read(client, p)) {
                 None => Ok(Activity::default()),
-                Some(Err(e @ hw_client::Error::ActivePortfolioChanged)) => {
+                Some(Err(e @ (Error::ActivePortfolioChanged | Error::PendingChanged))) => {
                     return Err(e.to_string());
                 }
                 Some(result) => result.map_err(|e| e.to_string()),
@@ -255,6 +257,16 @@ fn pending_position(rows: &[Transaction], hash: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_in_pending_payments_invalidates_the_whole_overview() {
+        let fake = crate::test_support::support::pending_removed_during_read();
+        let result = Request(None).run(&fake.client());
+        assert_eq!(
+            result.err().as_deref(),
+            Some("Pending payments changed. Refresh to read them again.")
+        );
+    }
 
     #[test]
     fn a_failed_refresh_keeps_the_last_successful_view() {

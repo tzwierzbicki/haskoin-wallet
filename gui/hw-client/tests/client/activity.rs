@@ -93,3 +93,21 @@ fn activity_rejects_a_history_longer_than_the_requested_page() {
         Err(Error::InvalidResponse { command: "txs" })
     ));
 }
+
+#[test]
+fn the_ledger_rejects_a_payment_disappearing_between_listings() {
+    let fake = super::support::pending_removed_during_read();
+    assert!(matches!(
+        fake.client().transactions(1, 2, "btc"),
+        Err(Error::PendingChanged)
+    ));
+}
+
+#[test]
+fn the_overview_rejects_a_payment_disappearing_between_listings() {
+    let fake = super::support::pending_removed_during_read();
+    assert!(matches!(
+        fake.client().activity(1, 2, &["btc"], 6),
+        Err(Error::PendingChanged)
+    ));
+}

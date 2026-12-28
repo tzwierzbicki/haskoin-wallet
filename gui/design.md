@@ -84,6 +84,14 @@ ledger or coin list for a synced network of the active portfolio. Issued
 addresses are also available before the first sync.
 Refresh repeats the reads for the current page. No sync runs automatically.
 
+On an initialized wallet in WAL mode, the GUI's read commands can run
+while `hw sync` waits for a server. Each command sees the last committed
+state. Sync commits once for all networks near the end. Refresh after
+the terminal command exits. When the GUI starts its own sync, it should
+request that refresh on completion. Startup work such as preparing a
+restored database can still require the write lock. Keep the previous
+view on a failed refresh.
+
 The overview reads `balances` for the active portfolio if any network has
 synced. A synced network with no coins can be absent from this listing.
 The [client](hw-client/src/holdings.rs) checks that the lock categories
@@ -96,9 +104,9 @@ across networks could leave out a quieter chain. Skip dead rows and merge
 the heads of the lists by UTC time, keeping each ledger in wallet order.
 Ties follow portfolio order. Missing times sort after known times on other
 chains. Display at most six movements. Count untagged rows only in this
-preview. Read `pendingtxs` once and keep only the active portfolio’s rows
-on these networks. If activity is unavailable, show a warning alongside
-the verified balances. A portfolio switch invalidates the read.
+preview. Keep only the active portfolio’s pending rows on these networks.
+If activity is unavailable, show a warning alongside the verified balances.
+A portfolio switch or a change in pending payments invalidates the whole read.
 
 Resolve each link by network and full transaction ID or unsigned hash
 after reading the ledger again. Use a fresh register so a previous search
@@ -169,7 +177,13 @@ figures from the portfolio read. Search and filters change only the rows
 and their totals. Independent height and width breakpoints let the strip
 and inspector fold separately.
 
-Each command reads its own snapshot. Check the active portfolio before
+For both the overview and the ledger, compare the scoped `pendingtxs`
+rows before and after reading history. If a sync moves a payment to
+history between commands, the older history and the newer pending list
+can both omit it. Reject the read if the lists of pending payments differ.
+This costs one extra pending listing and avoids reloading the full history.
+
+Check the active portfolio before
 and after reading a listing and validate the scope of each returned
 group. A synced network with no history can return no groups. Reject
 a history group marked unsynced, since its balance is unknown.
@@ -220,31 +234,25 @@ identifies a change output.
 The current reader can use serial commands while the wallet dependencies
 change. The following items concern future screens and interactive work.
 
-1. **Reads during a sync.** Every command of `hw` takes the write lock of the
-   database for its whole run, reads too (`runDB`). A sync keeps the lock
-   while it waits on the server. Another command waits 3 seconds, then fails
-   with "The database is in use by another hw command". A GUI must refresh
-   its views during a sync. The database is in WAL mode, which lets reads
-   run beside a writer: the listings could read without the write lock.
-2. **Questions as JSON.** Most questions of `hw` have an option that answers
+1. **Questions as JSON.** Most questions of `hw` have an option that answers
    them in advance, such as `--yes`, and the GUI asks the user before it runs
    the command. Two questions have no option on purpose: the scan question of
    `sync` and `recover`, and the question of `bumpfee` about which recipient
    pays alone. Without a terminal, `hw` writes its questions as text on
    stderr. The GUI needs each question as a JSON message with its choices,
    and gives the answer back on stdin.
-3. **Progress as JSON.** The status line of a sync goes to stderr, and only
+2. **Progress as JSON.** The status line of a sync goes to stderr, and only
    on a terminal. The GUI needs the steps of a sync as JSON lines, to show
    them while the sync runs.
-4. **The JSON answers as a public interface.** The GUI depends on the JSON
+3. **The JSON answers as a public interface.** The GUI depends on the JSON
    answers, so a change to one can break it. They need a written description
    and a rule for changes. Before the release of 0.10, the JSON words can
    still change freely.
-5. **A command that waits for a change** (`hw wait --json`, see [How the GUI
+4. **A command that waits for a change** (`hw wait --json`, see [How the GUI
    learns that the wallet changed](#how-the-gui-learns-that-the-wallet-changed)),
-   and the route of haskoin-indexer behind it. It must not hold the lock of
-   the database while it waits (point 1), or no other command could run
-   beside it. When it ends without a change, its answer says why: the indexer
+   and the route of haskoin-indexer behind it. It must release the database
+   write lock while it waits so that a sync can run beside it.
+   When it ends without a change, its answer says why: the indexer
    stopped, does not answer, or is still in its first sync, whose progress
    `hw indexerstatus` gives. The GUI then knows whether to wait again, to
    show the progress or to show an error.

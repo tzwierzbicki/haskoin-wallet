@@ -133,3 +133,33 @@ pub fn unsynced_addresses() -> Vec<hw_client::Address> {
         .addresses(1, 2, "btc", false)
         .unwrap()
 }
+
+// A pending payment disappears as soon as hw has read the old history.
+pub fn pending_removed_during_read() -> FakeHw {
+    FakeHw::new(&format!(
+        r#"
+case "$*" in
+  '{ACTIVE_ARGS}') echo '{ACTIVE}';;
+  'showconfig --unit --portfolio --json')
+    echo '{{"type":"showconfig","settings":[{{"key":"unit","value":"sat"}}],"activeportfolio":{{"wallet":1,"portfolio":2}}}}';;
+  'portfolios --json')
+    echo '{{"type":"portfolios","portfolios":[{{
+      "wallet":1,"portfolio":2,"name":"portfolio2","description":"Test","active":true,
+      "networks":[{{"network":"btc","synced":true,"addresses":2,
+        "balance":{{"total":59000,"spendable":7000,"coins":3,"confirmed":52000,"unconfirmed":7000}}}}]
+    }}]}}';;
+  'balances --json') echo '{BALANCES}';;
+  'txs --network btc --json'|'txs --network btc --max 6 --json')
+    touch "$0.removed"
+    echo '{HISTORY}';;
+  'pendingtxs --network btc --json'|'pendingtxs --json')
+    if test -f "$0.removed"; then
+      echo '{{"type":"pendingtxs","txs":[]}}'
+    else
+      echo '{PENDING}'
+    fi;;
+  *) exit 91;;
+esac
+"#
+    ))
+}

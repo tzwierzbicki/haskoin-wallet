@@ -45,6 +45,8 @@ pub enum Error {
     InvalidNetwork,
     /// The active portfolio no longer matches the one expected by the caller.
     ActivePortfolioChanged,
+    /// Pending payments changed while the client was reading history.
+    PendingChanged,
 }
 
 impl fmt::Display for Error {
@@ -64,6 +66,9 @@ impl fmt::Display for Error {
                 write!(out, "hw {command} returned an unexpected response.")
             }
             Self::InvalidNetwork => out.write_str("Invalid network name."),
+            Self::PendingChanged => {
+                out.write_str("Pending payments changed. Refresh to read them again.")
+            }
             Self::ActivePortfolioChanged => out.write_str("The active portfolio changed."),
         }
     }
