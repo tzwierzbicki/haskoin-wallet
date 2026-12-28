@@ -25,6 +25,7 @@ import qualified Database.Sqlite as Sqlite
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Migration
 import Haskoin.Wallet.Database.Migration.TestUtils
+import Haskoin.Wallet.Failure (Reason (DatabaseIncompatible), failureBecause, failureText)
 import Haskoin.Wallet.TestUtils
 import System.Directory (listDirectory)
 import System.FilePath ((</>))
@@ -54,7 +55,7 @@ spec = do
     it "refuses a database at an earlier version, 4, with the instructions to create the wallet again" $
       inMemory $ do
         version4Database
-        migrateAndLog databasePath `dbShouldBe` (Left (olderRefusal "4"), [])
+        migrateAndLog databasePath `dbShouldBe` (Left (failureBecause DatabaseIncompatible (olderRefusal "4")), [])
 
     it "leaves a database at an earlier version as it was when it refuses it" $
       inMemory $ do
@@ -69,7 +70,7 @@ spec = do
       inMemory $ do
         otherProgramDatabase
         migrateAndLog databasePath
-          `dbShouldBe` ( Left
+          `dbShouldBe` ( Left . failureBecause DatabaseIncompatible $
                            "The database /home/someone/.hw/portfolios.sqlite does not give a format version, so it is not a database of hw. hw has left it as it is. To go on, move it aside:\n\
                            \\n\
                            \  mv /home/someone/.hw/portfolios.sqlite /home/someone/.hw/portfolios-old.sqlite",
@@ -88,14 +89,14 @@ spec = do
         version4Database
         (result, _) <- migrateAndLog "/home/some one/.hw/portfolios.sqlite"
         liftIO $
-          either id (const "") result
+          either failureText (const "") result
             `shouldSatisfy` isInfixOf "\n  mv '/home/some one/.hw/portfolios.sqlite' '/home/some one/.hw/portfolios-old.sqlite'\n"
 
     it "refuses a database at version 6, of a newer hw" $
       inMemory $ do
         version6Database
         migrateAndLog databasePath
-          `dbShouldBe` (Left "The database is at version 6, newer than the version 5 of this hw", [])
+          `dbShouldBe` (Left (failureBecause DatabaseIncompatible "The database is at version 6, newer than the version 5 of this hw"), [])
 
     it "leaves a database at version 6 as it was when it refuses it" $
       inMemory $ do
@@ -136,7 +137,7 @@ spec = do
         let file = dir </> "portfolios.sqlite"
         journalModeDatabase 4 file
         result <- checkDatabaseFile file
-        either id (const "") result
+        either failureText (const "") result
           `shouldSatisfy` isPrefixOf ("The database " <> file <> " was made by an earlier version of hw, at format version 4. ")
 
     -- A connection that writes would turn the file to WAL mode first
@@ -193,7 +194,7 @@ spec = do
     it "refuses a database older than the version the step starts from, with the instructions" $
       inMemory $ do
         version4Database
-        migrateWithAndLog 6 [testStep] `dbShouldBe` (Left (olderRefusal "4"), [])
+        migrateWithAndLog 6 [testStep] `dbShouldBe` (Left (failureBecause DatabaseIncompatible (olderRefusal "4")), [])
 
 -- | A database file at the version given, with a version table and a
 -- table of wallets alone, in the journal mode SQLite takes by default,

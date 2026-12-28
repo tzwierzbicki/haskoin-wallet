@@ -24,6 +24,7 @@ import Haskoin.Wallet.Database (DB, Pool (..))
 import Haskoin.Wallet.Database.Address (genExtAddress)
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.TxInfo (markTxInfoDead, repsertSummary)
+import Haskoin.Wallet.Failure (Failure, failureText)
 import Haskoin.Wallet.Keys (AccountKind (..))
 import Haskoin.Wallet.Network (AnyNetwork (..))
 import Haskoin.Wallet.Report.Statement (SyncedTo (..))
@@ -42,7 +43,7 @@ import Test.Hspec
 -- | portfolio0 of the test wallet with its first receiving address on
 -- btc, the payment received and the payment made at the times given,
 -- synced in January 2024 ('syncedInJanuary')
-paidAndSpentAt :: UTCTime -> UTCTime -> ExceptT String (DB IO) (Pool 'Btc)
+paidAndSpentAt :: UTCTime -> UTCTime -> ExceptT Failure (DB IO) (Pool 'Btc)
 paidAndSpentAt paidTime spentTime = do
   pool <- testPool
   (account, _) <- testNewAcc
@@ -53,22 +54,22 @@ paidAndSpentAt paidTime spentTime = do
   return pool
 
 -- | That portfolio with both payments dated at 'seenTime'
-paidAndSpent :: ExceptT String (DB IO) (Pool 'Btc)
+paidAndSpent :: ExceptT Failure (DB IO) (Pool 'Btc)
 paidAndSpent = paidAndSpentAt seenTime seenTime
 
 -- | What activity answers in the wallet the action prepares, for as many
 -- months as given up to the day given, on a clock of Central Europe in
 -- winter, on every shown network or on the one given
-activityOn :: Day -> Natural -> Maybe AnyNetwork -> ExceptT String (DB IO) a -> IO Response
+activityOn :: Day -> Natural -> Maybe AnyNetwork -> ExceptT Failure (DB IO) a -> IO Response
 activityOn = activityAt (const cet)
 
 -- | That answer on a clock whose zone at a time is given
-activityAt :: (UTCTime -> TimeZone) -> Day -> Natural -> Maybe AnyNetwork -> ExceptT String (DB IO) a -> IO Response
+activityAt :: (UTCTime -> TimeZone) -> Day -> Natural -> Maybe AnyNetwork -> ExceptT Failure (DB IO) a -> IO Response
 activityAt zoneAt today months netM prepare =
   inScratchDirectory $ \dir -> do
     wallet <- walletInDirectory dir prepare
     answered <- inDatabaseFile (dir <> "/portfolios.sqlite") (runExceptT (activityAnswer wallet (Clock today (return . zoneAt)) netM months))
-    either fail return answered
+    either (fail . failureText) return answered
 
 -- | The months of the answer for btc, each with its figures, when the
 -- answer is about btc alone
@@ -298,7 +299,7 @@ spec =
         Nothing
         ( do
             pool <- paidAndSpentAt seenTime (UTCTime (fromGregorian 2024 1 31) (23 * 3600 + 10 * 60))
-            poolSyncedTo (SyncedTo 800002 (fakeBlockHash 2) (Just (UTCTime (fromGregorian 2024 1 31) (22 * 3600 + 50 * 60)))) pool
+            poolSyncedTo (SyncedTo 800002 (fakeBlockHash 2) (UTCTime (fromGregorian 2024 1 31) (22 * 3600 + 50 * 60))) pool
         )
         `shouldReturn` ResponseActivity
           [ ( mainPlace,
@@ -331,10 +332,10 @@ spec =
     -- 12:00 UTC. portfolio0 stays the active one.
     oneSyncedInNovember = do
       pool <- paidAndSpent
-      poolSyncedTo (SyncedTo 800001 (fakeBlockHash 1) (Just (noonOf 2023 11 20))) pool
+      poolSyncedTo (SyncedTo 800001 (fakeBlockHash 1) (noonOf 2023 11 20)) pool
       second <- nextPortfolioOf testMnemonic
       (account, _) <- accountOf second btc Bip44
       _ <- genExtAddress def account ""
       _ <- lift $ repsertSummary (portfolioPool second btc) (fakeTxHash 2) (Store.BlockRef 800001 1) seenTime spendSeenByPortfolio1 Nothing
-      poolSyncedTo (SyncedTo 800002 (fakeBlockHash 2) (Just (noonOf 2024 1 15))) (portfolioPool second btc)
+      poolSyncedTo (SyncedTo 800002 (fakeBlockHash 2) (noonOf 2024 1 15)) (portfolioPool second btc)
       return second

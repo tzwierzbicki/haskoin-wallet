@@ -51,6 +51,7 @@ module Haskoin.Wallet.Workflow.TestUtils
     syncedBothTypes,
     syncedTwoPortfolios,
     portfolio1LeftOut,
+    portfolio1WithAddress,
     paymentOfSecondWallet,
     testnetCoinSynced,
     signerAndOnline,
@@ -78,12 +79,15 @@ module Haskoin.Wallet.Workflow.TestUtils
 
     -- * The whole text of an answer
     jsonText,
+    jsonTextTyping,
     datedAsFixtures,
     fundedLedger,
     answerInLedger,
     withBchDown,
+    withBchMissing,
     lastSyncInJanuary,
     portfolio1SyncInNovember,
+    portfolio1StoppedAt800000,
     activityTextOn,
     pendingPayments,
     everyPendingState,
@@ -126,6 +130,7 @@ module Haskoin.Wallet.Workflow.TestUtils
     recoveredOf,
     searchedOf,
     leftOutOf,
+    leftOutKindsOf,
     unspendableOf,
     bitcoinAccountsNotSearchedOf,
     walletsImportedOf,
@@ -253,6 +258,7 @@ import Haskoin.Wallet.Database.Coin (CoinLock (..), JsonCoin (..), LeftCoin (..)
 import Haskoin.Wallet.Database.Portfolio (AccountRef (..), Place (..), Placed (..), PortfolioRef (..), WalletShown (..), placedAt)
 import Haskoin.Wallet.Database.Tag (TagUse (..))
 import Haskoin.Wallet.Database.TxInfo
+import Haskoin.Wallet.Failure (FailureKind, failureKind, failureText)
 import Haskoin.Wallet.HwTestUtils
 import Haskoin.Wallet.Keys (AccountKind (..), MnemonicPass (..), PoolPath, foreignKindName, legacyPath)
 import Haskoin.Wallet.Network (AnyNetwork (..), HwNetwork, On (..))
@@ -312,7 +318,7 @@ answer :: FilePath -> [String] -> [Text] -> IO Response
 answer home args typed = do
   response <- hwJson home args typed
   case response of
-    ResponseError err -> fail $ "hw " <> unwords args <> " failed: " <> Text.unpack err
+    ResponseError err -> fail $ "hw " <> unwords args <> " failed: " <> failureText err
     _ -> return response
 
 -- | Add the next portfolio of a mnemonic to a home, as newportfolio
@@ -447,6 +453,18 @@ portfolio1LeftOut home chain = do
   syncedTwoPortfolios home
   modifyIORef chain mine
   void $ paidWith WithSend home [fixedTo (otherAddr 0) "0.00005", "--fee-rate", "10"] []
+
+-- | Add portfolio1 of the test wallet to a home that has portfolio0, and
+-- hand out its first receiving address on btc,
+-- 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo, without a sync: portfolio1 then
+-- has an address on btc and never synced there. portfolio0 is the active
+-- portfolio afterwards, as it was before.
+portfolio1WithAddress :: FilePath -> IO ()
+portfolio1WithAddress home = do
+  newTestPortfolio home
+  switchTo home 0 1
+  _ <- answer home ["receive"] []
+  switchTo home 0 0
 
 -- | A home with the test wallet, wallet0, and the wallet of the second
 -- test mnemonic, wallet1, whose first receiving address 'chainPaying'
@@ -646,27 +664,35 @@ shortCoinArg tx i = shortOf (coinArg tx i) <> ":" <> show i
 
 -- | Run hw with --json and nothing typed: the code it exits with, and all
 -- that it wrote on its output, for a test that compares the whole text of
--- an answer with a literal. Two values of an answer differ from run to
+-- an answer with a literal. Some values of an answer differ from run to
 -- run, and no setup can fix them, so each gets a fixed text in its place:
 --
 -- * the address of the fake store, whose port is the one the system gave
 --   it, reads http:\/\/127.0.0.1:1\/, the store of 'withHome'. An error
 --   about a store names it.
 -- * the hash under "bestblock" is 64 zeros: the fake store dates its best
---   block from the clock.
+--   block from the clock. So is the hash of the block that a store on
+--   another chain does not have, which the error about that store names.
+-- * the home of the test, a folder the system names, reads \/home\/example.
+--   An error about a file of hw names it.
 --
 -- The times at which hw created a row are the fixed ones of
 -- 'datedAsFixtures', when the test calls it first.
 jsonText :: FilePath -> [String] -> IO (ExitCode, Text)
-jsonText home args = do
-  run <- hw home (args <> ["--json"]) []
+jsonText home args = jsonTextTyping home args []
+
+-- | 'jsonText', with the lines given typed as the answers to the
+-- questions of the command
+jsonTextTyping :: FilePath -> [String] -> [Text] -> IO (ExitCode, Text)
+jsonTextTyping home args typed = do
+  run <- hw home (args <> ["--json"]) typed
   server <- serverOf home
-  return (run.runExit, withoutBestBlocks (Text.replace server "http://127.0.0.1:1/" run.runOut))
+  return (run.runExit, foldr withoutHashAfter (inExampleHome (Text.replace server "http://127.0.0.1:1/" run.runOut)) ["\"bestblock\": \"", "does not have the block "])
   where
-    withoutBestBlocks text = case Text.splitOn bestBlockKey text of
-      before : after -> Text.concat (before : [bestBlockKey <> Text.replicate 64 "0" <> Text.drop 64 rest | rest <- after])
+    inExampleHome = Text.replace (Text.pack home) "/home/example"
+    withoutHashAfter before text = case Text.splitOn before text of
+      start : after -> Text.concat (start : [before <> Text.replicate 64 "0" <> Text.drop 64 rest | rest <- after])
       [] -> text
-    bestBlockKey = "\"bestblock\": \""
 
 -- | Date what a home holds at fixed times, so that the answers give the
 -- same times at each run, and list the pending transactions in one order.
@@ -726,8 +752,19 @@ answerInLedger args =
 -- given and whose server of bch is down, before its first sync. A sync
 -- there reads btc alone, and bch stays a network that never synced.
 withBchDown :: Chain -> (FilePath -> IO a) -> IO a
-withBchDown chain test =
-  withChainDownOn [AnyNetwork bch] chain $ \home _ -> do
+withBchDown = withoutBch (withChainDownOn [AnyNetwork bch])
+
+-- | 'withBchDown', with a server that has no store of bch in place of
+-- one whose store of bch is down: it answers 404 for bch
+-- ('withChainMissing')
+withBchMissing :: Chain -> (FilePath -> IO a) -> IO a
+withBchMissing = withoutBch (withChainMissing [AnyNetwork bch])
+
+-- | The home of 'withBchDown', at the server given, which serves btc
+-- alone
+withoutBch :: (Chain -> (FilePath -> IORef Chain -> IO a) -> IO a) -> Chain -> (FilePath -> IO a) -> IO a
+withoutBch withServer chain test =
+  withServer chain $ \home _ -> do
     setShownNetworks home ["btc", "bch"]
     newTestPortfolio home
     _ <- answer home ["receive"] []
@@ -754,6 +791,17 @@ portfolio1SyncInNovember home =
   inDatabaseFile (databaseOf home) $
     rawExecute "update d_b_synced_block set time = 1700481600 where portfolio in (select id from d_b_portfolio where \"index\" = 1)" []
 
+-- | Set the block that the last sync of portfolio1 reached to the block
+-- 800000, on every network it synced with: its hash and its time stay
+-- those of its own last sync. The other portfolios keep their block.
+-- portfolio1 is then under the block 800001, which holds a transaction
+-- in the chains of the tests: a state that takes two payments and a
+-- block between them to reach through hw.
+portfolio1StoppedAt800000 :: FilePath -> IO ()
+portfolio1StoppedAt800000 home =
+  inDatabaseFile (databaseOf home) $
+    rawExecute "update d_b_synced_block set height = 800000 where portfolio in (select id from d_b_portfolio where \"index\" = 1)" []
+
 -- | What activity writes with --json in a home, for as many months as
 -- given and on the one network given or on each shown one, on a computer
 -- whose clock is in UTC and reads the day given.
@@ -769,7 +817,7 @@ activityTextOn today home netM months = do
   answered <-
     inDatabaseFile (databaseOf home) . runExceptT $
       activityAnswer cfg {configDataDirectory = home </> ".hw"} (Clock today (const (return utc))) netM months
-  either fail (return . decodeUtf8 . BL.toStrict . encodeJsonPrettyLazy) answered
+  either (fail . failureText) (return . decodeUtf8 . BL.toStrict . encodeJsonPrettyLazy) answered
 
 -- | A home that shows btc alone, with portfolio0 and portfolio1, synced
 -- with 'pendingChain', and with a pending transaction in each state before
@@ -824,7 +872,7 @@ everyPendingState home chain = do
 
 -- | The error of an answer
 errorOf :: Response -> Either String Text
-errorOf (ResponseError err) = Right err
+errorOf (ResponseError err) = Right (Text.pack (failureText err))
 errorOf other = Left (show other)
 
 -- | What a view of a transaction shows after an address, on each line
@@ -1013,7 +1061,7 @@ notServedOf = \case
 
 -- | The networks a sync left out, each with the failure of its store
 notSyncedOf :: Response -> Either String [(String, Text)]
-notSyncedOf (ResponseSync _ _ notSynced _ _) = Right [(net.name, failure) | (net, failure) <- notSynced]
+notSyncedOf (ResponseSync _ _ notSynced _ _) = Right [(net.name, Text.pack (failureText failure)) | (net, failure) <- notSynced]
 notSyncedOf other = Left (show other)
 
 -- | The transactions a sync handed to the store again, and that the store
@@ -1043,8 +1091,14 @@ searchedOf other = Left (show other)
 -- | The networks recover left out, each with the failure of its store, as
 -- it prints them after "left out"
 leftOutOf :: Response -> Either String [(String, Text)]
-leftOutOf (ResponseRecover _ _ _ _ _ _ _ _ leftOut _ _) = Right [(net.name, failure) | (net, failure) <- leftOut]
+leftOutOf (ResponseRecover _ _ _ _ _ _ _ _ leftOut _ _) = Right [(net.name, Text.pack (failureText failure)) | (net, failure) <- leftOut]
 leftOutOf other = Left (show other)
+
+-- | The networks recover left out, each with the kind of the failure of
+-- its store: its reason, if it has one, as the answer gives it
+leftOutKindsOf :: Response -> Either String [(String, FailureKind)]
+leftOutKindsOf (ResponseRecover _ _ _ _ _ _ _ _ leftOut _ _) = Right [(net.name, failureKind failure) | (net, failure) <- leftOut]
+leftOutKindsOf other = Left (show other)
 
 -- | The funds recover found at paths hw cannot spend from: the network,
 -- the kind and the path of each account, how many of its addresses were

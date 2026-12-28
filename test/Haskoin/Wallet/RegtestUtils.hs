@@ -187,6 +187,7 @@ import Haskoin.Wallet.Cli.Response (Response (..))
 import Haskoin.Wallet.Database.Coin (CoinLock)
 import Haskoin.Wallet.Database.Portfolio (Place (..))
 import Haskoin.Wallet.Database.TxInfo (ChainStatus (..), ListedTx (..), PendingStatus (..), TxInfo (..), TxStatus (..), TxSummary (..), TxType, pendingShownHash, pendingSigned)
+import Haskoin.Wallet.Failure (failureText)
 import Haskoin.Wallet.HwTestUtils (awayOnce, hwJson, hwRunsFile, setConfigKey, setDefaultNetwork, setShownNetworks, useStoreOf, withHome)
 import Haskoin.Wallet.Keys (MnemonicPass)
 import Haskoin.Wallet.RegtestPrograms (cashNodeImage, coreImage, storeImage, valkeyImage)
@@ -1599,12 +1600,12 @@ tokenCoinsOn chain answered = concat <$> onChain chain syncResTokenCoins answere
 -- | The failure of the store of a chain that a sync left out, if any
 notSyncedOn :: Chain -> Response -> IO (Maybe Text)
 notSyncedOn chain = \case
-  ResponseSync _ _ notSynced _ _ -> return (lookup (networkOf chain) [(net.name, failure) | (net, failure) <- notSynced])
+  ResponseSync _ _ notSynced _ _ -> return (lookup (networkOf chain) [(net.name, Text.pack (failureText failure)) | (net, failure) <- notSynced])
   other -> fail ("Not the answer of a sync: " <> show other)
 
 -- | The message of a command that failed
 errorOf :: Response -> IO Text
-errorOf (ResponseError message) = return message
+errorOf (ResponseError message) = return (Text.pack (failureText message))
 errorOf other = fail ("The command did not fail: " <> show other)
 
 {- Histories -}

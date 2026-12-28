@@ -117,7 +117,7 @@ Read a file before any work on what its line names.
 - `claude-notes/balance-views.md`: `portfolios`, balances in `sync`, `balances`, `addresses`.
 - `claude-notes/hidden-networks.md`: shown and hidden networks, `host-NET` none or offline.
 - `claude-notes/mnemonic-sheets.md`: `mnemonicsheet`, PDF pages laid out by hand.
-- `claude-notes/pdf-reports.md`: the layout of `report`, page breaks, text widths.
+- `claude-notes/pdf-reports.md`: the layout of `report`, page breaks, text widths, the sync a statement goes by.
 - `claude-notes/activity.md`: `activity`, the figures of a month, where they stop, the cut of a period by blocks, its cost.
 - `claude-notes/amounts.md`: units, `--unit`, btc and bch.
 - `claude-notes/settings-questions.md`: first-run setup, `setconfig` questions, new config keys.
@@ -154,8 +154,9 @@ Read a file before any work on what its line names.
   haskoin-core, which also reads `bchchip`, a network with no portfolio.
 - Testnet3: `btcTest` of haskoin-core warns as deprecated. Use `btcTestnet3` of
   `Haskoin.Wallet.Testnet3`, in tests too. Bitcoin Cash's is `bchTest3`, not deprecated.
-- A local function that reads a field with a dot (`row.field`) needs a type
-  signature or `FlexibleContexts`: else `HasField`, "Non type-variable argument".
+- A local function that reads a field with a dot (`row.field`), or that fails
+  (`failWith`, `orFail`), needs a type signature or `FlexibleContexts`: else
+  `HasField` or `MonadError Failure`, "Non type-variable argument".
 - A listing reaches the screen through `printListing` of `Main.hs` and
   `chunkDoc`. The `listing` case of `responsePrinter` serves the tests only.
 - The memory of a run of `hw`: `/usr/bin/time -v` (its maximum resident set).
@@ -164,6 +165,15 @@ Read a file before any work on what its line names.
   (the live bytes at each major collection) and `-hT -i0.05` (by kind of value).
 - Database work of a command goes through `catchDatabaseFailure cfg`
   (`Database/Failure.hs`): a failure of SQLite is then a sentence on stdout.
+- A command fails with a `Failure` (`Failure.hs`; its header says where
+  `Either String` stays): `failWith` a sentence, `orFail` an `Either String`,
+  `reworded` to change the words, `liftMaybe (failureSaying …)` a built one.
+  With a reason for `--json`: `failBecause`, `failureBecause`, `serverFailure`.
+- haskoin-indexer has a `Failure` too: import it as `Indexer.Failure`. In a
+  test, an expected failure built with `<>` is `Left (failureSaying (…))`, and
+  a string literal is one without a reason: it never equals one that has one.
+- `Reason` and `ServerReason` share constructor names with `DatabaseFailure`,
+  `NetworkHost`, `HealthFailure` and `ChainRefusal`: import them `as Reason`.
 
 ### Test helpers
 

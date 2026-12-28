@@ -15,6 +15,7 @@ module Haskoin.Wallet.Database.BestBlock
     SyncedBlock (..),
     syncedBlock,
     syncedTime,
+    syncedBlockAt,
     settledBlock,
     settledDepth,
     settledHeightBelow,
@@ -36,6 +37,7 @@ import qualified Database.Persist as P
 import Haskoin
 import qualified Haskoin.Store.Data as Store
 import Haskoin.Wallet.Database
+import Haskoin.Wallet.Failure (Failure, failureSaying)
 import Haskoin.Wallet.Network (NetworkRecord)
 import Haskoin.Wallet.Util (liftMaybe)
 import Numeric.Natural (Natural)
@@ -55,11 +57,11 @@ data BestBlock = BestBlock
 -- | The best block of a network as the last sync left it, or nothing
 -- before the first sync. A stored block that does not read is refused, as
 -- every row that does not read. Every sync stores the block again.
-getBest :: (MonadUnliftIO m, NetworkRecord net) => net -> ExceptT String (DB m) (Maybe BestBlock)
+getBest :: (MonadUnliftIO m, NetworkRecord net) => net -> ExceptT Failure (DB m) (Maybe BestBlock)
 getBest net = do
   rowM <- lift $ P.get (bestKey net)
   forM rowM $ \row ->
-    liftMaybe ("The stored best block of " <> net.name <> " does not read: sync stores it again") $ do
+    liftMaybe (failureSaying ("The stored best block of " <> net.name <> " does not read: sync stores it again")) $ do
       hash <- hexToBlockHash (dBBestBestBlock row)
       height <- word32 (dBBestBestHeight row)
       time <- traverse word32 (dBBestBestTime row)
@@ -73,7 +75,7 @@ word32 stored
 
 -- | The height of the best block of a network, which the confirmations are
 -- counted from
-bestHeight :: (MonadUnliftIO m, NetworkRecord net) => net -> ExceptT String (DB m) (Maybe BlockHeight)
+bestHeight :: (MonadUnliftIO m, NetworkRecord net) => net -> ExceptT Failure (DB m) (Maybe BlockHeight)
 bestHeight net = fmap (.blockHeight) <$> getBest net
 
 -- | Store the best block of a network, with the time its header gives, in
@@ -106,7 +108,7 @@ data SyncedBlock = SyncedBlock
 -- that does not read: taking it for no block at all would hide why the
 -- sync looks at everything. A full sync makes no such check and stores the
 -- block again.
-syncedBlock :: (MonadUnliftIO m) => Pool n -> ExceptT String (DB m) (Maybe SyncedBlock)
+syncedBlock :: (MonadUnliftIO m) => Pool n -> ExceptT Failure (DB m) (Maybe SyncedBlock)
 syncedBlock = storedBlock dBSyncedBlockBlock dBSyncedBlockHeight
 
 -- | When the block the last sync of a pool reached was mined, by its
@@ -123,8 +125,17 @@ syncedBlock = storedBlock dBSyncedBlockBlock dBSyncedBlockHeight
 --
 -- The settled block has no time: it is compared with the chain of the
 -- store by its hash, and nothing dates it.
-syncedTime :: (MonadUnliftIO m) => Pool n -> ExceptT String (DB m) (Maybe Word32)
+syncedTime :: (MonadUnliftIO m) => Pool n -> ExceptT Failure (DB m) (Maybe Word32)
 syncedTime = storedOf (word32 . dBSyncedBlockTime)
+
+-- | The block the last sync of a pool reached with the time it was mined
+-- ('syncedBlock', 'syncedTime'), or nothing before its first sync: what a
+-- statement of report names as the block a portfolio knows the network up
+-- to, and dates ("Haskoin.Wallet.Report.Statement"). The two come from
+-- one read of the row, so that a block always has its time. They are
+-- refused when either does not read.
+syncedBlockAt :: (MonadUnliftIO m) => Pool n -> ExceptT Failure (DB m) (Maybe (SyncedBlock, Word32))
+syncedBlockAt = storedOf (\row -> (,) <$> blockOf dBSyncedBlockBlock dBSyncedBlockHeight row <*> word32 (dBSyncedBlockTime row))
 
 -- | The settled block of a pool: the block of the main chain that stood
 -- 'settledDepth' blocks below the one its last sync reached, or nothing
@@ -142,7 +153,7 @@ syncedTime = storedOf (word32 . dBSyncedBlockTime)
 -- Cash does: such a list is old by the time it ships, and tells only that
 -- a store is on another network. The block the wallet saw by itself is
 -- always recent, on every network, and needs no upkeep.
-settledBlock :: (MonadUnliftIO m) => Pool n -> ExceptT String (DB m) (Maybe SyncedBlock)
+settledBlock :: (MonadUnliftIO m) => Pool n -> ExceptT Failure (DB m) (Maybe SyncedBlock)
 settledBlock = storedBlock dBSyncedBlockSettledBlock dBSyncedBlockSettledHeight
 
 -- | How far below the block a sync reached the settled block of a pool
@@ -159,15 +170,20 @@ settledHeightBelow :: BlockHeight -> BlockHeight
 settledHeightBelow height = height - min height settledDepth
 
 -- | One of the two blocks the row of a pool holds, read by its columns
-storedBlock :: (MonadUnliftIO m) => (DBSyncedBlock -> Text) -> (DBSyncedBlock -> Int) -> Pool n -> ExceptT String (DB m) (Maybe SyncedBlock)
-storedBlock hashOf heightOf = storedOf (\row -> SyncedBlock <$> hexToBlockHash (hashOf row) <*> word32 (heightOf row))
+storedBlock :: (MonadUnliftIO m) => (DBSyncedBlock -> Text) -> (DBSyncedBlock -> Int) -> Pool n -> ExceptT Failure (DB m) (Maybe SyncedBlock)
+storedBlock hashOf heightOf = storedOf (blockOf hashOf heightOf)
+
+-- | A block as two columns of the row of a pool hold it, or nothing when
+-- one of them does not read
+blockOf :: (DBSyncedBlock -> Text) -> (DBSyncedBlock -> Int) -> DBSyncedBlock -> Maybe SyncedBlock
+blockOf hashOf heightOf row = SyncedBlock <$> hexToBlockHash (hashOf row) <*> word32 (heightOf row)
 
 -- | What the function given reads in the row of a pool, or nothing before
 -- the first sync of the pool. A row in which it reads nothing is refused.
-storedOf :: (MonadUnliftIO m) => (DBSyncedBlock -> Maybe a) -> Pool n -> ExceptT String (DB m) (Maybe a)
+storedOf :: (MonadUnliftIO m) => (DBSyncedBlock -> Maybe a) -> Pool n -> ExceptT Failure (DB m) (Maybe a)
 storedOf readIn pool = do
   rowM <- lift $ P.get (syncedBlockKey pool)
-  forM rowM $ liftMaybe "The block the last sync of the portfolio reached does not read: sync --full stores it again" . readIn
+  forM rowM $ liftMaybe (failureSaying "The block the last sync of the portfolio reached does not read: sync --full stores it again") . readIn
 
 -- | Whether a sync of the pool ever finished. Before the first one, hw
 -- has asked no server about the addresses of the pool, and what the

@@ -32,6 +32,7 @@ import Conduit (MonadUnliftIO)
 import Control.Monad
 import Control.Monad.Except
 import Control.Monad.Reader (MonadIO (..), MonadTrans (lift))
+import Data.Bifunctor (first)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (lefts, rights)
 import Data.IORef (modifyIORef', newIORef, readIORef)
@@ -57,6 +58,8 @@ import Haskoin.Wallet.Database.PendingTx
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.RawTx
 import Haskoin.Wallet.Database.TxInfo
+import Haskoin.Wallet.Failure (Failure, Reason (Declined), ServerReason (ServerNotReady), failBecause, orFail, serverFailure)
+import qualified Haskoin.Wallet.Failure as Reason (ServerReason (..))
 import Haskoin.Wallet.Keys (AccountKind (..), ForeignKind (..), PoolPath, PublicSeed (..), accountDeriv, foreignAddress, foreignDeriv, keyAddress, kindName, networkForeignKinds, seedPortfolioKeys)
 import Haskoin.Wallet.Network (AnyNetwork (..), HwNetwork, NetworkRecord, On (..), onNetwork)
 import Haskoin.Wallet.Store
@@ -73,7 +76,7 @@ import Numeric.Natural (Natural)
 -- user on the terminal, and --yes does not answer it: a sync nobody
 -- watches must not believe a store that lies. A no stops the scan or the
 -- search, which has written nothing.
-type ScanQuestion m = String -> ExceptT String m Bool
+type ScanQuestion m = String -> ExceptT Failure m Bool
 
 -- | Who watches a sync or a search: the user on the terminal, or a test
 data Watcher m = Watcher
@@ -106,7 +109,7 @@ newChain = ChainState 0 0
 -- ('usedChainAddresses'), and never fewer than it had. Where the chain
 -- is, for the question of 'scanLimit', is given as the end of a sentence:
 -- "on the receiving chain of the account main".
-scanChain :: (MonadIO m, HwNetwork n) => Store n -> AccountKind -> XPubKey -> SoftPath -> Natural -> ChainState -> String -> Watcher m -> ExceptT String m Natural
+scanChain :: (MonadIO m, HwNetwork n) => Store n -> AccountKind -> XPubKey -> SoftPath -> Natural -> ChainState -> String -> Watcher m -> ExceptT Failure m Natural
 scanChain store kind pub chain gap known place watch = do
   used <- usedChainAddresses store (keyAddress kind) pub chain gap known place watch
   return $ maximum (known.chainHeld : [index + 1 | (index, _) <- used])
@@ -138,7 +141,7 @@ scanChain store kind pub chain gap known place watch = do
 --
 -- Every 'scanLimit' addresses the scan finds used past the ones the
 -- chain has, the question is asked, and a no stops the scan.
-usedChainAddresses :: (MonadIO m) => Store n -> (XPubKey -> Maybe (Address n)) -> XPubKey -> SoftPath -> Natural -> ChainState -> String -> Watcher m -> ExceptT String m [(Natural, Store.Balance n)]
+usedChainAddresses :: (MonadIO m) => Store n -> (XPubKey -> Maybe (Address n)) -> XPubKey -> SoftPath -> Natural -> ChainState -> String -> Watcher m -> ExceptT Failure m [(Natural, Store.Balance n)]
 usedChainAddresses store addressOf pub chain gap known place watch = go known.chainUsed known.chainUsed known.chainHeld
   where
     -- The used addresses from the first index not asked about yet, given
@@ -162,7 +165,7 @@ usedChainAddresses store addressOf pub chain gap known place watch = go known.ch
     confirm used = do
       let found = reportedUsed (used - known.chainHeld) place
       goOn <- watch.question found
-      unless goOn $ throwError (stoppedAt "scan" found)
+      unless goOn $ failBecause Declined (stoppedAt "scan" found)
 
 -- | The error of a scan or of a search that the user stopped with a no,
 -- after the report of the store the question was about. It says that
@@ -187,7 +190,7 @@ reportedUsed far place = "The store reports used addresses as far as " <> show f
 -- seed, uses addresses this one has not generated yet. The account is
 -- named for the question of the limit, as in "the bip84 account of
 -- portfolio0 on btc". Returns how many addresses were generated.
-watchGap :: (MonadUnliftIO m, HwNetwork n) => Config -> Store n -> String -> DBAccountId -> Watcher (DB m) -> ExceptT String (DB m) Natural
+watchGap :: (MonadUnliftIO m, HwNetwork n) => Config -> Store n -> String -> DBAccountId -> Watcher (DB m) -> ExceptT Failure (DB m) Natural
 watchGap cfg store name accId watch = do
   acc <- getAccountById accId
   let pub = accountXPubKey acc
@@ -239,7 +242,7 @@ data Looked a
 -- words from how many were found and the index of the last one. A no
 -- stops the search with an error, so the command writes nothing. The
 -- second argument tells the status line each index the search looks at.
-searchIndexes :: (MonadIO m) => Natural -> (Natural -> Natural -> IO ()) -> (Natural -> Natural -> String) -> Watcher m -> (Natural -> ExceptT String m (Looked a)) -> ExceptT String m [a]
+searchIndexes :: (MonadIO m) => Natural -> (Natural -> Natural -> IO ()) -> (Natural -> Natural -> String) -> Watcher m -> (Natural -> ExceptT Failure m (Looked a)) -> ExceptT Failure m [a]
 searchIndexes gap tell reported watch look = go 0 0 0
   where
     -- The indexes from the given one on, after the given number of unpaid
@@ -259,7 +262,7 @@ searchIndexes gap tell reported watch look = go 0 0 0
       when (found `mod` accountLimit == 0) $ do
         let said = reported found index
         goOn <- watch.question said
-        unless goOn $ throwError (stoppedAt "search" said)
+        unless goOn $ failBecause Declined (stoppedAt "search" said)
       go (index + 1) 0 found
 
 -- | The loop of a search over the accounts of a seed of one kind on a
@@ -267,7 +270,7 @@ searchIndexes gap tell reported watch look = go 0 0 0
 -- hold are found with. The status line tells each account the search
 -- looks at, with its network: a path alone does not tell the networks
 -- apart, since m\/44'\/0' is an account of Bitcoin on both.
-searchAccounts :: (MonadIO m, NetworkRecord net) => Natural -> net -> (Natural -> HardPath) -> Watcher m -> (Natural -> ExceptT String m (Looked a)) -> ExceptT String m [a]
+searchAccounts :: (MonadIO m, NetworkRecord net) => Natural -> net -> (Natural -> HardPath) -> Watcher m -> (Natural -> ExceptT Failure m (Looked a)) -> ExceptT Failure m [a]
 searchAccounts accountGap net pathOf watch =
   searchIndexes
     accountGap
@@ -296,7 +299,7 @@ reportedPortfolios found index =
 -- A network whose store fails during a scan is not scanned any further,
 -- and the others are: it comes back with the failure of its store
 -- ('storeFailureApart'). A portfolio paid there alone is then not found.
-portfolioPaid :: (MonadIO m) => Config -> Stores -> [AnyNetwork] -> Natural -> [(AnyNetwork, AccountKind, XPubKey)] -> Watcher m -> ExceptT String m (Bool, [(AnyNetwork, String)])
+portfolioPaid :: (MonadIO m) => Config -> Stores -> [AnyNetwork] -> Natural -> [(AnyNetwork, AccountKind, XPubKey)] -> Watcher m -> ExceptT Failure m (Bool, [(AnyNetwork, Failure)])
 portfolioPaid cfg stores networks index keys watch = go [(net, kind, key) | (net, kind, key) <- keys, net `elem` networks] []
   where
     go [] failed = return (False, reverse failed)
@@ -323,7 +326,7 @@ data Recovered = Recovered
     -- each with the failure of its store: the search there ended with
     -- it, and the syncs there were undone. The networks given that are
     -- not among them were searched in full.
-    recoveredDown :: ![(AnyNetwork, String)]
+    recoveredDown :: ![(AnyNetwork, Failure)]
   }
   deriving (Eq, Show)
 
@@ -353,7 +356,7 @@ data Recovered = Recovered
 -- the others. It is not synced, and the result names it with the failure
 -- of its store ('recoveredDown'). So is a network whose store fails
 -- during the syncs, whose syncs are undone ('syncEach').
-recoverSeed :: (MonadUnliftIO m) => Config -> Stores -> [AnyNetwork] -> PublicSeed -> Natural -> Watcher (DB m) -> ExceptT String (DB m) Recovered
+recoverSeed :: (MonadUnliftIO m) => Config -> Stores -> [AnyNetwork] -> PublicSeed -> Natural -> Watcher (DB m) -> ExceptT Failure (DB m) Recovered
 recoverSeed cfg stores networks seed portfolioGap watch = do
   -- The networks whose store failed so far in the search, with the failure
   failedRef <- liftIO $ newIORef []
@@ -431,7 +434,7 @@ foreignPath net funds = foreignDeriv (foreignKind funds) net (foreignIndex funds
 -- without one, and the question asked after every 'accountLimit'
 -- accounts found. The change chain of an account found is scanned too,
 -- so that the balance is the whole of it.
-foreignFundsOfKind :: (MonadIO m, HwNetwork n) => Config -> Store n -> ForeignKind -> Network n -> PublicSeed -> Natural -> Watcher m -> ExceptT String m [ForeignFunds]
+foreignFundsOfKind :: (MonadIO m, HwNetwork n) => Config -> Store n -> ForeignKind -> Network n -> PublicSeed -> Natural -> Watcher m -> ExceptT Failure m [ForeignFunds]
 foreignFundsOfKind cfg store kind net seed accountGap watch =
   searchAccounts accountGap net (foreignDeriv kind net) watch $ \index -> do
     case seedForeignKey seed kind net index of
@@ -451,7 +454,7 @@ foreignFundsOfKind cfg store kind net seed accountGap watch =
 -- | The funds of a seed on a network at the accounts of the foreign kinds
 -- given, in the order of the kinds and of their indices. recover gives
 -- the kinds of 'recoverForeignKinds'.
-foreignFunds :: (MonadIO m, HwNetwork n) => Config -> Store n -> [ForeignKind] -> Network n -> PublicSeed -> Natural -> Watcher m -> ExceptT String m [ForeignFunds]
+foreignFunds :: (MonadIO m, HwNetwork n) => Config -> Store n -> [ForeignKind] -> Network n -> PublicSeed -> Natural -> Watcher m -> ExceptT Failure m [ForeignFunds]
 foreignFunds cfg store kinds net seed accountGap watch =
   concat <$> forM kinds (\kind -> foreignFundsOfKind cfg store kind net seed accountGap watch)
 
@@ -537,7 +540,7 @@ data SyncRes = SyncRes
 data Synced = Synced
   { syncedPools :: ![SyncRes],
     syncedNotServed :: ![AnyNetwork],
-    syncedDown :: ![(AnyNetwork, String)]
+    syncedDown :: ![(AnyNetwork, Failure)]
   }
   deriving (Eq, Show)
 
@@ -585,7 +588,7 @@ nothingToSyncAfter = SyncAfter [] Nothing
 -- network whose store failed is named with its failure, after those that
 -- failed the first question. When no network can be synced at all, the
 -- sync fails ('requireSomeNetwork').
-syncPools :: (MonadUnliftIO m) => Config -> Stores -> [On Pool] -> SyncMode -> Watcher (DB m) -> ExceptT String (DB m) Synced
+syncPools :: (MonadUnliftIO m) => Config -> Stores -> [On Pool] -> SyncMode -> Watcher (DB m) -> ExceptT Failure (DB m) Synced
 syncPools cfg stores pools mode watch = do
   served <- liftIO $ servedNetworks (networkHost cfg) (checkingHealth (watch.status "sync") stores) networks
   unless (null pools) $ liftEither $ requireSomeNetwork served
@@ -604,7 +607,7 @@ syncPools cfg stores pools mode watch = do
 -- as the user who answers no to a question means it to. Returns the
 -- syncs, and each network whose store failed with the failure, in the
 -- order they failed.
-syncEach :: (MonadUnliftIO m) => Config -> Stores -> [On Pool] -> SyncMode -> Watcher (DB m) -> ExceptT String (DB m) ([SyncRes], [(AnyNetwork, String)])
+syncEach :: (MonadUnliftIO m) => Config -> Stores -> [On Pool] -> SyncMode -> Watcher (DB m) -> ExceptT Failure (DB m) ([SyncRes], [(AnyNetwork, Failure)])
 syncEach cfg stores pools mode watch = go pools [] []
   where
     go [] done failed = return (reverse done, reverse failed)
@@ -707,7 +710,7 @@ accountPlaceName naming place acc =
 -- and 'scanLimit' bounds what it can say of the addresses past the ones
 -- the accounts have. Most steps reach the status line through the store
 -- ("Haskoin.Wallet.Sync.Status").
-sync :: (MonadUnliftIO m, HwNetwork n) => Config -> Store n -> Pool n -> SyncMode -> Watcher (DB m) -> ExceptT String (DB m) SyncRes
+sync :: (MonadUnliftIO m, HwNetwork n) => Config -> Store n -> Pool n -> SyncMode -> Watcher (DB m) -> ExceptT Failure (DB m) SyncRes
 sync cfg plainStore pool mode watch = do
   let net = pool.poolNetwork
       full = mode /= Incremental
@@ -939,23 +942,44 @@ chainRefusalMessage host net refusal = case refusal of
         <> net.name
         <> " --new-chain"
 
+-- | The failure of a sync whose store has a chain that is refused, for
+-- the store at the address given, on the network: the sentences of the
+-- refusal ('chainRefusalMessage'), and its reason.
+--
+-- A store behind the wallet is not ready ('ServerNotReady'): a store
+-- that is new or still reads the chain gets there by itself, and the
+-- same sync then works. Its sentence still names --new-chain, for the
+-- server that moved to a shorter chain for good. A store on another
+-- chain has a reason of its own, since waiting does not help: the user
+-- checks the server, or follows it. A block missing below the best block
+-- has none: it is an answer that cannot be, and establishes neither.
+chainRefused :: (HwNetwork n) => Text -> Network n -> ChainRefusal -> Failure
+chainRefused host net refusal = serverFailure (AnyNetwork net) reason (chainRefusalMessage host net refusal)
+  where
+    reason = case refusal of
+      StoreBehind _ _ -> Just ServerNotReady
+      OtherChain _ -> Just Reason.OtherChain
+      NoBlockBelowBest _ -> Nothing
+
 -- | How the chain of the store stands to what the pool keeps of its last
 -- sync ('chainSeen'), the store asked once about all the blocks that
--- takes. A chain that is refused is a failure of the store: the sync of
--- the pool ends there, and the other networks go on ('syncEach').
+-- takes. A chain that is refused is a failure of the store
+-- ('chainRefused'): the sync of the pool ends there, and the other
+-- networks go on ('syncEach').
 --
 -- A block of the pool that does not read stops an incremental sync, which
 -- cannot tell without it whether the chain moved. A full sync goes by
 -- nothing the database holds, and stores both blocks again: it takes such
 -- a block for none.
-seenChain :: (MonadUnliftIO m) => Config -> Store n -> Pool n -> SyncMode -> Store.BlockData n -> ExceptT String (DB m) ChainSeen
+seenChain :: (MonadUnliftIO m, HwNetwork n) => Config -> Store n -> Pool n -> SyncMode -> Store.BlockData n -> ExceptT Failure (DB m) ChainSeen
 seenChain cfg store pool mode best = do
   reachedM <- kept (syncedBlock pool)
   settledM <- kept (settledBlock pool)
   blocks <- fromStore $ storeBlocksAtHeights store (chainHeights reachedM settledM best)
-  refusedAnswer store $
-    either (Left . chainRefusalMessage (fromMaybe noHostWord (networkHost cfg pool.poolNetwork)) pool.poolNetwork) Right (chainSeen mode reachedM settledM best blocks)
+  answeredBy store . liftEither $
+    first (chainRefused (fromMaybe noHostWord (networkHost cfg net)) net) (chainSeen mode reachedM settledM best blocks)
   where
+    net = pool.poolNetwork
     kept block
       | mode == Incremental = block
       | otherwise = either (const Nothing) id <$> lift (runExceptT block)
@@ -1048,7 +1072,7 @@ instance Monoid Fetched where
 -- Every summary is written in the savepoint of the sync of the pool
 -- ('syncEach'), so an answer refused for a later batch undoes the
 -- summaries of the batches before it too.
-storeFetched :: (MonadUnliftIO m, HwNetwork n) => Store n -> Pool n -> Map (Address n) PoolPath -> [TxHash] -> ExceptT String (DB m) Fetched
+storeFetched :: (MonadUnliftIO m, HwNetwork n) => Store n -> Pool n -> Map (Address n) PoolPath -> [TxHash] -> ExceptT Failure (DB m) Fetched
 storeFetched store pool addrPaths batch = do
   answer <- liftIO $ runExceptT (storeTransactions store batch)
   case answer of
@@ -1058,12 +1082,12 @@ storeFetched store pool addrPaths batch = do
           before <- storeFetched store pool addrPaths front
           after <- storeFetched store pool addrPaths back
           return $! before <> after
-    Left failure -> throwError (txsFailureMessage failure)
+    Left failure -> throwError (txsFailed failure)
     Right txs -> storeAnswer store pool addrPaths batch txs
 
 -- | Check the transactions the store gave for the ones asked, and store
 -- the summary of each one alive ('storeFetched')
-storeAnswer :: (MonadUnliftIO m, HwNetwork n) => Store n -> Pool n -> Map (Address n) PoolPath -> [TxHash] -> [Store.Transaction n] -> ExceptT String (DB m) Fetched
+storeAnswer :: (MonadUnliftIO m, HwNetwork n) => Store n -> Pool n -> Map (Address n) PoolPath -> [TxHash] -> [Store.Transaction n] -> ExceptT Failure (DB m) Fetched
 storeAnswer store pool addrPaths batch txs = do
   refusedAnswer store $ askedFor batch txs
   refusedAnswer store $ mapM_ possibleTransaction txs
@@ -1128,7 +1152,7 @@ hashedAs tid raw
 -- store would merge a transaction listed under two of them into one and
 -- the counts could no longer be checked; the listings are asked in
 -- parallel instead, as many at a time as the configuration allows.
-listTxs :: (MonadUnliftIO m, HwNetwork n) => Config -> Store n -> Tell -> [Store.Balance n] -> ExceptT String (DB m) [(Store.Balance n, [Store.TxRef])]
+listTxs :: (MonadUnliftIO m, HwNetwork n) => Config -> Store n -> Tell -> [Store.Balance n] -> ExceptT Failure (DB m) [(Store.Balance n, [Store.TxRef])]
 listTxs cfg store tell bals = do
   let used = filter ((/= 0) . (.txs)) bals
   listings <- fromStore $ countedInParallel tell ListingTransactions (configParallelRequests cfg) [storeAddressTxs store bal.address (fromIntegral bal.txs) | bal <- used]
@@ -1243,7 +1267,7 @@ asksHealthAgain = not . null
 -- does. A full sync takes it for a summary without a raw transaction, by
 -- the rule of 'seenChain': it must get through whatever the database
 -- holds.
-resumeDropped :: (MonadUnliftIO m, HwNetwork n) => Store n -> Pool n -> Bool -> [TxHash] -> ExceptT String (DB m) [TxHash]
+resumeDropped :: (MonadUnliftIO m, HwNetwork n) => Store n -> Pool n -> Bool -> [TxHash] -> ExceptT Failure (DB m) [TxHash]
 resumeDropped store pool full gone = do
   dropped <- catMaybes <$> mapM (kept . droppedPayment pool) gone
   if null dropped
@@ -1278,7 +1302,7 @@ resumeDropped store pool full gone = do
 -- coin is stored ('checkListedCoins'): its value is what the views show
 -- and what the builders count on. Each account of the pool then
 -- takes the coins at its own addresses.
-syncCoins :: (MonadUnliftIO m, HwNetwork n) => Store n -> Pool n -> Bool -> [Store.Balance n] -> ExceptT String (DB m) Refreshed
+syncCoins :: (MonadUnliftIO m, HwNetwork n) => Store n -> Pool n -> Bool -> [Store.Balance n] -> ExceptT Failure (DB m) Refreshed
 syncCoins store pool full lookedAt = do
   let net = pool.poolNetwork
       lookedAtAddrs = (.address) <$> lookedAt
@@ -1302,7 +1326,7 @@ syncCoins store pool full lookedAt = do
   accounts <- lift $ poolAccounts pool
   fmap mconcat . forM accounts $ \(accId, acc) -> do
     own <- lift $ storedAmong lookedAtAddrs (accId, acc)
-    ownAddrs <- liftEither $ mapM (textToAddrE net . dBAddressAddress) own
+    ownAddrs <- orFail $ mapM (textToAddrE net . dBAddressAddress) own
     -- A set, as a first sync looks at thousands of addresses
     let ownSet = Set.fromList ownAddrs
     refreshCoins net accId timeOf ownAddrs [coin | coin <- unspents, maybe False (`Set.member` ownSet) coin.address]
@@ -1313,11 +1337,11 @@ syncCoins store pool full lookedAt = do
 -- outputs is still a coin of the wallet, change for instance. A full sync
 -- looks at every raw transaction instead, which also cleans up after the
 -- versions of hw that kept them all.
-pruneRawTxs :: (MonadUnliftIO m) => Bool -> Refreshed -> [TxHash] -> ExceptT String (DB m) ()
+pruneRawTxs :: (MonadUnliftIO m) => Bool -> Refreshed -> [TxHash] -> ExceptT Failure (DB m) ()
 pruneRawTxs full refreshed retired
   | full = void dropOrphanRawTxs
   | otherwise = do
-      goneParents <- liftEither $ mapM (fmap (.hash) . coinOutpoint) refreshed.deletedCoins
+      goneParents <- orFail $ mapM (fmap (.hash) . coinOutpoint) refreshed.deletedCoins
       void $ lift $ dropRawTxsWithoutCoins $ nubOrd $ goneParents <> retired
 
 {- The pending transactions -}
@@ -1378,7 +1402,7 @@ data Resending = Resending
 -- second is the same store without that. The wait asks the second, so
 -- that the status line goes on saying that a transaction is sent again:
 -- asked through the first, it would say that transactions are fetched.
-syncPending :: (MonadUnliftIO m, HwNetwork n) => Store n -> Store n -> Pool n -> Set TxHash -> ExceptT String (DB m) Resending
+syncPending :: (MonadUnliftIO m, HwNetwork n) => Store n -> Store n -> Pool n -> Set TxHash -> ExceptT Failure (DB m) Resending
 syncPending store plainStore pool seen = do
   held <- pendingTxs pool
   inHistory <- filterM (fmap isJust . liveSummary pool . txHash . txOf) (filter (isSigned . txOf) held)
@@ -1410,7 +1434,7 @@ syncPending store plainStore pool seen = do
       case answer of
         Right () -> return (Right (txHash tx))
         Left (NotPublished why) -> return (Left (txHash tx, why))
-        Left failure -> throwError (publishFailureMessage failure)
+        Left failure -> throwError (publishFailed failure)
 
 -- | Ask the store where the pending transactions stand: about the
 -- transactions their coins come from, and, when another transaction spends
@@ -1433,7 +1457,7 @@ syncPending store plainStore pool seen = do
 -- dead summaries before it comes here, so the one that finds a transaction
 -- gone also finds what was to spend its coins in conflict. The flag is
 -- set again at every sync, and goes when the transaction is back.
-recordStanding :: (MonadUnliftIO m) => Store n -> [PendingTx n] -> ExceptT String (DB m) ([(PendingTx n, TxHash)], [PendingTx n])
+recordStanding :: (MonadUnliftIO m) => Store n -> [PendingTx n] -> ExceptT Failure (DB m) ([(PendingTx n, TxHash)], [PendingTx n])
 recordStanding _ [] = return ([], [])
 recordStanding store held = do
   parents <- fromStore $ transactionsOf store $ nubOrd (concatMap (parentIds . txOf) held)

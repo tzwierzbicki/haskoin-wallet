@@ -200,6 +200,7 @@ import Database.Persist.Sql
 -- version: see "Which schema to reference" in the header.
 import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Backup (CopyStamp (..))
+import Haskoin.Wallet.Failure (Failure, Reason (DatabaseIncompatible), failureBecause)
 import Haskoin.Wallet.FileIO (shellWord)
 import qualified Paths_haskoin_wallet as Paths
 import System.Directory (doesFileExist)
@@ -226,7 +227,7 @@ latestDatabaseVersion = 5
 data Step m = Step
   { stepTo :: !Int,
     stepName :: !String,
-    stepAction :: ExceptT String (DB m) [String]
+    stepAction :: ExceptT Failure (DB m) [String]
   }
 
 -- | The steps of this hw, in the order of their versions: none, since hw
@@ -309,7 +310,7 @@ data Hooks = Hooks
 -- for the refusal of an older database, which says how to move it aside.
 -- Every command of hw that may change the database runs this first, and
 -- one that only reads does when the file needs it (the type t'FileState').
-migrateDB :: (MonadUnliftIO m) => Hooks -> FilePath -> DB m (Either String ())
+migrateDB :: (MonadUnliftIO m) => Hooks -> FilePath -> DB m (Either Failure ())
 migrateDB hooks file = migrateWith latestDatabaseVersion steps hooks file
 
 -- | Bring the database to a format version with the steps given, as the
@@ -322,7 +323,7 @@ migrateDB hooks file = migrateWith latestDatabaseVersion steps hooks file
 -- (@versionToOpen@). Otherwise the steps above its version run, up to the
 -- version given, after one backup of the database as it is. A refusal,
 -- or a step that fails, rolls back everything.
-migrateWith :: (MonadUnliftIO m) => Int -> [Step m] -> Hooks -> FilePath -> DB m (Either String ())
+migrateWith :: (MonadUnliftIO m) => Int -> [Step m] -> Hooks -> FilePath -> DB m (Either Failure ())
 migrateWith target given hooks file = do
   result <- runExceptT $ migrate target given hooks file
   when (isLeft result) transactionUndo
@@ -337,7 +338,7 @@ createDatabase = do
   globalMigration
   setVersion latestDatabaseVersion
 
-migrate :: (MonadUnliftIO m) => Int -> [Step m] -> Hooks -> FilePath -> ExceptT String (DB m) ()
+migrate :: (MonadUnliftIO m) => Int -> [Step m] -> Hooks -> FilePath -> ExceptT Failure (DB m) ()
 migrate target given hooks file = do
   versionM <- liftEither . versionToOpen target given file =<< lift storedVersion
   case versionM of
@@ -381,20 +382,26 @@ storedCopyStamp = do
 -- steps lead to, or older than the version the first step starts from.
 -- The runner refuses so, and so does 'checkDatabaseFile', before hw opens
 -- the file to write.
-versionToOpen :: Int -> [Step m] -> FilePath -> StoredVersion -> Either String (Maybe Int)
+--
+-- Each refusal is a failure with one reason ('DatabaseIncompatible'):
+-- the file is of another format than this hw reads. A program that runs
+-- hw stops there with the sentence, whichever of the three it is.
+versionToOpen :: Int -> [Step m] -> FilePath -> StoredVersion -> Either Failure (Maybe Int)
 versionToOpen target given file = \case
   NoTables -> Right Nothing
-  NoVersion -> Left (unversionedDatabase file)
+  NoVersion -> incompatible (unversionedDatabase file)
   AtVersion stored
     | stored > target ->
-        Left $
+        incompatible $
           "The database is at version "
             <> show stored
             <> ", newer than the version "
             <> show target
             <> " of this hw"
-    | stored < oldestMigrated target given -> Left (olderDatabase file stored)
+    | stored < oldestMigrated target given -> incompatible (olderDatabase file stored)
     | otherwise -> Right (Just stored)
+  where
+    incompatible = Left . failureBecause DatabaseIncompatible
 
 -- | What a database file that this hw opens still needs before a
 -- command reads it ('checkDatabaseFile')
@@ -424,7 +431,7 @@ data FileState
 -- The read waits 'busyTimeout' while SQLite holds the file alone, as the
 -- command it runs for would: a sync that ends writes its log into the
 -- database as it closes, and a listing may start at that moment.
-checkDatabaseFile :: FilePath -> IO (Either String FileState)
+checkDatabaseFile :: FilePath -> IO (Either Failure FileState)
 checkDatabaseFile file = do
   exists <- doesFileExist file
   if not exists

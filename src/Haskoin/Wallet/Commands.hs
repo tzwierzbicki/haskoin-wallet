@@ -170,7 +170,6 @@ where
 
 import Control.Monad (unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
-import Data.String.Conversions (cs)
 import Haskoin.Wallet.Amounts (UnitChoice)
 import Haskoin.Wallet.Cli.Command
 import Haskoin.Wallet.Cli.Listing
@@ -204,6 +203,8 @@ import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.File (isDatabaseFile)
 import Haskoin.Wallet.Database.Portfolio
 import Haskoin.Wallet.Database.Tag
+import Haskoin.Wallet.Failure (Failure, failureBecause)
+import qualified Haskoin.Wallet.Failure as Reason (Reason (..))
 import Haskoin.Wallet.Indexer.Accounts (followNewAccounts)
 
 -- | The answer of hw to a command. After a command that added a wallet
@@ -227,7 +228,7 @@ import Haskoin.Wallet.Indexer.Accounts (followNewAccounts)
 commandResponse :: Config -> UnitChoice -> Command -> IO Response
 commandResponse cfg choice typed =
   runExceptT (setConfigAsked cfg typed) >>= \case
-    Left cancelled -> return (ResponseError (cs cancelled))
+    Left cancelled -> return (ResponseError cancelled)
     Right cmd -> do
       response <- commandAnswer cfg choice cmd
       unless (backsUpBefore response) $ do
@@ -355,7 +356,7 @@ runsOnDamagedDatabase cmd = case cmd of
 -- ('orderUnasked'). The screen gives the order of the key
 -- listing-reverse. --json and --csv give the usual order, so that the
 -- key changes the screen alone (@commandAnswer@).
-commandListing :: Config -> ListingOrder -> Command -> Maybe (ExceptT String (DB IO) Sections)
+commandListing :: Config -> ListingOrder -> Command -> Maybe (ExceptT Failure (DB IO) Sections)
 commandListing cfg unasked = \case
   CommandPortfolios _ -> Just (portfoliosListing cfg)
   CommandAddresses target internal tags _ paging -> Just $ inActive $ \portfolio -> addressesListing cfg portfolio target internal tags (ordered paging)
@@ -375,10 +376,12 @@ commandListing cfg unasked = \case
 -- and the command that shows this one too. Nothing for a command that may
 -- run. The check is made once, here, for every command that has the
 -- option ('networkNamedBy'), so that none of them works on a hidden
--- network by an oversight.
-refusedNetwork :: Config -> Command -> Maybe String
+-- network by an oversight. The refusal has a reason of its own
+-- ('Haskoin.Wallet.Failure.HiddenNetwork'): a program that shows the
+-- networks of hw reads its list of them again.
+refusedNetwork :: Config -> Command -> Maybe Failure
 refusedNetwork cfg cmd = case networkNamedBy cmd of
-  Just net | not (isShown cfg net) -> Just (hiddenNetworkRefusal cfg net)
+  Just net | not (isShown cfg net) -> Just (failureBecause Reason.HiddenNetwork (hiddenNetworkRefusal cfg net))
   _ -> Nothing
 
 -- | How the screen names the wallets in the answer of a command: with

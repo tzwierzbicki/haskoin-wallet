@@ -13,11 +13,9 @@ module Haskoin.Wallet.Commands.Sync
 where
 
 import Control.Monad (forM, when)
-import Control.Monad.Except (throwError)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Class (lift)
 import Data.Maybe (isNothing)
-import Data.String.Conversions (cs)
 import Haskoin.Wallet.Cli.Prompt
 import Haskoin.Wallet.Cli.Response
 import Haskoin.Wallet.Commands.Run (runDBResponse)
@@ -27,6 +25,7 @@ import Haskoin.Wallet.Database
 import Haskoin.Wallet.Database.Account
 import Haskoin.Wallet.Database.Contact (heldContacts)
 import Haskoin.Wallet.Database.Portfolio
+import Haskoin.Wallet.Failure (failWith)
 import Haskoin.Wallet.Network (AnyNetwork, onNetwork, portfolioNetworks, withAnyNetwork)
 import Haskoin.Wallet.Store
 import Haskoin.Wallet.Sync
@@ -86,9 +85,9 @@ cmdSync cfg netM mode =
       -- A new chain is taken on one network at a time, the one the user
       -- names: the stores of the other networks are refused as before
       when (mode == NewChain && isNothing netM) $
-        throwError "--new-chain goes with --network: it follows the new chain of the store of one network"
+        failWith "--new-chain goes with --network: it follows the new chain of the store of one network"
       portfolios <- lift getAllPortfolios
-      when (null portfolios) $ throwError noWallets
+      when (null portfolios) $ failWith noWallets
       pools <- concat <$> mapM (lift . portfolioPools . (.portfolioId)) portfolios
       let chosen = [pool | pool <- pools, isShown cfg (onNetwork pool), maybe True (== onNetwork pool) netM]
       stores <- liftIO $ webStores cfg
@@ -99,7 +98,7 @@ cmdSync cfg netM mode =
         ResponseSync
           (syncedPools synced)
           (syncedNotServed synced)
-          [(net, cs failure) | (net, failure) <- syncedDown synced]
+          (syncedDown synced)
           held
           wallets
 
