@@ -38,6 +38,12 @@ three prototypes use invented data and never run `hw`.
 - A contact can be absent from a transaction's `contacts` map when a
   wallet holds its address. See `address-book.md`. Check the input and
   output maps too when testing a link from the contact directory.
+- Check deferred reads with the frame clock's `after-paint` signal, as in
+  `application.rs`. A GTK tick runs before paint. In a live check, mark
+  the first painted overview and check the marker when `hw activity` starts.
+- For month boundaries use the portfolio's statement, including blocks
+  of other portfolios. In the two-portfolio trial a higher block dated
+  31 October put a 1 November receipt in October. See `activity.md`.
 
 ## Seeing the screens
 

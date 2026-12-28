@@ -1,9 +1,9 @@
 # Haskoin Wallet for Linux
 
 The [desktop app](wallet/) opens the active portfolio of `hw`. It shows
-balances, issued addresses, unspent coins and the transaction ledger,
-including pending payments. You can also browse contacts and tags
-across all wallets and portfolios.
+balances, monthly activity, issued addresses, unspent coins and the
+transaction ledger, including pending payments. You can also browse
+contacts and tags across all wallets and portfolios.
 [Prototype 3](prototype3/README.md) is the visual reference. The prototypes
 remain standalone demonstrations with invented data.
 
@@ -53,6 +53,32 @@ The untagged count covers the recent rows shown for that network. Open
 the link to see **all** untagged rows in that ledger, starting at the
 first untagged transaction from the overview. Links clear earlier searches
 and filters. If the record has disappeared, refresh the overview.
+
+## Compare monthly activity with a statement
+
+**Monthly activity** loads after the overview appears. Choose a network
+and select **View figures** for the transaction count, incoming and
+outgoing amounts, fees and closing balance for the last six calendar
+months. The table starts with the newest month. The chart runs from
+oldest to newest.
+
+- An asterisk marks a partial month. The date below the chart is the
+  last block date known to this portfolio on that network. A dash means
+  history is unavailable. A quiet month has zero incoming and outgoing
+  amounts and retains its closing balance.
+- The chart and the small balance line use confirmed transactions. The
+  line holds each daily balance until the next change or the last sync.
+  The chart lists the number and signed amount of any unconfirmed
+  transactions separately. They can explain a difference from the total.
+- Outgoing includes fees. For a transfer of 40,000 sat with a 1,000 sat
+  fee, the paying portfolio shows 41,000 sat outgoing. The receiving
+  portfolio shows 40,000 sat incoming.
+
+Compare a month with the [account statement](../docs/the-wallet.md#hw-report)
+for that portfolio. Both use local dates and whole blocks. Near midnight
+a transaction can appear in a different month from its UTC date in the
+ledger. See [hw activity](../docs/transactions.md#hw-activity) for the rules.
+After a sync in the terminal, select **Refresh** to read the new figures.
 
 ## Find out why a balance is unavailable
 
@@ -236,6 +262,7 @@ tests replace that display's clipboard. In a private Xvfb session, run
 synthetic transactions, balances, addresses, coins, contacts and tags as
 the client tests.
 
-The [monthly activity panel](design.md#monthly-activity) is available in
-the GTK tests with synthetic statement figures. The current `hw` lacks a
-structured read for these figures, so the panel stays hidden in the app.
+The [monthly activity tests](hw-client/tests/client/monthly.rs) use six
+synthetic responses from the wallet's JSON tests. For a live check, create
+a fresh synthetic home with the same build of `hw`. Older test databases
+lack the block time for each portfolio's last sync.

@@ -70,6 +70,21 @@ pub const CONTACTS: &str = include_str!("../fixtures/contacts.json");
 pub const TAGS: &str = include_str!("../fixtures/tags.json");
 pub const ACTIVE: &str =
     r#"{"type":"showconfig","settings":[],"activeportfolio":{"wallet":1,"portfolio":2}}"#;
+
+pub const MONTHLY_ARGS: &str = "activity --json";
+pub const FUNDED_ACTIVITY: &str = include_str!("../fixtures/activity-funded.json");
+pub const UNSYNCED_ACTIVITY: &str = include_str!("../fixtures/activity-not-synced.json");
+pub const BEHIND_ACTIVITY: &str = include_str!("../fixtures/activity-portfolio-behind.json");
+pub const TRANSFER_PAYER: &str = include_str!("../fixtures/activity-transfer-payer.json");
+pub const TRANSFER_RECEIVER: &str = include_str!("../fixtures/activity-transfer-receiver.json");
+
+pub fn monthly(reply: &str, portfolio: u64) -> FakeHw {
+    let active = format!(
+        r#"{{"type":"showconfig","settings":[],"activeportfolio":{{"wallet":0,"portfolio":{portfolio}}}}}"#
+    );
+    FakeHw::serving(&[(ACTIVE_ARGS, &active, 0), (MONTHLY_ARGS, reply, 0)])
+}
+
 pub const HISTORY: &str = include_str!("../fixtures/txs.json");
 pub const PENDING: &str = include_str!("../fixtures/pendingtxs.json");
 

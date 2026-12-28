@@ -1,33 +1,85 @@
-//! Figures for the overview, scoped to a single network. These are display
-//! inputs, not a proposed JSON format. Only hw can supply statement figures.
+//! One optional read per overview. A redraw reuses this snapshot's result.
+//! A new snapshot drops the only strong reference, even on the same portfolio.
 
-#[derive(Default)]
-pub struct Summary {
-    /// Up to six calendar months, oldest first. Keep gaps in the series.
-    pub months: Vec<Month>,
-    /// Complete balance history including both endpoints, or empty if unknown.
-    pub history: Vec<BalancePoint>,
+use hw_client::{Client, Portfolio, Summary};
+use std::{cell::OnceCell, collections::BTreeMap, rc::Rc};
+
+pub type Figures = Result<BTreeMap<String, Summary>, String>;
+pub type Cache = Rc<OnceCell<Figures>>;
+
+pub struct Request {
+    wallet: u64,
+    portfolio: u64,
+    networks: Vec<String>,
 }
 
-#[derive(Clone)]
-pub struct Month {
-    pub year: u16,
-    pub month: u8,
-    /// None means incomplete coverage. A quiet month has known figures.
-    pub figures: Option<MonthFigures>,
+impl Request {
+    pub fn new(active: &Portfolio) -> Option<Self> {
+        let networks: Vec<_> = active
+            .networks
+            .iter()
+            .filter(|n| n.synced)
+            .map(|n| n.network.clone())
+            .collect();
+        (!networks.is_empty()).then_some(Self {
+            wallet: active.wallet,
+            portfolio: active.portfolio,
+            networks,
+        })
+    }
+
+    pub fn run(self, client: &Client) -> Figures {
+        let networks: Vec<_> = self.networks.iter().map(String::as_str).collect();
+        client
+            .monthly(self.wallet, self.portfolio, &networks)
+            .map_err(|error| error.to_string())
+    }
 }
 
-#[derive(Clone)]
-pub struct MonthFigures {
-    pub transactions: u64,
-    pub incoming: u64,
-    /// Includes fees paid by this portfolio.
-    pub outgoing: u64,
-    pub fees: u64,
-    pub closing: u64,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        format::Unit,
+        state::{Effect, Message, Page, Snapshot, State, activity::Activity},
+        test_support::directory_portfolio,
+    };
+    use hw_client::Overview;
 
-pub struct BalancePoint {
-    pub time: i64,
-    pub balance: u64,
+    #[test]
+    fn a_unit_change_keeps_the_pending_chart_but_refresh_discards_it() {
+        let mut state = State::default();
+        for _ in 0..2 {
+            let previous = Rc::downgrade(&state.monthly);
+            let snapshot = Snapshot {
+                overview: Overview {
+                    unit: "btc".into(),
+                    portfolios: vec![directory_portfolio()],
+                },
+                page: Page::Overview(BTreeMap::new(), Ok(Activity::default())),
+            };
+            assert!(matches!(state.update(Message::Refresh), Effect::Load(_)));
+            assert!(matches!(
+                state.update(Message::Loaded(Ok(snapshot))),
+                Effect::Render(Some(_))
+            ));
+            assert!(previous.upgrade().is_none());
+            assert!(!state.busy);
+        }
+        let pending = Rc::downgrade(&state.monthly);
+        assert!(matches!(
+            state.update(Message::Unit(Unit::Sat)),
+            Effect::Render(None)
+        ));
+        assert!(pending.upgrade().is_some());
+    }
+
+    #[test]
+    fn no_network_has_monthly_figures_before_its_first_sync() {
+        let mut portfolio = directory_portfolio();
+        for network in &mut portfolio.networks {
+            network.synced = false;
+        }
+        assert!(Request::new(&portfolio).is_none());
+    }
 }

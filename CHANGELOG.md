@@ -276,7 +276,8 @@ Using `hw`:
 - **Monthly activity.** `activity` shows what the active portfolio received,
   sent and held in each of the last months, with the figures of an account
   statement. With `--json`, it also gives the balance of each day, for a
-  program that draws it.
+  program that draws it. The [desktop overview](gui/README.md#compare-monthly-activity-with-a-statement)
+  charts six months per network and marks partial and missing months.
 - **Short ids.** The first 8 digits of a hash name a transaction or a coin, as
   in `a1075db5:1`, wherever the whole hash does.
 - **Tab completion** in bash, zsh and fish. It completes commands, options,

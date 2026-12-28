@@ -4,13 +4,78 @@ mod figures;
 mod plot;
 
 use super::{Unit, label, network_name, unit_name};
-use crate::state::monthly::{Month, Summary};
+use crate::{
+    screens::{ledger::record::signed_amount, wrapped},
+    state::monthly::Figures,
+};
 use adw::prelude::*;
 use gtk::Orientation::{Horizontal, Vertical};
-use hw_client::Network;
+use hw_client::{Month, Network, Summary};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
-pub(super) use plot::history;
+use plot::history;
+
+/// Fill just the chart and balance lines when the slow read completes.
+/// Replacing the page would discard the scroll position and keyboard focus.
+pub struct Charts {
+    pub(super) unit: Unit,
+    selected: Rc<RefCell<String>>,
+    pub(super) panel: adw::Bin,
+    histories: Vec<(Network, adw::Bin)>,
+}
+
+impl Charts {
+    pub fn new(unit: Unit, selected: Rc<RefCell<String>>) -> Self {
+        let panel = adw::Bin::new();
+        panel.set_hexpand(true);
+        panel.add_css_class("monthly");
+        panel.set_child(Some(&label("Reading monthly activity…", "list-title")));
+        Self {
+            unit,
+            selected,
+            panel,
+            histories: Vec::new(),
+        }
+    }
+
+    pub(super) fn history(&mut self, network: &Network) -> adw::Bin {
+        let slot = adw::Bin::new();
+        slot.set_hexpand(true);
+        slot.set_halign(gtk::Align::End);
+        self.histories.push((network.clone(), slot.clone()));
+        slot
+    }
+
+    pub fn show(&self, result: &Figures) {
+        let data = match result {
+            Ok(data) => data,
+            Err(reason) => {
+                let warning = label(
+                    &format!("Monthly activity unavailable. {reason} Select Refresh to try again."),
+                    "notice",
+                );
+                warning.set_wrap(true);
+                self.panel.set_child(Some(&warning));
+                return;
+            }
+        };
+        for (network, slot) in &self.histories {
+            if let Some(summary) = data
+                .get(&network.network)
+                .filter(|s| !s.balances.is_empty())
+            {
+                slot.set_child(Some(&history(summary)));
+            }
+        }
+        let networks = self.histories.iter().map(|(network, _)| network);
+        if let Some(chart) = view(networks, data, self.unit, &self.selected) {
+            self.panel.set_child(Some(&chart));
+        } else {
+            self.panel
+                .set_child(Some(&label("No transactions", "list-title")));
+        }
+    }
+}
 
 fn month_name(month: &Month) -> &'static str {
     const MONTHS: [&str; 13] = [
@@ -19,14 +84,14 @@ fn month_name(month: &Month) -> &'static str {
     MONTHS.get(usize::from(month.month)).copied().unwrap_or("—")
 }
 
-pub(super) fn view(
-    networks: &[Network],
+fn view<'a>(
+    networks: impl IntoIterator<Item = &'a Network>,
     data: &BTreeMap<String, Summary>,
     unit: Unit,
     selected: &Rc<RefCell<String>>,
 ) -> Option<gtk::Box> {
     let networks: Vec<_> = networks
-        .iter()
+        .into_iter()
         .filter(|n| n.synced)
         .map(|n| n.network.as_str())
         .collect();
@@ -37,7 +102,6 @@ pub(super) fn view(
         .unwrap_or(first);
     let panel = gtk::Box::new(Vertical, 0);
     panel.set_hexpand(true);
-    panel.add_css_class("monthly");
     let header = gtk::Box::new(Horizontal, 12);
     header.add_css_class("monthly-header");
     let title = label("Monthly activity", "heading");
@@ -45,8 +109,11 @@ pub(super) fn view(
     header.append(&title);
     let pages = gtk::Stack::new();
     for name in &networks {
-        let months = data.get(*name).map_or(&[][..], |s| s.months.as_slice());
-        pages.add_named(&page(name, months, unit), Some(name));
+        if let Some(summary) = data.get(*name) {
+            pages.add_named(&page(name, summary, unit), Some(name));
+        } else {
+            pages.add_named(&label("No transactions", "monthly-page"), Some(name));
+        }
     }
     pages.set_visible_child_name(networks[index]);
     header.append(&selector(&networks, index, &pages));
@@ -95,13 +162,10 @@ fn selector(networks: &[&str], index: usize, pages: &gtk::Stack) -> gtk::Widget 
     choices.upcast()
 }
 
-fn page(network: &str, months: &[Month], unit: Unit) -> gtk::Box {
+fn page(network: &str, summary: &Summary, unit: Unit) -> gtk::Box {
+    let months = &summary.months;
     let page = gtk::Box::new(Vertical, 8);
     page.add_css_class("monthly-page");
-    if !months.iter().any(|m| m.figures.is_some()) {
-        page.append(&label("Monthly figures unavailable", "subtle"));
-        return page;
-    }
     let key = gtk::Box::new(Horizontal, 8);
     let currency = label(
         &format!("Confirmed · {}", unit_name(network, unit)),
@@ -127,17 +191,42 @@ fn page(network: &str, months: &[Month], unit: Unit) -> gtk::Box {
         network_name(network),
         unit_name(network, unit)
     );
-    let rows = months.to_vec();
-    button.connect_clicked(move |button| {
-        figures::dialog(&title, &rows, unit).present(Some(button));
-    });
-    key.append(&button);
+    let rows = months.clone();
+    let note = coverage(summary, network, unit);
     page.append(&key);
     page.append(&plot::bars(months, network, unit));
+    page.append(&wrapped(&note, "subtle"));
+    button.connect_clicked(move |button| {
+        figures::dialog(&title, &rows, unit, &note).present(Some(button));
+    });
+    key.append(&button);
     if months.iter().any(|m| m.figures.is_none()) {
         page.append(&label("—  History unavailable", "subtle"));
     }
     page
+}
+
+fn coverage(summary: &Summary, network: &str, unit: Unit) -> String {
+    let mut note = if summary.months.iter().any(|m| m.partial) {
+        format!("* Partial month through {}", summary.through)
+    } else {
+        format!("Confirmed through {}", summary.through)
+    };
+    let excluded = &summary.unconfirmed;
+    if excluded.count != 0 {
+        let count = excluded.count;
+        let amount = signed_amount(excluded.amount, unit, true);
+        let currency = unit_name(network, unit);
+        let noun = if count == 1 {
+            "transaction"
+        } else {
+            "transactions"
+        };
+        note.push_str(&format!(
+            " · Excludes {count} unconfirmed {noun} ({amount} {currency})"
+        ));
+    }
+    note
 }
 
 #[cfg(test)]

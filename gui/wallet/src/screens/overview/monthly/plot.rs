@@ -7,8 +7,8 @@ use super::month_name;
 use crate::{
     format::{Unit, amount, total, unit_name},
     screens::label,
-    state::monthly::{BalancePoint, Month},
 };
+use hw_client::{Month, Summary};
 
 const PLOT_HEIGHT: i32 = 146;
 // Reserve space for the top tick label, which is centered on its line.
@@ -19,9 +19,9 @@ pub(super) fn bars(months: &[Month], network: &str, unit: Unit) -> gtk::Box {
         .iter()
         .filter_map(|month| month.figures.as_ref())
         .map(|figures| figures.incoming.max(figures.outgoing))
-        .max()
-        .unwrap_or(0);
-    let ticks = ticks(peak);
+        .max();
+    // With no covered month even a zero tick would suggest a known scale.
+    let ticks = peak.map(ticks).unwrap_or_default();
     let scale = ticks.last().copied().unwrap_or(1).max(1);
     let currency = unit_name(network, unit);
     let columns = gtk::Box::new(Horizontal, 0);
@@ -142,6 +142,10 @@ fn column(month: &Month, scale: u128, unit: Unit, currency: &str) -> gtk::Box {
     };
 
     let caption = label(name, "caption");
+    if month.partial {
+        caption.set_text(&format!("{name}*"));
+        caption.set_tooltip_text(Some("Partial month"));
+    }
     caption.add_css_class("monthly-month");
     caption.set_xalign(0.5);
     let column = gtk::Box::new(Vertical, 6);
@@ -163,26 +167,30 @@ fn bar(value: u64, scale: u128, series: &str) -> gtk::Box {
     bar
 }
 
-/// Draw a step at each supplied balance point. The time and balance scales
-/// start at the first supplied time and at zero respectively.
-pub(in crate::screens::overview) fn history(points: &[BalancePoint]) -> gtk::DrawingArea {
+/// Hold each end-of-day balance until the next change or the last sync.
+/// Calendar days are equally spaced, including across daylight saving changes.
+pub(in crate::screens::overview) fn history(summary: &Summary) -> gtk::DrawingArea {
+    let points = &summary.balances;
     let area = gtk::DrawingArea::builder()
         .content_width(142)
         .content_height(40)
         .css_classes(["monthly-sparkline"])
         .build();
-    let (Some(first), Some(last)) = (points.first(), points.last()) else {
+    let Some(first) = points.first() else {
         return area;
     };
-    area.set_tooltip_text(Some("Balance since the portfolio opened"));
-    let start = i128::from(first.time);
-    let span = (i128::from(last.time) - start).max(1) as f64;
+    area.set_tooltip_text(Some(&format!(
+        "Confirmed balance · {} to {}",
+        first.day, summary.through
+    )));
+    let start = first.day.ordinal();
+    let span = (summary.through.ordinal() - start).max(1) as f64;
     let peak = points.iter().map(|point| point.balance).max().unwrap_or(0);
     let peak = peak.max(1) as f64;
     let points: Vec<_> = points
         .iter()
         .map(|point| {
-            let time = ((i128::from(point.time) - start) as f64 / span).clamp(0.0, 1.0);
+            let time = (point.day.ordinal() - start) as f64 / span;
             (time, point.balance as f64 / peak)
         })
         .collect();

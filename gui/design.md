@@ -65,8 +65,9 @@ handling. The current reader accepts only complete successful reads.
   types consume just the fields the desktop app needs.
 - [State](wallet/src/state.rs) accepts messages and decides when to read
   or redraw. A request describes the wallet, portfolio and network to read.
-- [The window](wallet/src/application.rs) runs one request at a time on
-  a worker and applies its result on the GTK thread. A failed refresh
+- [The window](wallet/src/application.rs) runs page requests one at a
+  time on a worker. Monthly activity loads independently. The window
+  applies both results on the GTK thread. A failed page refresh
   preserves the previous view and shows a warning. A successful refresh
   replaces the portfolio data and the active page together.
 - [Screens](wallet/src/screens/) render the state. The overview keeps
@@ -116,25 +117,33 @@ gained a tag, keep the overview visible and ask for a refresh.
 
 ### Monthly activity
 
-The [monthly panel](wallet/src/screens/overview/monthly.rs) is ready for
-display tests. The current `hw` returns a file path for `report` and has
-no structured read for monthly statement figures. Leave the panel and
-balance charts out of the overview until that read exists. Opening the
-overview must not write a report or load the complete ledger.
+The overview paints balances and recent transactions first. A frame
+callback queues the [monthly read](wallet/src/state/monthly.rs) on a
+worker after that paint. The [client](hw-client/src/monthly.rs) checks
+the active portfolio before and after one `hw activity --json` call.
+It checks the wallet and portfolio in every group and keeps only visible,
+synced networks. A synced network without a transaction row has no group.
+An explicit unsynced group for an expected synced network invalidates the
+read. A failed read leaves the rest of the overview usable.
 
-The [display model](wallet/src/state/monthly.rs) takes up to six months
-for each visible, synced network of the active portfolio. Use the local
-calendar months and confirmed transactions of the portfolio's account
-statement. Ask `hw` for the count, incoming and outgoing amounts, fees
-paid by this portfolio and closing balance. Outgoing already includes
-fees. A transfer appears on each portfolio's statement. The combined
-asset summary removes the transfer and cannot supply either side.
+The [chart and balance lines](wallet/src/screens/overview/monthly.rs)
+fill their own places on the page. A unit change reuses the same read.
+A successful refresh or navigation drops the previous page's cache, so
+a late result cannot replace newer figures. Each command sees a separate
+snapshot. Refresh after a terminal sync or portfolio switch.
 
-The chart runs oldest first. **View figures** gives the exact amounts
-newest first. A quiet month has known zero flows and its closing balance.
-A month with missing history shows a dash and no amounts. The small
-balance chart uses the wallet's timestamped balances since the portfolio
-opened, with its own zero-based scale. Omit it for incomplete history.
+`hw` supplies six local calendar months, oldest first, using the same
+block boundaries as the portfolio's account statement. The GUI does no
+grouping by transaction time and never opens a report for the chart.
+Outgoing includes fees. Payments between portfolios use each side's
+statement. **View figures** shows the same data newest first.
+
+Keep a partial month's figures and mark the cutoff day. Leave later
+months blank with a dash. A quiet month has known zero flows. Show the
+signed amount and count of excluded unconfirmed transactions separately.
+The balance line steps on local days with a change, from the first point
+through the portfolio's own last sync on that network. Omit the line
+when there are no points.
 
 ### Contacts and tags
 

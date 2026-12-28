@@ -77,11 +77,12 @@ pub fn labels(root: &impl IsA<gtk::Widget>) -> Vec<String> {
 /// The last October receipt and first November payment are one second apart.
 /// The February payment matches the payer’s side of a portfolio transfer.
 /// The second network has a gap and a one-satoshi receipt.
-pub fn monthly_activity() -> crate::state::activity::Activity {
-    use crate::state::monthly::{BalancePoint, Month, MonthFigures, Summary};
+pub fn monthly_activity() -> std::collections::BTreeMap<String, hw_client::Summary> {
+    use hw_client::{BalancePoint, Month, MonthFigures, Summary, Unconfirmed};
     let month = |year, month, transactions, incoming, outgoing, fees, closing| Month {
         year,
         month,
+        partial: false,
         figures: Some(MonthFigures {
             transactions,
             incoming,
@@ -100,25 +101,31 @@ pub fn monthly_activity() -> crate::state::activity::Activity {
             // 40,000 sent + 1,000 fee leaves 9,000 sat.
             month(2024, 2, 1, 0, 41000, 1000, 9000),
         ],
-        history: [
-            (1693526400, 0),
-            (1694332800, 50000),
-            (1696147200, 0),
-            (1696752000, 50000),
-            (1697356800, 0),
-            (1698793199, 50000),
-            (1698793200, 0),
-            (1699084800, 50000),
-            (1699430400, 0),
-            (1701676800, 50000),
-            (1702195200, 0),
-            (1703145600, 50000),
-            (1709208000, 9000),
-            (1709247600, 9000),
+        balances: [
+            ("2023-09-10", 50000),
+            ("2023-10-01", 0),
+            ("2023-10-08", 50000),
+            ("2023-10-15", 0),
+            ("2023-10-31", 50000),
+            ("2023-11-01", 0),
+            ("2023-11-04", 50000),
+            ("2023-11-08", 0),
+            ("2023-12-04", 50000),
+            ("2023-12-10", 0),
+            ("2023-12-21", 50000),
+            ("2024-02-29", 9000),
         ]
         .into_iter()
-        .map(|(time, balance)| BalancePoint { time, balance })
+        .map(|(day, balance)| BalancePoint {
+            day: day.parse().unwrap(),
+            balance,
+        })
         .collect(),
+        through: "2024-03-01".parse().unwrap(),
+        unconfirmed: Unconfirmed {
+            count: 0,
+            amount: 0,
+        },
     };
     let bch = Summary {
         months: vec![
@@ -126,16 +133,22 @@ pub fn monthly_activity() -> crate::state::activity::Activity {
                 year: 2023,
                 month: 12,
                 figures: None,
+                partial: false,
             },
             month(2024, 1, 1, 1, 0, 0, 1),
             month(2024, 2, 0, 0, 0, 0, 1),
         ],
-        history: vec![],
+        balances: vec![BalancePoint {
+            day: "2024-01-01".parse().unwrap(),
+            balance: 1,
+        }],
+        through: "2024-03-01".parse().unwrap(),
+        unconfirmed: Unconfirmed {
+            count: 0,
+            amount: 0,
+        },
     };
-    crate::state::activity::Activity {
-        monthly: [("btc".into(), btc), ("bch".into(), bch)].into(),
-        ..Default::default()
-    }
+    [("btc".into(), btc), ("bch".into(), bch)].into()
 }
 
 pub fn chart_networks() -> [Network; 2] {
@@ -189,4 +202,14 @@ pub fn activity_links(page: &gtk::Widget, action: &str) -> Vec<(String, String)>
                 .unwrap()
         })
         .collect()
+}
+
+/// Decode the statement examples with the same scoped command as the overview.
+pub fn statement(reply: &str, portfolio: u64) -> hw_client::Summary {
+    support::monthly(reply, portfolio)
+        .client()
+        .monthly(0, portfolio, &["btc"])
+        .unwrap()
+        .remove("btc")
+        .unwrap()
 }

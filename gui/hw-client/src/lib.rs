@@ -8,6 +8,7 @@ mod activity;
 mod addresses;
 mod directory;
 mod holdings;
+mod monthly;
 mod transaction;
 mod wire;
 
@@ -19,6 +20,7 @@ use std::process::{Command, Stdio};
 pub use addresses::{Address, AddressBalance};
 pub use directory::{ContactEntry, ContactHolder, TagUsage};
 pub use holdings::{Coin, CoinBalance, CoinLock};
+pub use monthly::{BalancePoint, Day, Month, MonthFigures, ParseDayError, Summary, Unconfirmed};
 pub use transaction::{
     BlockRef, CoinHold, Contact, NonstandardInput, NonstandardOutput, OtherPortfolio, OutPoint,
     OwnInput, OwnOutput, PastGap, Pending, Rival, Spender, Tag, Transaction,

@@ -8,6 +8,8 @@ mod addresses;
 mod directory;
 #[path = "client/holdings.rs"]
 mod holdings;
+#[path = "client/monthly.rs"]
+mod monthly;
 mod support;
 #[path = "client/transaction_details.rs"]
 mod transaction_details;
@@ -177,6 +179,9 @@ case "$*" in
   'balances --json')
     touch "$0.changed"
     printf '%s\n' '{"type":"balances","groups":[]}';;
+  'activity --json')
+    touch "$0.changed"
+    printf '%s\n' '{"type":"activity","groups":[]}';;
   *) exit 91;;
 esac
 "#;

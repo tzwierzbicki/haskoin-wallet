@@ -1,0 +1,54 @@
+{
+  "groups": [
+    {
+      "balances": [
+        {
+          "balance": 79000,
+          "day": "2023-11-14"
+        }
+      ],
+      "months": [
+        {
+          "closing": 79000,
+          "coverage": "whole",
+          "fees": 1000,
+          "incoming": 120000,
+          "month": 11,
+          "outgoing": 41000,
+          "transactions": 5,
+          "year": 2023
+        },
+        {
+          "closing": 79000,
+          "coverage": "whole",
+          "fees": 0,
+          "incoming": 0,
+          "month": 12,
+          "outgoing": 0,
+          "transactions": 0,
+          "year": 2023
+        },
+        {
+          "closing": 79000,
+          "coverage": "partial",
+          "fees": 0,
+          "incoming": 0,
+          "month": 1,
+          "outgoing": 0,
+          "transactions": 0,
+          "year": 2024
+        }
+      ],
+      "network": "btc",
+      "portfolio": 0,
+      "synced": true,
+      "through": "2024-01-02",
+      "unconfirmed": {
+        "amount": 20000,
+        "count": 1
+      },
+      "wallet": 0
+    }
+  ],
+  "type": "activity"
+}

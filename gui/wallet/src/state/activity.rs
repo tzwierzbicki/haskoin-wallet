@@ -3,7 +3,7 @@
 
 use gtk::glib;
 use hw_client::{Client, Error, Portfolio, Transaction};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 
 const LIMIT: usize = 6;
 
@@ -11,9 +11,6 @@ const LIMIT: usize = 6;
 pub struct Activity {
     pub recent: Vec<Entry>,
     pub pending: Vec<Entry>,
-    // Empty until hw exposes statement figures. The recent rows cover
-    // only the head of each ledger and cannot supply monthly totals.
-    pub monthly: BTreeMap<String, super::monthly::Summary>,
 }
 
 pub struct Entry {

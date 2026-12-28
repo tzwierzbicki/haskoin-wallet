@@ -20,6 +20,7 @@ use std::{collections::BTreeMap, sync::Arc};
 #[derive(Default)]
 pub struct State {
     pub snapshot: Option<Snapshot>,
+    pub monthly: monthly::Cache,
     pub unit: Option<Unit>,
     pub busy: bool,
     pub error: Option<String>,
@@ -60,7 +61,7 @@ pub enum Message {
 
 pub enum Effect {
     None,
-    Render,
+    Render(Option<monthly::Request>),
     Load(Request),
 }
 
@@ -121,7 +122,12 @@ impl State {
                 match result {
                     Ok(snapshot) => {
                         self.error = None;
+                        let overview = matches!(snapshot.page, Page::Overview(..));
                         self.snapshot = Some(snapshot);
+                        self.monthly = Default::default();
+                        if overview {
+                            return Effect::Render(self.active().and_then(monthly::Request::new));
+                        }
                     }
                     Err(error) => {
                         self.error = Some(error);
@@ -171,7 +177,7 @@ impl State {
                 };
             }
         }
-        Effect::Render
+        Effect::Render(None)
     }
 
     fn open(&mut self, network: String, tab: Tab) -> Effect {

@@ -17,10 +17,12 @@ use crate::{
         activity::Link,
         coins::Filter,
         directory::{Directory, Match},
+        monthly,
     },
 };
 
 enum Register {
+    Overview(overview::Charts),
     Contacts(ledger::directory::Register<hw_client::ContactEntry>),
     Tags(ledger::directory::Register<hw_client::TagUsage>),
     Transactions(ledger::Register),
@@ -88,6 +90,18 @@ pub fn open(application: &adw::Application) {
     )));
     app.dispatch(Message::Refresh);
     window.present();
+}
+
+// A tick runs before layout and paint. Queue the work for the main
+// loop after that frame, even if the window is not mapped yet.
+fn after_paint(widget: &impl IsA<gtk::Widget>, start: impl FnOnce() + 'static) {
+    let start = std::cell::Cell::new(Some(start));
+    widget.add_tick_callback(move |_, _| {
+        if let Some(start) = start.take() {
+            glib::idle_add_local_once(start);
+        }
+        glib::ControlFlow::Break
+    });
 }
 
 impl App {
@@ -244,7 +258,12 @@ impl App {
         let effect = self.state.borrow_mut().update(message);
         match effect {
             Effect::None => (),
-            Effect::Render => self.render(),
+            Effect::Render(request) => {
+                self.render();
+                if let Some(request) = request {
+                    self.load_monthly(request);
+                }
+            }
             Effect::Load(request) => {
                 let weak = Rc::downgrade(self);
                 glib::spawn_future_local(async move {
@@ -271,6 +290,26 @@ impl App {
         }
         self.error
             .set_revealed(state.error.is_some() && state.snapshot.is_some());
+    }
+
+    fn load_monthly(self: &Rc<Self>, request: monthly::Request) {
+        let cache = Rc::downgrade(&self.state.borrow().monthly);
+        let weak = Rc::downgrade(self);
+        after_paint(&self.page, move || {
+            glib::spawn_future_local(async move {
+                if cache.strong_count() == 0 {
+                    return;
+                }
+                let result = gio::spawn_blocking(move || request.run(&Client::new("hw")))
+                    .await
+                    .unwrap_or_else(|_| Err("The wallet reader stopped.".to_owned()));
+                if let (Some(app), Some(cache)) = (weak.upgrade(), cache.upgrade())
+                    && let Some(Register::Overview(charts)) = app.register.borrow().as_ref()
+                {
+                    charts.show(cache.get_or_init(|| result));
+                }
+            });
+        });
     }
 
     fn render(&self) {
@@ -357,16 +396,51 @@ impl App {
                 self.register.replace(Some(Register::Addresses(register)));
                 widget
             }
-            Page::Overview(balances, activity) => overview::view(
-                &snapshot.overview,
-                balances,
-                activity.as_ref(),
-                unit,
-                &self.chart_network,
-            ),
+            Page::Overview(balances, activity) => {
+                let mut charts = overview::Charts::new(unit, self.chart_network.clone());
+                let page =
+                    overview::view(&snapshot.overview, balances, activity.as_ref(), &mut charts);
+                if let Some(result) = state.monthly.get() {
+                    charts.show(result);
+                }
+                self.register.replace(Some(Register::Overview(charts)));
+                page
+            }
         };
         self.page.set_child(Some(&page));
         drop(state);
         self.units.set_active(unit as u32);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::Cell, time::Duration};
+
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    async fn the_overview_paints_before_the_deferred_read_starts() {
+        crate::test_support::init();
+        let page = adw::Bin::new();
+        let window = adw::Window::builder().content(&page).build();
+        let painted = Rc::new(Cell::new(false));
+        let started = Rc::new(Cell::new(None));
+        let result = started.clone();
+        let flag = painted.clone();
+        after_paint(&page, move || result.set(Some(flag.get())));
+        window.present();
+        window
+            .frame_clock()
+            .unwrap()
+            .connect_after_paint(move |_| painted.set(true));
+        for _ in 0..100 {
+            if started.get().is_some() {
+                break;
+            }
+            glib::timeout_future(Duration::from_millis(10)).await;
+        }
+        window.close();
+        assert_eq!(started.get(), Some(true));
     }
 }

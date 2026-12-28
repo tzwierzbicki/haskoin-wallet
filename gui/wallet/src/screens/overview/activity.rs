@@ -13,7 +13,7 @@ pub(super) fn view(
     activity: &Activity,
     unit: Unit,
     fold: &adw::Breakpoint,
-    chart: Option<gtk::Box>,
+    chart: &adw::Bin,
 ) -> gtk::Box {
     let area = gtk::Box::new(Horizontal, 0);
     area.add_css_class("overview-activity");
@@ -26,15 +26,10 @@ pub(super) fn view(
     fold.add_setter(&area, "orientation", Some(&Vertical.to_value()));
     let body = gtk::Box::new(Vertical, 0);
     body.append(&area);
-    if let Some(chart) = chart {
-        area.append(&chart);
-        area.append(&queue);
-        recent.add_css_class("overview-activity");
-        body.append(&recent);
-    } else {
-        area.append(&queue);
-        area.append(&recent);
-    }
+    area.append(chart);
+    area.append(&queue);
+    recent.add_css_class("overview-activity");
+    body.append(&recent);
 
     for entry in &activity.pending {
         queue.append(&payment(entry, unit));
@@ -242,7 +237,7 @@ mod tests {
         crate::test_support::init();
         let fold =
             adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 840sp").unwrap());
-        let area = view(&Activity::default(), Unit::Sat, &fold, None);
+        let area = view(&Activity::default(), Unit::Sat, &fold, &adw::Bin::new());
         assert!(widgets::<gtk::Button>(&area).is_empty());
         assert_eq!(
             labels(&area),

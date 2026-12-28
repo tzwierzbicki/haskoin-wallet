@@ -6,12 +6,12 @@ mod monthly;
 use adw::prelude::*;
 use gtk::Orientation::{Horizontal, Vertical};
 use hw_client::{CoinBalance, Network, Overview, Portfolio};
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+use std::collections::BTreeMap;
 
 use super::{flexible, label, network_icon, status};
 use crate::{
     format::{Unit, amount, network_name, unit_name},
-    state::{Page, State, activity::Activity, monthly::Summary},
+    state::{Page, State, activity::Activity},
 };
 
 fn icon(network: &str, size: i32) -> gtk::Image {
@@ -117,13 +117,15 @@ fn balance(n: &Network, unit: Unit) -> String {
     }
 }
 
+pub use monthly::Charts;
+
 pub fn view(
     data: &Overview,
     balances: &BTreeMap<String, CoinBalance>,
     activity: Result<&Activity, &String>,
-    unit: Unit,
-    chart_network: &Rc<RefCell<String>>,
+    charts: &mut Charts,
 ) -> gtk::Widget {
+    let unit = charts.unit;
     if data.portfolios.is_empty() {
         return status(
             "No portfolios yet",
@@ -155,15 +157,12 @@ pub fn view(
                 row.set_homogeneous(true);
                 row.set_vexpand(false);
                 for network in pair {
-                    let summary = activity
-                        .as_ref()
-                        .ok()
-                        .and_then(|data| data.monthly.get(&network.network));
+                    let history = network.synced.then(|| charts.history(network));
                     row.append(&panel(
                         network,
                         balances.get(&network.network),
                         unit,
-                        summary,
+                        history,
                     ));
                 }
                 fold.add_setter(&row, "orientation", Some(&Vertical.to_value()));
@@ -173,10 +172,10 @@ pub fn view(
             if p.networks.iter().any(|n| n.synced) {
                 match activity {
                     Ok(data) => {
-                        let chart = monthly::view(&p.networks, &data.monthly, unit, chart_network);
-                        body.append(&activity::view(data, unit, &fold, chart));
+                        body.append(&activity::view(data, unit, &fold, &charts.panel));
                     }
                     Err(reason) => {
+                        body.append(&charts.panel);
                         let warning = label(
                             &format!("Activity unavailable. {reason} Select Refresh to try again."),
                             "notice",
@@ -221,7 +220,7 @@ fn panel(
     n: &Network,
     breakdown: Option<&CoinBalance>,
     unit: Unit,
-    summary: Option<&Summary>,
+    history: Option<adw::Bin>,
 ) -> gtk::Box {
     let card = gtk::Box::new(Vertical, 14);
     card.add_css_class("balance-panel");
@@ -274,10 +273,7 @@ fn panel(
     value.set_hexpand(true);
     value.append(&label(&amount(b.total, unit), "total"));
     value.append(&label(currency, "subtle"));
-    if let Some(summary) = summary.filter(|s| !s.history.is_empty()) {
-        let history = monthly::history(&summary.history);
-        history.set_hexpand(true);
-        history.set_halign(gtk::Align::End);
+    if let Some(history) = history {
         value.append(&history);
     }
     card.append(&value);
