@@ -273,6 +273,10 @@ Using `hw`:
   report down to one wallet or to one portfolio. `--holder` names the holder,
   and `--price` with `--currency` adds values at prices you give. The file
   carries its fonts.
+- **Desktop sync.** [Sync all wallets](gui/README.md#sync-all-wallets)
+  shows progress, asks before extending an address scan and keeps successful
+  results visible when another network fails. The app refreshes local data
+  even after a stop.
 - **Desktop startup.** The [desktop app](gui/README.md#start-or-refresh-the-wallet)
   explains setup and database errors, marks offline networks and shows
   why a statement needs a sync before it can be saved.

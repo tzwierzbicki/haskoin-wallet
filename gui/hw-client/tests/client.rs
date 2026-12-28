@@ -17,6 +17,10 @@ mod report;
 #[path = "support/report.rs"]
 mod report_support;
 mod support;
+#[path = "client/sync_events.rs"]
+mod sync_events;
+#[path = "support/sync.rs"]
+mod sync_support;
 #[path = "client/transaction_details.rs"]
 mod transaction_details;
 

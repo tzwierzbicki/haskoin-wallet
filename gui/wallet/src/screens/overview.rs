@@ -259,7 +259,7 @@ fn panel(
             if offline {
                 "This network is offline. Configure a server in hw before syncing. Existing addresses are available."
             } else {
-                "Run a sync in hw, then refresh to see the balance and transactions."
+                "Select Sync to read the balance and transactions from the server."
             },
             "subtle",
         );

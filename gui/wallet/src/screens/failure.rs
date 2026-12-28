@@ -30,7 +30,9 @@ pub fn page(problem: &Problem, fallback: &'static str) -> adw::StatusPage {
     let guidance = match problem.reason() {
         Some(Reason::NotSetup) => "After setup, select Refresh.",
         Some(Reason::InvalidConfig) => "Correct the configuration, then select Refresh.",
-        Some(Reason::SyncFirst) => "After syncing in a terminal, preview the statement again.",
+        Some(Reason::SyncFirst) => {
+            "Close this preview, select Sync, then preview the statement again."
+        }
         Some(Reason::DatabaseIncompatible) => "Use a version of hw that supports this database.",
         None if problem.missing_hw() => "Install hw or add it to PATH, then select Refresh.",
         Some(Reason::HiddenNetwork) => "Select Refresh to reload the visible networks.",

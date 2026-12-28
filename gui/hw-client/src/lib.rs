@@ -1,4 +1,4 @@
-//! Local reads, report exports and sync results from the JSON commands of `hw`.
+//! Local reads, report exports and interactive sync through the JSON commands of `hw`.
 //!
 //! The client runs the given executable with the caller's environment. Use a
 //! worker thread for these blocking calls. Each call waits for its subprocess
@@ -28,6 +28,8 @@ pub use holdings::{Coin, CoinBalance, CoinLock};
 pub use monthly::{BalancePoint, Day, Month, MonthFigures, ParseDayError, Summary, Unconfirmed};
 pub use report::{Report, ReportFilter};
 pub use sync::{MovedLock, RebroadcastIssue, SyncResult, SyncedPool};
+#[cfg(unix)]
+pub use sync::{Progress, ScanQuestion, SyncControl, SyncEvent, SyncStep};
 pub use transaction::{
     BlockRef, CoinHold, Contact, NonstandardInput, NonstandardOutput, OtherPortfolio, OutPoint,
     OwnInput, OwnOutput, PastGap, Pending, Rival, Spender, Tag, Transaction,
@@ -62,6 +64,8 @@ pub enum Error {
     ActivePortfolioChanged,
     /// Pending payments changed while the client was reading history.
     PendingChanged,
+    /// This client stopped the sync and received no final result.
+    Stopped,
 }
 
 impl Error {
@@ -115,6 +119,7 @@ impl fmt::Debug for Error {
             Self::InvalidReport => out.write_str("InvalidReport"),
             Self::ActivePortfolioChanged => out.write_str("ActivePortfolioChanged"),
             Self::PendingChanged => out.write_str("PendingChanged"),
+            Self::Stopped => out.write_str("Stopped"),
         }
     }
 }
@@ -140,6 +145,7 @@ impl fmt::Display for Error {
             Self::PendingChanged => {
                 out.write_str("Pending payments changed. Refresh to read them again.")
             }
+            Self::Stopped => out.write_str("Sync stopped."),
             Self::ActivePortfolioChanged => out.write_str("The active portfolio changed."),
         }
     }

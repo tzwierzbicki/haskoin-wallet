@@ -2,7 +2,8 @@
 
 The [desktop app](wallet/) opens the active portfolio of `hw`. It shows
 balances, monthly activity, issued addresses, unspent coins and the
-transaction ledger, including pending payments. You can also browse
+transaction ledger, including pending payments. You can
+[sync all wallets](#sync-all-wallets), browse
 contacts and tags across all wallets and portfolios, and
 [preview and save reports](#preview-and-save-reports).
 [Prototype 3](prototype3/README.md) is the visual reference. The prototypes
@@ -16,7 +17,7 @@ with `cargo build --locked -p hw-gui`. Building and testing the Rust code
 requires no Haskell toolchain.
 
 The app starts `hw` from `PATH` with the environment it inherits. Use a
-compatible build of `hw` and an isolated test home.
+matching build of `hw` with `sync --json --events` and an isolated test home.
 Use only synthetic portfolios during development. The GUI reads local
 data through the usual CLI commands. Normal startup work in `hw` still
 applies, including database initialization and automatic maintenance.
@@ -53,6 +54,29 @@ view stays open. Select **Details** in the warning to read the explanation.
 **Offline** means the network has no server configured. You can still
 inspect local data, including addresses issued before the first sync.
 To sync that network, configure its server in `hw` first.
+
+## Sync all wallets
+
+**Refresh** reads the local wallet. **Sync** asks `hw` to contact the
+configured servers for **all portfolios**, including inactive ones.
+The app asks you to confirm first. A server may have dropped a pending
+payment you sent. In that case `hw` may send it again. Sync never starts
+automatically. It needs a successful wallet read and at least one
+portfolio with a configured server.
+
+The progress window shows what `hw` is doing. Each count belongs to one
+step, which may repeat. Wait for the result before browsing again.
+
+- If `hw` reaches its address scan limit, check the network, portfolio,
+  account and chain. Read the warning. Select **Yes** to keep looking or
+  **No** to decline. The question can come up again. Closing the question
+  cancels it without an answer.
+- Select **Stop** to interrupt the run. This cannot undo a payment sent
+  again or changes that `hw` has already saved.
+- Check the result for successful portfolios, skipped networks and
+  failures. A portfolio can succeed before another one on the same
+  network fails. The app refreshes the current page after `hw` exits,
+  even after a failure or interruption.
 
 ## Open a transaction from the overview
 
@@ -212,8 +236,8 @@ to a new local path. It never replaces an existing file. Cancel the chooser
 to keep reviewing, or close the preview to discard the temporary copy.
 
 If `hw` refuses a statement because it could miss transactions, the preview
-shows why and **Save As** stays disabled. Run `hw sync` in a terminal, then
-preview the statement again.
+shows why and **Save As** stays disabled. Close the preview, select
+**Sync**, then preview the statement again.
 
 PDF previews use `pdfinfo` and `pdftoppm` from Poppler (`poppler-utils` on
 Ubuntu). Spreadsheet previews use `unzip`. If a viewer is missing, you
@@ -260,7 +284,7 @@ Running balances always describe the full history. A dash means the value
 is unavailable or does not apply.
 
 The app currently follows the CLI's active portfolio. Setup, portfolio
-switching, syncing, signing and spending remain in `hw`. The app requests
+switching, signing and spending remain in the terminal. The app requests
 the full history when opening a network ledger and keeps it in memory. Reads
 run in sequence. Each command sees its own database state. If pending
 payments change while the app reads history, refresh again to get both
@@ -331,11 +355,13 @@ tests replace that display's clipboard. In a private Xvfb session, run
 synthetic transactions, balances, addresses, coins, contacts and tags as
 the client tests.
 
-The [sync results tests](wallet/src/screens/sync/tests.rs) preview the
-dialog with saved answers from `hw` and synthetic cases. They cover
-successful, skipped and failed networks, including a failure after an
-earlier portfolio on the same network succeeded. The desktop app still
-leaves sync to the terminal. **Refresh** only reads local data.
+The [sync process tests](hw-client/tests/client/sync_events.rs) replay
+events from `hw` through a synthetic child process. The
+[window tests](wallet/src/application/sync_tests.rs) check consent,
+cancellation, interruption and refresh. The
+[results tests](wallet/src/screens/sync/tests.rs) cover successful,
+skipped and failed networks, including a failure after an earlier
+portfolio on the same network succeeded.
 
 The [monthly activity tests](hw-client/tests/client/monthly.rs) use six
 synthetic responses from the wallet's JSON tests. For a live check, create

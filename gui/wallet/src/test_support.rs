@@ -1,4 +1,5 @@
 //! Exercise the real GTK widgets with the same synthetic CLI as the client.
+pub mod sync;
 
 #[path = "../../hw-client/tests/support/mod.rs"]
 pub mod support;
@@ -265,11 +266,31 @@ esac"#,
 pub fn sync_dialog(exit: i32, answer: &[u8]) -> (adw::Dialog, gtk::Widget) {
     init();
     let result = hw_client::SyncResult::decode(Some(exit), answer).unwrap();
-    let dialog = crate::screens::sync::dialog(&result);
+    let dialog = crate::screens::sync::results(&result, &[]);
     let toolbar = dialog
         .child()
         .unwrap()
         .downcast::<adw::ToolbarView>()
         .unwrap();
     (dialog, toolbar.content().unwrap())
+}
+
+/// The first scan consent question of the exact events-two-questions capture.
+pub fn scan_question() -> hw_client::ScanQuestion {
+    hw_client::ScanQuestion {
+        id: 1,
+        wallet: 0,
+        portfolio: 0,
+        network: "btc".into(),
+        account_type: "bip44".into(),
+        derivation: "/44'/0'/0'".into(),
+        internal: false,
+        discovered: 1000,
+        context: vec![
+            "The store reports used addresses as far as 1000 on the receiving chain of the bip44 account of portfolio0 on btc, and more beyond.".into(),
+            "A store that lies can report this without end.".into(),
+            "If the report is right for this wallet, answer yes. A no stops here, and nothing of what was found is kept.".into(),
+        ],
+        question: "Keep looking?".into(),
+    }
 }

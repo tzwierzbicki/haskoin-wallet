@@ -1,6 +1,6 @@
 # Haskoin Wallet desktop design
 
-The [desktop app](README.md) has reached its first read-only milestone.
+The [desktop app](README.md) supports local reads and manual sync.
 [Prototype 3](prototype3/README.md) is the visual reference. Each prototype
 keeps its own demonstration data. The application uses the JSON answers of
 `hw` and has no dependency on the prototypes.
@@ -51,8 +51,8 @@ can switch portfolios while a form is open. For a portfolio-dependent
 write, `hw` must check the intended wallet and portfolio as part of the
 operation, before making any change.
 
-The client starts commands directly with separate arguments and closed
-standard input. It checks the exit status, response type, required fields
+The client starts commands directly with separate arguments. It closes
+standard input for local reads. It checks the exit status, response type, required fields
 and requested scope. On exit 1, the [failure decoder](hw-client/src/failure.rs)
 reads the [reason](../docs/scripts.md#the-reason-of-a-failure) in an error
 reply. Only a recognized reason selects a recovery action. The screen
@@ -64,7 +64,22 @@ The current reader accepts only complete successful reads. A sync can
 commit some of its work and exit with an error. Handle its final answer
 separately from local reads.
 
-## Manual sync results
+## Manual sync
+
+The [sync window](wallet/src/screens/sync/run.rs) asks for confirmation
+because sync covers all portfolios and can send a pending payment again.
+Only one sync can run in the window. A worker starts
+[`hw sync --json --events`](../docs/scripts.md#the-events-of-a-sync).
+The [client](hw-client/src/sync/process.rs) drains stdout and stderr on
+separate threads so a full pipe cannot stall the other one. It passes
+validated events to GTK. A count belongs to one step on one network or
+portfolio. The scan question supplies its own count because the last
+progress update can lag behind.
+
+Only an explicit choice answers the current question. The client checks
+the question ID and writes one reply to stdin. Closing the question ends
+input. Stop requests SIGTERM and the worker waits for exit. An unsupported
+question closes input and reports an error without exposing raw output.
 
 The [sync decoder](hw-client/src/sync.rs) reads the final stdout document
 and the process exit status together. Exit 1 can carry either a command
@@ -73,8 +88,7 @@ wallet, portfolio and network. The server can fail on a later portfolio
 of the same network. A skipped network has no configured server and does
 not count as a failure.
 
-The [results dialog](wallet/src/screens/sync.rs) is available in GTK tests
-while the interactive command is in development. It distinguishes a
+The [results dialog](wallet/src/screens/sync.rs) distinguishes a
 transaction the server refused to publish again from one sent again
 that the server has yet to list. Neither case triggers a retry.
 The dialog describes this run only. After the process exits, read the
@@ -135,8 +149,8 @@ Refresh repeats the reads for the current page. No sync runs automatically.
 On an initialized wallet in WAL mode, the GUI's read commands can run
 while `hw sync` waits for a server. Each command sees the last committed
 state. Sync commits once for all networks near the end. Refresh after
-the terminal command exits. When the GUI starts its own sync, it should
-request that refresh on completion. Startup work such as preparing a
+the terminal command exits. The GUI refreshes after its own sync.
+Startup work such as preparing a
 restored database can still require the write lock. Keep the previous
 view on a failed refresh.
 
@@ -313,21 +327,14 @@ identifies a change output.
 The current reader can use serial commands while the wallet dependencies
 change. The following items concern future screens and interactive work.
 
-1. **Questions as JSON.** Most questions of `hw` have an option that answers
-   them in advance, such as `--yes`, and the GUI asks the user before it runs
-   the command. Two questions have no option on purpose: the scan question of
-   `sync` and `recover`, and the question of `bumpfee` about which recipient
-   pays alone. Without a terminal, `hw` writes its questions as text on
-   stderr. The GUI needs each question as a JSON message with its choices,
-   and gives the answer back on stdin.
-2. **Progress as JSON.** The status line of a sync goes to stderr, and only
-   on a terminal. The GUI needs the steps of a sync as JSON lines, to show
-   them while the sync runs.
-3. **The JSON answers as a public interface.** The GUI depends on the JSON
+1. **Questions and progress outside manual sync.** Recovery, payment
+   questions and sync after sending still need support in `hw`. For example,
+   `bumpfee` can ask which recipient pays the fee alone.
+2. **The JSON answers as a public interface.** The GUI depends on the JSON
    answers, so a change to one can break it. They need a written description
    and a rule for changes. Before the release of 0.10, the JSON words can
    still change freely.
-4. **A command that waits for a change** (`hw wait --json`, see [How the GUI
+3. **A command that waits for a change** (`hw wait --json`, see [How the GUI
    learns that the wallet changed](#how-the-gui-learns-that-the-wallet-changed)),
    and the route of haskoin-indexer behind it. It must release the database
    write lock while it waits so that a sync can run beside it.

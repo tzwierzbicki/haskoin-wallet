@@ -1,0 +1,5 @@
+{
+  "error": "Cancelled: the input ended before the answer. No option answers this question: it needs a person, to see what the store reports.",
+  "reason": "cancelled",
+  "type": "error"
+}

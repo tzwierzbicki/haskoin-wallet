@@ -11,7 +11,7 @@ use hw_client::Client;
 
 use crate::{
     format::Unit,
-    screens::{self, failure, ledger, overview, reports},
+    screens::{self, failure, ledger, overview, reports, sync},
     state::{
         Effect, Message, Page, State, Target,
         activity::Link,
@@ -32,6 +32,7 @@ enum Register {
 }
 
 struct App {
+    client: Client,
     state: RefCell<State>,
     split: adw::OverlaySplitView,
     page: adw::Bin,
@@ -39,6 +40,7 @@ struct App {
     chart_network: Rc<RefCell<String>>,
     identity: adw::Bin,
     refresh: gio::SimpleAction,
+    sync: gio::SimpleAction,
     spinner: gtk::Spinner,
     error: adw::Banner,
     units: adw::ToggleGroup,
@@ -54,6 +56,13 @@ pub fn open(application: &adw::Application) {
         .width_request(640)
         .height_request(480)
         .build();
+    application.set_accels_for_action("win.refresh", &["F5", "<Control>r"]);
+    application.set_accels_for_action("win.navigation", &["F9"]);
+    application.set_accels_for_action("win.overview", &["<Alt>Left"]);
+    setup(&window, Client::new("hw"));
+}
+
+pub(crate) fn setup(window: &adw::ApplicationWindow, client: Client) {
     let page = adw::Bin::new();
     let split = adw::OverlaySplitView::builder()
         .content(&page)
@@ -62,6 +71,7 @@ pub fn open(application: &adw::Application) {
         .vexpand(true)
         .build();
     let app = Rc::new(App {
+        client,
         state: RefCell::default(),
         page,
         register: RefCell::default(),
@@ -69,10 +79,11 @@ pub fn open(application: &adw::Application) {
         split,
         identity: adw::Bin::new(),
         refresh: gio::SimpleAction::new("refresh", None),
+        sync: gio::SimpleAction::new("sync", None),
         spinner: gtk::Spinner::new(),
         error: adw::Banner::new(""),
         units: adw::ToggleGroup::new(),
-        status: screens::flexible("Read only  ·  Local wallet data", "caption"),
+        status: screens::flexible("Local wallet data", "caption"),
     });
     app.error.set_button_label(Some("Details"));
     app.error.connect_button_clicked(glib::clone!(
@@ -84,12 +95,9 @@ pub fn open(application: &adw::Application) {
             }
         }
     ));
-    app.actions(&window);
-    application.set_accels_for_action("win.refresh", &["F5", "<Control>r"]);
-    application.set_accels_for_action("win.navigation", &["F9"]);
-    application.set_accels_for_action("win.overview", &["<Alt>Left"]);
+    app.actions(window);
     let root = gtk::Box::new(Vertical, 0);
-    root.append(&app.header(&window));
+    root.append(&app.header(window));
     root.append(&app.error);
     root.append(&app.split);
     root.append(&app.footer());
@@ -124,6 +132,31 @@ impl App {
             }
         });
         window.add_action(&self.refresh);
+        self.sync.connect_activate(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            #[weak]
+            window,
+            move |_, _| {
+                if window.visible_dialog().is_some() {
+                    return;
+                }
+                // Reserve the action before showing the confirmation. No
+                // second request can start while this run owns the window.
+                app.state.borrow_mut().busy = true;
+                app.update_controls();
+                glib::spawn_future_local(async move {
+                    let started = sync::start(&window, app.client.clone()).await;
+                    app.state.borrow_mut().busy = false;
+                    if started {
+                        app.dispatch(Message::Refresh);
+                    } else {
+                        app.update_controls();
+                    }
+                });
+            }
+        ));
+        window.add_action(&self.sync);
         window.add_action(&gio::PropertyAction::new(
             "navigation",
             &self.split,
@@ -238,6 +271,18 @@ impl App {
                 }
             }
         ));
+        let sync = gtk::Button::builder()
+            .action_name("win.sync")
+            .tooltip_text("Sync all wallets with the configured servers")
+            .css_classes(["sync"])
+            .child(
+                &adw::ButtonContent::builder()
+                    .label("Sync")
+                    .icon_name("network-transmit-receive-symbolic")
+                    .build(),
+            )
+            .build();
+        bar.pack_end(&sync);
         bar.pack_end(&refresh);
         bar.pack_end(&self.spinner);
         for (size, compact) in [(940, false), (720, true)] {
@@ -257,7 +302,7 @@ impl App {
     fn footer(self: &Rc<Self>) -> gtk::Box {
         let footer = gtk::Box::new(Horizontal, 10);
         footer.add_css_class("status-strip");
-        footer.append(&gtk::Image::from_icon_name("changes-prevent-symbolic"));
+        footer.append(&gtk::Image::from_icon_name("drive-harddisk-symbolic"));
         footer.append(&self.status);
         footer.append(&screens::label("Unit", "caption"));
         for name in ["Coin", "bit", "sat"] {
@@ -301,8 +346,9 @@ impl App {
             }
             Effect::Load(request) => {
                 let weak = Rc::downgrade(self);
+                let client = self.client.clone();
                 glib::spawn_future_local(async move {
-                    let result = gio::spawn_blocking(move || request.run(&Client::new("hw")))
+                    let result = gio::spawn_blocking(move || request.run(&client))
                         .await
                         .unwrap_or_else(|_| Err("The wallet reader stopped.".into()));
                     if let Some(app) = weak.upgrade() {
@@ -311,8 +357,13 @@ impl App {
                 });
             }
         }
+        self.update_controls();
+    }
+
+    fn update_controls(&self) {
         let state = self.state.borrow();
         self.refresh.set_enabled(!state.busy);
+        self.sync.set_enabled(state.can_sync());
         self.spinner.set_spinning(state.busy);
         self.units
             .set_sensitive(!state.busy && state.snapshot.is_some());
@@ -331,12 +382,13 @@ impl App {
     fn load_monthly(self: &Rc<Self>, request: monthly::Request) {
         let cache = Rc::downgrade(&self.state.borrow().monthly);
         let weak = Rc::downgrade(self);
+        let client = self.client.clone();
         after_paint(&self.page, move || {
             glib::spawn_future_local(async move {
                 if cache.strong_count() == 0 {
                     return;
                 }
-                let result = gio::spawn_blocking(move || request.run(&Client::new("hw")))
+                let result = gio::spawn_blocking(move || request.run(&client))
                     .await
                     .unwrap_or_else(|_| Err("The wallet reader stopped.".to_owned()));
                 if let (Some(app), Some(cache)) = (weak.upgrade(), cache.upgrade())
@@ -367,8 +419,8 @@ impl App {
         self.split.set_sidebar(Some(&overview::navigation(&state)));
         let caption = state
             .active()
-            .map(|p| format!("Read only  ·  wallet{}  ·  {}", p.wallet, p.name))
-            .unwrap_or_else(|| "Read only  ·  Local wallet data".to_owned());
+            .map(|p| format!("Local wallet data  ·  wallet{}  ·  {}", p.wallet, p.name))
+            .unwrap_or_else(|| "Local wallet data".to_owned());
         self.status.set_text(&caption);
         self.status.set_tooltip_text(Some(&caption));
         let previous = self.register.take();
@@ -457,6 +509,9 @@ impl App {
         self.units.set_active(unit as u32);
     }
 }
+
+#[cfg(test)]
+mod sync_tests;
 
 #[cfg(test)]
 mod tests {

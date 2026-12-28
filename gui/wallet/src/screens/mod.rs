@@ -2,8 +2,6 @@ pub mod failure;
 pub mod ledger;
 pub mod overview;
 pub mod reports;
-// Preview the final answer without starting a sync until hw can ask over pipes.
-#[cfg(test)]
 pub mod sync;
 
 use adw::prelude::*;

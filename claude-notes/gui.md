@@ -35,6 +35,9 @@ three prototypes use invented data and never run `hw`.
   synthetic wallet, pass `env HOME="$scratch/home"` as the first command
   after the helper, before the test binary. Put the matching `hw` first on
   `PATH` so the worker reads the fixture with the intended build.
+- A Python test launcher under `private-display` must pass the file
+  descriptor named by `WAYLAND_SOCKET` in `pass_fds` along with any mock
+  store socket. Keeping the environment alone loses the display.
 - To check reads during sync without a server, hold `BEGIN IMMEDIATE` on
   a prepared synthetic WAL database and change a transaction label. Wait
   for the GUI to display the old label before committing. Refresh must
@@ -93,9 +96,10 @@ three prototypes use invented data and never run `hw`.
 - A long contact name can squeeze a payment amount onto several lines
   inside a fixed-width inspector. Wrap only the name in that row. Check
   the amount's Pango line count as well as the width of the pane.
-- A figures dialog opens with its first month selected if focus lands
-  on the first selectable label. Set the scrolled window as the dialog's
-  focus widget, as in `overview/monthly/figures.rs`.
+- A dialog can select its first label on opening. Set the scrolled
+  window as the focus widget as in `overview/monthly/figures.rs`. If
+  the selection persists during a refresh, call `grab_focus` on the
+  scrolled window at map time as in `screens/sync.rs`.
 - In Prototype 3, keep the short-window breakpoint in `network.rs` on
   its own bin around the table. The height rule can then hide the balance
   strip while the inner width rules still hide the extra columns.

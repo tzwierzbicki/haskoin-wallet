@@ -65,14 +65,17 @@ struct Details {
 
 pub(crate) fn message<'de, D: Deserializer<'de>>(decoder: D) -> Result<String, D::Error> {
     let text = String::deserialize(decoder)?;
-    if text.trim().is_empty()
-        || text
-            .chars()
-            .any(|c| c.is_control() && c != '\n' && c != '\t')
-    {
+    if !valid_message(&text) {
         return Err(de::Error::custom("invalid failure message"));
     }
     Ok(text)
+}
+
+pub(crate) fn valid_message(text: &str) -> bool {
+    !text.trim().is_empty()
+        && !text
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t')
 }
 
 fn network<'de, D: Deserializer<'de>>(decoder: D) -> Result<String, D::Error> {

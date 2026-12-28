@@ -1,0 +1,4 @@
+{"event":"progress","operation":"sync","network":"btc","step":"checkinghealth"}
+{"event":"progress","operation":"sync","wallet":0,"portfolio":0,"network":"btc","step":"checkingstore"}
+{"event":"progress","operation":"sync","wallet":0,"portfolio":0,"network":"btc","step":"lookingforaddresses","found":0}
+{"event":"question","id":1,"kind":"scanlimit","context":["The store reports used addresses as far as 1000 on the receiving chain of the bip44 account of portfolio0 on btc, and more beyond.","A store that lies can report this without end.","If the report is right for this wallet, answer yes. A no stops here, and nothing of what was found is kept."],"question":"Keep looking?","answers":["yes","no"],"default":"no","wallet":0,"portfolio":0,"network":"btc","type":"bip44","derivation":"/44'/0'/0'","internal":false,"discovered":1000}

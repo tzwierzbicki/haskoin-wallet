@@ -1,0 +1,5 @@
+{
+  "error": "The store reports used addresses as far as 1000 on the receiving chain of the bip44 account of portfolio0 on bch, and more beyond. The scan stopped there, and nothing of what was found was kept. If the report is right for this wallet, answer yes the next time.",
+  "reason": "declined",
+  "type": "error"
+}

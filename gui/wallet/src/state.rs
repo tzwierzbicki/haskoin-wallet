@@ -94,6 +94,19 @@ enum Tab {
 }
 
 impl State {
+    // A manual sync covers all portfolios, including inactive ones.
+    pub fn can_sync(&self) -> bool {
+        !self.busy
+            && self.error.is_none()
+            && self.snapshot.as_ref().is_some_and(|snapshot| {
+                let data = &snapshot.overview;
+                data.portfolios
+                    .iter()
+                    .flat_map(|p| &p.networks)
+                    .any(|n| !data.offline_networks.contains(&n.network))
+            })
+    }
+
     pub fn active(&self) -> Option<&Portfolio> {
         self.snapshot
             .as_ref()?
@@ -318,6 +331,43 @@ fn pending_position(rows: &[Transaction], hash: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sync_is_available_when_only_an_inactive_portfolio_has_a_server() {
+        let mut active = crate::test_support::directory_portfolio();
+        active.networks.retain(|n| n.network == "btc");
+        let other = Portfolio {
+            active: false,
+            portfolio: 3,
+            ..crate::test_support::directory_portfolio()
+        };
+        let mut state = State::default();
+        state.update(Message::Loaded(Ok(Snapshot {
+            overview: Overview {
+                offline_networks: ["btc".into()].into(),
+                unit: "sat".into(),
+                portfolios: vec![active, other],
+            },
+            page: Page::Tags(Default::default()),
+        })));
+        assert!(state.can_sync());
+    }
+
+    #[test]
+    fn sync_needs_at_least_one_portfolio_with_an_online_network() {
+        for portfolios in [vec![], vec![crate::test_support::directory_portfolio()]] {
+            let mut state = State::default();
+            state.update(Message::Loaded(Ok(Snapshot {
+                overview: Overview {
+                    offline_networks: ["btc".into(), "bch".into()].into(),
+                    unit: "sat".into(),
+                    portfolios,
+                },
+                page: Page::Tags(Default::default()),
+            })));
+            assert!(!state.can_sync());
+        }
+    }
 
     #[test]
     fn hiding_a_network_during_a_listing_reloads_the_overview_with_the_visible_networks() {

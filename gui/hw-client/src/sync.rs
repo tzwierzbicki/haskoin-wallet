@@ -1,4 +1,14 @@
-//! Decode the final answer of `hw sync --json`, including partial results.
+//! Interactive sync and the final answer of `hw sync --json`, including partial results.
+
+#[cfg(unix)]
+mod events;
+#[cfg(unix)]
+mod process;
+
+#[cfg(unix)]
+pub use events::{Progress, ScanQuestion, SyncEvent, SyncStep};
+#[cfg(unix)]
+pub use process::SyncControl;
 
 use std::{collections::HashSet, fmt};
 

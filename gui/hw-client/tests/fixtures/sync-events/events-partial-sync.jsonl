@@ -1,0 +1,14 @@
+{"event":"progress","operation":"sync","network":"btc","step":"checkinghealth"}
+{"event":"progress","operation":"sync","network":"bch","step":"checkinghealth"}
+{"event":"progress","operation":"sync","wallet":0,"portfolio":0,"network":"btc","step":"checkingstore"}
+{"event":"progress","operation":"sync","wallet":0,"portfolio":0,"network":"btc","step":"lookingforaddresses","found":0}
+{"event":"progress","operation":"sync","wallet":0,"portfolio":0,"network":"btc","step":"readingbalances","done":0,"total":1}
+{"event":"progress","operation":"sync","wallet":0,"portfolio":0,"network":"btc","step":"readingbalances","done":1,"total":1}
+{"event":"progress","operation":"sync","wallet":0,"portfolio":0,"network":"btc","step":"listingtransactions","done":0,"total":1}
+{"event":"progress","operation":"sync","wallet":0,"portfolio":0,"network":"btc","step":"listingtransactions","done":1,"total":1}
+{"event":"progress","operation":"sync","wallet":0,"portfolio":0,"network":"btc","step":"fetchingtransactions","done":0,"total":1}
+{"event":"progress","operation":"sync","wallet":0,"portfolio":0,"network":"btc","step":"fetchingtransactions","done":1,"total":1}
+{"event":"progress","operation":"sync","wallet":0,"portfolio":0,"network":"btc","step":"readingcoins","done":0,"total":1}
+{"event":"progress","operation":"sync","wallet":0,"portfolio":0,"network":"btc","step":"readingcoins","done":1,"total":1}
+{"event":"progress","operation":"sync","wallet":0,"portfolio":0,"network":"btc","step":"fetchingrawtransactions","done":0,"total":1}
+{"event":"progress","operation":"sync","wallet":0,"portfolio":0,"network":"btc","step":"fetchingrawtransactions","done":1,"total":1}

@@ -1,13 +1,18 @@
 //! Present the final answer of one sync. A network can fail after one of
 //! its portfolios succeeded, so a failure never replaces a portfolio row.
 
+mod progress;
+mod run;
+
+pub use run::start;
+
 use super::{label, network_icon, wrapped};
 use crate::format::network_name;
 use adw::prelude::*;
 use gtk::Orientation::{Horizontal, Vertical};
 use hw_client::{SyncResult, SyncedPool};
 
-pub fn dialog(result: &SyncResult) -> adw::Dialog {
+pub(crate) fn results(result: &SyncResult, notices: &[String]) -> adw::Dialog {
     let title = if result.synced.is_empty() {
         "No portfolios synced"
     } else if !result.failed.is_empty() {
@@ -18,6 +23,9 @@ pub fn dialog(result: &SyncResult) -> adw::Dialog {
         "Sync complete"
     };
     let body = gtk::Box::new(Vertical, 0);
+    for text in notices {
+        body.append(&wrapped(text, "notice"));
+    }
     for failure in &result.failed {
         let row = network_row(failure.network(), "Sync incomplete", "warning");
         detail(&row, failure.message());
@@ -39,19 +47,26 @@ pub fn dialog(result: &SyncResult) -> adw::Dialog {
         body.append(&wrapped(&message, "notice"));
     }
 
+    summary(title, &body)
+}
+
+fn summary(title: &str, body: &gtk::Box) -> adw::Dialog {
     let scroll = gtk::ScrolledWindow::builder()
         .focusable(true)
         .hscrollbar_policy(gtk::PolicyType::Never)
         .propagate_natural_height(true)
-        .child(&body)
+        .child(body)
         .build();
+    // A window refresh can otherwise select the first failure message.
+    scroll.connect_map(|scroll| {
+        scroll.grab_focus();
+    });
     let view = adw::ToolbarView::new();
     view.add_top_bar(&adw::HeaderBar::new());
     view.set_content(Some(&scroll));
     adw::Dialog::builder()
         .title(title)
         .content_width(600)
-        .focus_widget(&scroll)
         .child(&view)
         .build()
 }
