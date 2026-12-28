@@ -66,6 +66,8 @@ impl Drop for FakeHw {
 }
 
 pub const ACTIVE_ARGS: &str = "showconfig --portfolio --json";
+pub const CONTACTS: &str = include_str!("../fixtures/contacts.json");
+pub const TAGS: &str = include_str!("../fixtures/tags.json");
 pub const ACTIVE: &str =
     r#"{"type":"showconfig","settings":[],"activeportfolio":{"wallet":1,"portfolio":2}}"#;
 pub const HISTORY: &str = include_str!("../fixtures/txs.json");

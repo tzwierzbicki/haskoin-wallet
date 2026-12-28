@@ -150,3 +150,43 @@ pub fn chart_networks() -> [Network; 2] {
     };
     [network(), cash]
 }
+
+pub fn directory_portfolio() -> hw_client::Portfolio {
+    hw_client::Portfolio {
+        wallet: 1,
+        portfolio: 2,
+        active: true,
+        name: "portfolio2".into(),
+        description: "Workshop".into(),
+        networks: chart_networks().into(),
+    }
+}
+
+pub fn contacts() -> Vec<hw_client::ContactEntry> {
+    init();
+    support::FakeHw::serving(&[("contacts --json", support::CONTACTS, 0)])
+        .client()
+        .contacts()
+        .unwrap()
+}
+
+pub fn tags() -> Vec<hw_client::TagUsage> {
+    init();
+    support::FakeHw::serving(&[("tags --json", support::TAGS, 0)])
+        .client()
+        .tags()
+        .unwrap()
+}
+
+pub fn activity_links(page: &gtk::Widget, action: &str) -> Vec<(String, String)> {
+    widgets::<gtk::Button>(page)
+        .into_iter()
+        .filter(|b| b.action_name().as_deref() == Some(action))
+        .map(|b| {
+            b.action_target_value()
+                .unwrap()
+                .get::<(String, String)>()
+                .unwrap()
+        })
+        .collect()
+}

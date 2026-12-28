@@ -12,10 +12,17 @@ use hw_client::Client;
 use crate::{
     format::Unit,
     screens::{self, ledger, overview},
-    state::{Effect, Message, Page, State, activity::Link, coins::Filter},
+    state::{
+        Effect, Message, Page, State, Target,
+        activity::Link,
+        coins::Filter,
+        directory::{Directory, Match},
+    },
 };
 
 enum Register {
+    Contacts(ledger::directory::Register<hw_client::ContactEntry>),
+    Tags(ledger::directory::Register<hw_client::TagUsage>),
     Transactions(ledger::Register),
     Coins(ledger::coins::Register),
     Addresses(ledger::addresses::Register),
@@ -116,6 +123,27 @@ impl App {
             window.add_action(&action);
         }
 
+        for (name, dir) in [("contacts", Directory::Contacts), ("tags", Directory::Tags)] {
+            let action = gio::SimpleAction::new(name, None);
+            let app = self.clone();
+            action.connect_activate(move |_, _| app.dispatch(Message::Directory(dir)));
+            window.add_action(&action);
+        }
+        for (name, filter) in [
+            ("contact-activity", Match::Contact as fn(String) -> Match),
+            ("tag-activity", Match::Tag),
+        ] {
+            let action =
+                gio::SimpleAction::new(name, Some(&<(String, String)>::static_variant_type()));
+            let app = self.clone();
+            action.connect_activate(move |_, target| {
+                if let Some((network, key)) = target.and_then(|t| t.get::<(String, String)>()) {
+                    app.dispatch(Message::Related(network, filter(key)));
+                }
+            });
+            window.add_action(&action);
+        }
+
         let inspect = gio::SimpleAction::new("activity", Some(&Link::static_variant_type()));
         let app = self.clone();
         inspect.connect_activate(move |_, target| {
@@ -204,6 +232,8 @@ impl App {
             message,
             Message::Open(_)
                 | Message::Inspect(_)
+                | Message::Directory(_)
+                | Message::Related(..)
                 | Message::Overview
                 | Message::Coins(..)
                 | Message::Addresses(_)
@@ -274,12 +304,37 @@ impl App {
                     _ => None,
                 };
                 let open = previous.is_none();
-                let (widget, register) = ledger::view(network, unit, rows.clone(), previous);
-                if open && let Some(selection) = target {
+                let (widget, register) = match target {
+                    Some(Target::Filter(filter)) if open => {
+                        ledger::view_filtered(network, unit, rows.clone(), None, Some(filter))
+                    }
+                    _ => ledger::view(network, unit, rows.clone(), previous),
+                };
+                if open && let Some(Target::Inspect(selection)) = target {
                     register.follow(selection);
                 }
                 self.register
                     .replace(Some(Register::Transactions(register)));
+                widget
+            }
+            Page::Contacts(rows) => {
+                let previous = match previous {
+                    Some(Register::Contacts(old)) => Some(old),
+                    _ => None,
+                };
+                let (widget, register) =
+                    ledger::directory::view(rows.clone(), state.active(), previous);
+                self.register.replace(Some(Register::Contacts(register)));
+                widget
+            }
+            Page::Tags(rows) => {
+                let previous = match previous {
+                    Some(Register::Tags(old)) => Some(old),
+                    _ => None,
+                };
+                let (widget, register) =
+                    ledger::directory::view(rows.clone(), state.active(), previous);
+                self.register.replace(Some(Register::Tags(register)));
                 widget
             }
             Page::Coins(network, rows, filter) => {

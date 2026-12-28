@@ -6,6 +6,7 @@
 
 mod activity;
 mod addresses;
+mod directory;
 mod holdings;
 mod transaction;
 mod wire;
@@ -16,6 +17,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 pub use addresses::{Address, AddressBalance};
+pub use directory::{ContactEntry, ContactHolder, TagUsage};
 pub use holdings::{Coin, CoinBalance, CoinLock};
 pub use transaction::{
     BlockRef, CoinHold, Contact, NonstandardInput, NonstandardOutput, OtherPortfolio, OutPoint,

@@ -377,6 +377,6 @@
 }
 
 .transaction-ledger .ledger-toolbar .ledger-muted {
-  margin-left: 10px;
   font-size: 0.94em;
 }
+.transaction-ledger .network-tabs + .ledger-muted { margin-left: 10px; }

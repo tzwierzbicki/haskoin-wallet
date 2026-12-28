@@ -12,6 +12,17 @@ pub fn label(text: &str, class: &str) -> gtk::Label {
         .build()
 }
 
+pub fn wrapped(text: &str, class: &str) -> gtk::Label {
+    let label = label(text, class);
+    label.set_wrap(true);
+    label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    // A hyphen inserted at a line break looks like part of an address or ID.
+    let attributes = gtk::pango::AttrList::new();
+    attributes.insert(gtk::pango::AttrInt::new_insert_hyphens(false));
+    label.set_attributes(Some(&attributes));
+    label
+}
+
 pub fn flexible(text: &str, class: &str) -> gtk::Label {
     let label = label(text, class);
     label.set_hexpand(true);

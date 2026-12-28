@@ -4,6 +4,8 @@
 mod activity;
 #[path = "client/addresses.rs"]
 mod addresses;
+#[path = "client/directory.rs"]
+mod directory;
 #[path = "client/holdings.rs"]
 mod holdings;
 mod support;

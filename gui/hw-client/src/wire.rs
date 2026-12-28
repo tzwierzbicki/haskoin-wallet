@@ -1,5 +1,6 @@
 use serde::{Deserialize, Deserializer, de::IgnoredAny};
 
+use crate::directory::{ContactGroup, TagUsage};
 use crate::{Address, AddressBalance, Coin, CoinBalance, Transaction};
 
 /// A portfolio, identified by its wallet and portfolio numbers.
@@ -52,6 +53,10 @@ impl From<&Portfolio> for PortfolioRef {
 #[derive(Deserialize)]
 #[serde(tag = "type")]
 pub(crate) enum Reply {
+    #[serde(rename = "contacts")]
+    Contacts { groups: Vec<ContactGroup> },
+    #[serde(rename = "tags")]
+    Tags { tags: Vec<TagUsage> },
     #[serde(rename = "showconfig")]
     ShowConfig {
         settings: Vec<Setting>,

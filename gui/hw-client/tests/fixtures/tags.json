@@ -1,0 +1,21 @@
+{
+  "tags": [
+    {
+      "addresses": 1,
+      "color": null,
+      "contacts": 0,
+      "lockscoins": false,
+      "name": "sales",
+      "txs": 0
+    },
+    {
+      "addresses": 0,
+      "color": null,
+      "contacts": 1,
+      "lockscoins": false,
+      "name": "utilities",
+      "txs": 0
+    }
+  ],
+  "type": "tags"
+}

@@ -1,0 +1,112 @@
+use super::view;
+use crate::test_support::{activity_links, contacts, directory_portfolio, labels, tags};
+use adw::prelude::*;
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn the_address_book_works_without_a_portfolio_and_offers_no_ledger() {
+    let (page, register) = view(contacts().into(), None, None);
+    register
+        .sheet
+        .search
+        .set_text("UTILITIES 1JCq bitcoin land");
+    assert_eq!(register.sheet.selection.n_items(), 1);
+    assert!(labels(&page).iter().any(|s| s == "No active portfolio."));
+    assert!(activity_links(&page, "win.contact-activity").is_empty());
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn an_empty_search_result_removes_the_old_address_and_activity_link() {
+    let (page, register) = view(contacts().into(), Some(&directory_portfolio()), None);
+    register.sheet.search.set_text("missing");
+    assert!(register.selected().is_none());
+    assert!(labels(&page).iter().any(|s| s == "0 of 1 contact"));
+    assert!(
+        !labels(&page)
+            .iter()
+            .any(|s| s == "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU")
+    );
+    assert!(activity_links(&page, "win.contact-activity").is_empty());
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn equally_named_contacts_keep_the_selected_address_on_refresh() {
+    let mut rows = contacts();
+    let mut other = rows[0].clone();
+    other.address = "1PxH6Yutj49mRAabGvcTxnLkFZCuXDXvRJ".into();
+    rows.push(other);
+    let (_page, old) = view(rows.clone().into(), Some(&directory_portfolio()), None);
+    old.sheet.search.set_text("Landlord");
+    old.sheet.selection.set_selected(1);
+    rows.reverse();
+    let (page, new) = view(rows.into(), Some(&directory_portfolio()), Some(old));
+    assert_eq!(new.sheet.search.text(), "Landlord");
+    let links = activity_links(&page, "win.contact-activity");
+    assert_eq!(
+        links,
+        [("btc".into(), "1PxH6Yutj49mRAabGvcTxnLkFZCuXDXvRJ".into())]
+    );
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn a_contact_held_in_another_portfolio_shows_that_wallet_and_path() {
+    let mut rows = contacts();
+    rows[0].own_address = Some(hw_client::ContactHolder {
+        wallet: 4,
+        portfolio: 7,
+        account_type: "bip84".into(),
+        path: "/1/3".into(),
+    });
+    let (page, register) = view(rows.into(), Some(&directory_portfolio()), None);
+    register.mode.set_selected(3);
+    let text = labels(&page);
+    assert!(text.windows(6).any(|v| v
+        == [
+            "Wallet",
+            "wallet4",
+            "Portfolio",
+            "portfolio7",
+            "Path",
+            "bip84/1/3"
+        ]));
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn a_tag_keeps_global_counts_but_links_only_to_synced_networks_in_the_active_portfolio() {
+    let mut portfolio = directory_portfolio();
+    portfolio.networks[0].synced = false;
+    let (page, register) = view(tags().into(), Some(&portfolio), None);
+    register.sheet.search.set_text("UTIL");
+    assert!(labels(&page).windows(7).any(|v| v
+        == [
+            "All wallets and portfolios",
+            "Addresses",
+            "0",
+            "Contacts",
+            "1",
+            "Transactions",
+            "0"
+        ]));
+    let links = activity_links(&page, "win.tag-activity");
+    assert_eq!(links, [("bch".into(), "utilities".into())]);
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn a_tag_that_locks_coins_can_also_be_unused() {
+    let mut rows = tags();
+    rows[1].contacts = 0;
+    rows[1].color = Some("green".into());
+    rows[1].locks_coins = true;
+    let (_page, register) = view(rows.into(), None, None);
+    register.mode.set_selected(1);
+    assert_eq!(register.selected().unwrap().name, "utilities");
+    register.mode.set_selected(2);
+    register.sheet.search.set_text("util GREEN");
+    assert_eq!(register.sheet.selection.n_items(), 1);
+    assert_eq!(register.selected().unwrap().name, "utilities");
+}

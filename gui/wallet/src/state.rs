@@ -4,13 +4,16 @@
 pub mod activity;
 mod addresses;
 pub mod coins;
+pub mod directory;
 pub mod monthly;
 
 use crate::format::Unit;
 use activity::{Activity, Link, Selection};
 use coins::Filter;
+use directory::{Directory, Match};
 use hw_client::{
-    Address, Client, Coin, CoinBalance, Error, Network, Overview, Portfolio, Transaction,
+    Address, Client, Coin, CoinBalance, ContactEntry, Error, Network, Overview, Portfolio,
+    TagUsage, Transaction,
 };
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -29,12 +32,21 @@ pub struct Snapshot {
 
 pub enum Page {
     Overview(BTreeMap<String, CoinBalance>, Result<Activity, String>),
-    Transactions(Network, Arc<[Transaction]>, Option<Selection>),
+    Transactions(Network, Arc<[Transaction]>, Option<Target>),
+    Contacts(Arc<[ContactEntry]>),
+    Tags(Arc<[TagUsage]>),
     Coins(Network, Arc<[Coin]>, Filter),
     Addresses(Network, Arc<[Address]>),
 }
 
+pub enum Target {
+    Inspect(Selection),
+    Filter(Match),
+}
+
 pub enum Message {
+    Directory(Directory),
+    Related(String, Match),
     Refresh,
     Open(String),
     Coins(String, Filter),
@@ -52,9 +64,13 @@ pub enum Effect {
     Load(Request),
 }
 
-pub struct Request(Option<Scope>);
+pub enum Request {
+    Overview,
+    Directory(Directory),
+    Network(Scope),
+}
 
-struct Scope {
+pub struct Scope {
     wallet: u64,
     portfolio: u64,
     network: String,
@@ -63,6 +79,7 @@ struct Scope {
 
 enum Tab {
     Transactions,
+    Related(Match),
     Pending(String),
     Inspect(Link),
     Coins(Filter),
@@ -84,7 +101,7 @@ impl State {
             Page::Transactions(n, ..) | Page::Coins(n, ..) | Page::Addresses(n, _) => {
                 Some(&n.network)
             }
-            Page::Overview(..) => None,
+            Page::Overview(..) | Page::Contacts(_) | Page::Tags(_) => None,
         }
     }
 
@@ -115,48 +132,63 @@ impl State {
                 }
             }
             _ if self.busy => return Effect::None,
-            Message::Overview => return self.start(None),
+            Message::Overview => return self.start(Request::Overview),
+            Message::Directory(dir) => return self.start(Request::Directory(dir)),
+            Message::Related(network, filter) => return self.open(network, Tab::Related(filter)),
             Message::Unit(unit) => {
                 if self.display_unit() == unit {
                     return Effect::None;
                 }
                 self.unit = Some(unit);
             }
-            Message::Open(network) => return self.start(Some((network, Tab::Transactions))),
+            Message::Open(network) => return self.open(network, Tab::Transactions),
             Message::Coins(network, filter) => {
-                return self.start(Some((network, Tab::Coins(filter))));
+                return self.open(network, Tab::Coins(filter));
             }
-            Message::Addresses(network) => return self.start(Some((network, Tab::Addresses))),
+            Message::Addresses(network) => return self.open(network, Tab::Addresses),
             Message::Inspect(link) => {
-                return self.start(Some((link.network.clone(), Tab::Inspect(link))));
+                return self.open(link.network.clone(), Tab::Inspect(link));
             }
             Message::Pending(hash) => {
                 let Some(network) = self.network() else {
                     return Effect::None;
                 };
-                return self.start(Some((network.into(), Tab::Pending(hash))));
+                return self.open(network.into(), Tab::Pending(hash));
             }
             Message::Refresh => {
                 let tab = match self.snapshot.as_ref().map(|s| &s.page) {
+                    Some(Page::Contacts(_)) => {
+                        return self.start(Request::Directory(Directory::Contacts));
+                    }
+                    Some(Page::Tags(_)) => return self.start(Request::Directory(Directory::Tags)),
                     Some(Page::Addresses(..)) => Tab::Addresses,
                     Some(Page::Coins(_, _, filter)) => Tab::Coins(*filter),
                     _ => Tab::Transactions,
                 };
-                return self.start(self.network().map(|network| (network.into(), tab)));
+                return match self.network() {
+                    Some(network) => self.open(network.into(), tab),
+                    None => self.start(Request::Overview),
+                };
             }
         }
         Effect::Render
     }
 
-    fn start(&mut self, target: Option<(String, Tab)>) -> Effect {
-        let scope = self.active().zip(target).map(|(p, (network, tab))| Scope {
+    fn open(&mut self, network: String, tab: Tab) -> Effect {
+        let Some(p) = self.active() else {
+            return Effect::None;
+        };
+        self.start(Request::Network(Scope {
             wallet: p.wallet,
             portfolio: p.portfolio,
             network,
             tab,
-        });
+        }))
+    }
+
+    fn start(&mut self, request: Request) -> Effect {
         self.busy = true;
-        Effect::Load(Request(scope))
+        Effect::Load(request)
     }
 }
 
@@ -168,12 +200,15 @@ impl Request {
         let active = overview.portfolios.iter().find(|p| p.active);
         // Return to the overview if the terminal switched portfolios or hid
         // this network between the click and the read.
-        let page = if let Some(scope) = self.0
+        let page = if let Self::Directory(dir) = self {
+            dir.read(client)?
+        } else if let Self::Network(scope) = self
             && let Some(p) =
                 active.filter(|p| p.wallet == scope.wallet && p.portfolio == scope.portfolio)
             && let Some(network) = p.networks.iter().find(|n| {
                 n.network == scope.network && (n.synced || matches!(scope.tab, Tab::Addresses))
-            }) {
+            })
+        {
             scope.read(client, network)?
         } else {
             let balances = breakdown(client, active)?;
@@ -228,15 +263,16 @@ impl Scope {
             .transactions(self.wallet, self.portfolio, &self.network)
             .map_err(|e| e.to_string())?;
         let target = match self.tab {
-            Tab::Pending(hash) => Some(Selection {
+            Tab::Related(filter) => Some(Target::Filter(filter)),
+            Tab::Pending(hash) => Some(Target::Inspect(Selection {
                 position: pending_position(&rows, &hash)
                     .ok_or("The payment is no longer pending. Refresh the coin list.")?,
                 untagged: false,
-            }),
-            Tab::Inspect(link) => Some(
+            })),
+            Tab::Inspect(link) => Some(Target::Inspect(
                 link.resolve(&rows)
                     .ok_or("This transaction is no longer in the list. Refresh the overview.")?,
-            ),
+            )),
             _ => None,
         };
         Ok(Page::Transactions(network.clone(), rows.into(), target))
@@ -261,7 +297,7 @@ mod tests {
     #[test]
     fn a_change_in_pending_payments_invalidates_the_whole_overview() {
         let fake = crate::test_support::support::pending_removed_during_read();
-        let result = Request(None).run(&fake.client());
+        let result = Request::Overview.run(&fake.client());
         assert_eq!(
             result.err().as_deref(),
             Some("Pending payments changed. Refresh to read them again.")

@@ -3,6 +3,7 @@
 
 mod address;
 mod coin;
+pub(super) mod directory;
 mod entries;
 mod order;
 mod purpose;
@@ -21,7 +22,10 @@ pub(super) use address::details as address_details;
 pub(super) use coin::details as coin_details;
 
 use super::{Row, label, record};
-use crate::format::{self, Unit};
+use crate::{
+    format::{self, Unit},
+    screens::wrapped,
+};
 
 #[derive(Clone, Copy)]
 pub(super) struct Amounts<'a> {
@@ -101,20 +105,32 @@ pub(super) fn listing<T: 'static>(
     (title, empty): (&str, &'static str),
     details: fn(&T, Amounts<'_>) -> gtk::Box,
 ) -> gtk::Box {
-    let (panel, scroll) = panel(title, close, None);
     let currency = currency.to_owned();
+    selected(selection, rows, close, (title, empty), move |row| {
+        details(
+            row,
+            Amounts {
+                unit,
+                name: &currency,
+            },
+        )
+    })
+}
+
+pub(super) fn selected<T: 'static>(
+    selection: &gtk::SingleSelection,
+    rows: Arc<[T]>,
+    close: &gtk::Button,
+    (title, empty): (&str, &'static str),
+    details: impl Fn(&T) -> gtk::Box + 'static,
+) -> gtk::Box {
+    let (panel, scroll) = panel(title, close, None);
     let update = move |selection: &gtk::SingleSelection| {
         let content = match selection
             .selected_item()
             .and_downcast::<glib::BoxedAnyObject>()
         {
-            Some(row) => details(
-                &rows[row.borrow::<Row>().index],
-                Amounts {
-                    unit,
-                    name: &currency,
-                },
-            ),
+            Some(row) => details(&rows[row.borrow::<Row>().index]),
             None => section(empty),
         };
         scroll.set_child(Some(&content));
@@ -183,17 +199,6 @@ fn section(title: &str) -> gtk::Box {
     body
 }
 
-fn wrapped(text: &str, class: &str) -> gtk::Label {
-    let label = label(text, class);
-    label.set_wrap(true);
-    label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-    // A hyphen inserted at a line break looks like part of an address or ID.
-    let attributes = gtk::pango::AttrList::new();
-    attributes.insert(gtk::pango::AttrInt::new_insert_hyphens(false));
-    label.set_attributes(Some(&attributes));
-    label
-}
-
 fn field(name: &str, value: &str) -> gtk::Box {
     let row = gtk::Box::new(Horizontal, 10);
     let key = label(name, "ledger-muted");
@@ -254,19 +259,21 @@ fn tags(tags: &[Tag]) -> adw::WrapBox {
         let badge = gtk::Box::new(Horizontal, 5);
         badge.add_css_class("inspector-tag");
         if let Some(color) = tag.color.as_deref() {
-            let dot = gtk::Box::new(Horizontal, 0);
-            dot.set_valign(gtk::Align::Center);
-            dot.add_css_class("tag-dot");
-            match color {
-                "red" | "green" | "yellow" | "blue" | "magenta" | "cyan" => {
-                    dot.add_css_class(color)
-                }
-                _ => (),
-            }
-            badge.append(&dot);
+            badge.append(&tag_dot(color));
         }
         badge.append(&wrapped(&tag.name, "tag-name"));
         list.append(&badge);
     }
     list
+}
+
+fn tag_dot(color: &str) -> gtk::Box {
+    let dot = gtk::Box::new(Horizontal, 0);
+    dot.set_valign(gtk::Align::Center);
+    dot.add_css_class("tag-dot");
+    match color {
+        "red" | "green" | "yellow" | "blue" | "magenta" | "cyan" => dot.add_css_class(color),
+        _ => (),
+    }
+    dot
 }

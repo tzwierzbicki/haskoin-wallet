@@ -2,7 +2,8 @@
 
 The [desktop app](wallet/) opens the active portfolio of `hw`. It shows
 balances, issued addresses, unspent coins and the transaction ledger,
-including pending payments.
+including pending payments. You can also browse contacts and tags
+across all wallets and portfolios.
 [Prototype 3](prototype3/README.md) is the visual reference. The prototypes
 remain standalone demonstrations with invented data.
 
@@ -96,6 +97,32 @@ address. You can do all three before the first sync.
   narrow window, press Enter on the row or select **Details**. Copy and
   the QR code both use the complete address, including the Bitcoin Cash
   prefix. Neither includes a payment amount.
+
+## Find activity for a contact or tag
+
+Open **Contacts** or **Tags** under **Directories**. Both lists are
+available even if you have no portfolio. Press Ctrl+F to search and
+select a row to see its details. In a narrow window, press Enter on the
+row or choose **Details**.
+
+- In **Contacts**, search by name, address, network or tag. Filter by
+  tag use or choose **Held by a wallet** to see contacts whose addresses
+  also belong to a wallet. The inspector shows the full address for Copy
+  and, when applicable, the wallet, portfolio and path that hold it.
+- In **Tags**, search by name or colour. You can filter for tags that
+  lock coins or for unused tags. Counts of tagged addresses, contacts
+  and transactions cover **all wallets and portfolios**.
+
+Under **Matching activity**, choose a synced network of the active
+portfolio. A contact opens transactions involving its exact address on
+its network, even if several contacts share a name. A tag opens transactions
+where `hw` reports that tag on the transaction, a contact or a wallet
+address. This can include a payment to a tagged contact when the payment
+itself has no tags.
+
+The ledger shows the filter above the rows and the matching amounts below
+them. These amounts cover only the selected network and portfolio. Use
+**Clear** to return to the full ledger.
 
 ## Work with the ledger
 
@@ -206,7 +233,8 @@ cargo test --locked
 The GTK tests need an isolated display at the default font scale. Copy
 tests replace that display's clipboard. In a private Xvfb session, run
 `cargo test --locked -p hw-gui -- --ignored`. These tests use the same
-synthetic transactions, balances, addresses and coins as the client tests.
+synthetic transactions, balances, addresses, coins, contacts and tags as
+the client tests.
 
 The [monthly activity panel](design.md#monthly-activity) is available in
 the GTK tests with synthetic statement figures. The current `hw` lacks a

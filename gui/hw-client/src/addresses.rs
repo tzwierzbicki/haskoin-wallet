@@ -71,7 +71,7 @@ impl AddressGroup {
 
 // Copy and QR require the plain address from hw. Keep CashAddr prefixes,
 // but reject added payment instructions or whitespace.
-fn plain_address(network: &str, address: &str) -> bool {
+pub(crate) fn plain_address(network: &str, address: &str) -> bool {
     let payload = match network {
         "bch" => address.strip_prefix("bitcoincash:"),
         "bchtest3" | "bchtest4" => address.strip_prefix("bchtest:"),

@@ -7,6 +7,8 @@ use gtk::{gio, glib};
 use hw_client::Transaction;
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc, sync::Arc};
 
+use crate::{screens::wrapped, state::directory::Match};
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     All,
@@ -30,6 +32,7 @@ struct Query {
     kind: Kind,
     tag: Option<String>,
     words: Vec<String>,
+    directory: Option<Match>,
 }
 
 impl Query {
@@ -46,7 +49,42 @@ impl Query {
             .as_ref()
             .is_none_or(|tag| tags(tx).any(|name| name == tag))
             && self.words.iter().all(|word| search.contains(word))
+            && self
+                .directory
+                .as_ref()
+                .is_none_or(|scope| matches_directory(tx, scope))
     }
+}
+
+fn matches_directory(tx: &Transaction, scope: &Match) -> bool {
+    match scope {
+        Match::Contact(address) => {
+            tx.own_inputs.contains_key(address)
+                || tx.own_outputs.contains_key(address)
+                || tx.other_inputs.contains_key(address)
+                || tx.other_outputs.contains_key(address)
+                || tx.contacts.contains_key(address)
+        }
+        // The directory counts address tags as well. Those tags do not
+        // categorize a transaction for the register's Untagged filter.
+        Match::Tag(tag) => {
+            tags(tx).any(|name| name == tag)
+                || tx.address_tags.values().flatten().any(|t| t.name == *tag)
+        }
+    }
+}
+
+fn directory_label(scope: Option<&Match>) -> gtk::Label {
+    let text = match scope {
+        Some(Match::Contact(address)) => format!("Contact address · {address}"),
+        Some(Match::Tag(name)) => format!("Transaction, contact or wallet address tag · {name}"),
+        None => String::new(),
+    };
+    let caption = wrapped(&text, "ledger-muted");
+    caption.set_tooltip_text(Some(&text));
+    caption.set_lines(2);
+    caption.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    caption
 }
 
 fn search_text(tx: &Transaction) -> String {
@@ -67,10 +105,12 @@ pub(super) struct Controls {
     pub kinds: adw::ToggleGroup,
     pub tags: gtk::DropDown,
     pub clear: gtk::Button,
+    directory: RefCell<Option<Match>>,
+    directory_label: gtk::Label,
 }
 
 impl Controls {
-    pub fn new(rows: &[Transaction], previous: Option<&Self>) -> Rc<Self> {
+    pub fn new(rows: &[Transaction], previous: Option<&Self>, initial: Option<&Match>) -> Rc<Self> {
         let search = gtk::SearchEntry::builder()
             .placeholder_text("Search transactions")
             .max_width_chars(17)
@@ -94,11 +134,16 @@ impl Controls {
             .tooltip_text("Clear search and filters")
             .css_classes(["flat", "ledger-clear"])
             .build();
+        let directory = initial
+            .cloned()
+            .or_else(|| previous.and_then(|old| old.directory.borrow().clone()));
         Rc::new(Self {
             search,
             kinds,
             tags,
             clear,
+            directory_label: directory_label(directory.as_ref()),
+            directory: RefCell::new(directory),
         })
     }
 
@@ -118,11 +163,10 @@ impl Controls {
             .map(|s| s.string().to_string())
     }
 
-    pub fn bar(&self) -> adw::WrapBox {
+    pub fn bar(&self) -> gtk::Box {
         let bar = adw::WrapBox::builder()
             .child_spacing(8)
             .line_spacing(6)
-            .css_classes(["ledger-filters"])
             .build();
         self.kinds.set_halign(gtk::Align::Start);
         self.kinds.set_hexpand(true);
@@ -131,7 +175,11 @@ impl Controls {
         options.append(&self.tags);
         options.append(&self.clear);
         bar.append(&options);
-        bar
+        let filters = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        filters.add_css_class("ledger-filters");
+        filters.append(&bar);
+        filters.append(&self.directory_label);
+        filters
     }
 
     fn apply(&self, filter: &gtk::CustomFilter, rows: Arc<[Transaction]>) {
@@ -144,9 +192,14 @@ impl Controls {
                 .split_whitespace()
                 .map(str::to_lowercase)
                 .collect(),
+            directory: self.directory.borrow().clone(),
         };
+        self.directory_label.set_visible(query.directory.is_some());
         self.clear.set_sensitive(
-            query.kind != Kind::All || query.tag.is_some() || !self.search.text().is_empty(),
+            query.kind != Kind::All
+                || query.tag.is_some()
+                || query.directory.is_some()
+                || !self.search.text().is_empty(),
         );
         filter.set_filter_func(move |item| {
             let row = item
@@ -201,6 +254,7 @@ impl Controls {
             }
         });
         let weak = Rc::downgrade(self);
+        let tag = update.clone();
         self.tags.connect_selected_notify(move |tags| {
             let Some(controls) = weak.upgrade() else {
                 return;
@@ -208,15 +262,21 @@ impl Controls {
             if tags.selected() != 0 && controls.kind() == Kind::Untagged {
                 controls.kinds.set_active(0);
             } else {
-                update();
+                tag();
             }
         });
         let weak = Rc::downgrade(self);
         self.clear.connect_clicked(move |_| {
             if let Some(controls) = weak.upgrade() {
+                let only_search_or_scope =
+                    controls.kind() == Kind::All && controls.tags.selected() == 0;
+                controls.directory.take();
                 controls.search.set_text("");
                 controls.kinds.set_active(0);
                 controls.tags.set_selected(0);
+                if only_search_or_scope {
+                    update();
+                }
                 controls.search.grab_focus();
             }
         });

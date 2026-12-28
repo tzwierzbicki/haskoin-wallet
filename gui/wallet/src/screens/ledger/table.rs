@@ -44,15 +44,30 @@ pub(super) fn register(
     model: &gtk::FilterListModel,
     tab: Tab,
 ) -> adw::BreakpointBin {
-    let scroll = gtk::ScrolledWindow::builder()
-        .child(table)
-        .vexpand(true)
-        .build();
     let (empty_title, no_matches) = match tab {
         Tab::Addresses => ("No addresses", "No matching addresses"),
         Tab::Coins => ("No coins", "No matching coins"),
         Tab::Transactions => ("No transactions", "No matching transactions"),
     };
+    let rules: &[(i32, &[u32])] = match tab {
+        Tab::Transactions => &[(760, &[2]), (680, &[2, 0])],
+        Tab::Addresses if table.columns().n_items() == 5 => &[(600, &[3])],
+        Tab::Addresses => &[(880, &[5]), (750, &[5, 3]), (600, &[5, 3, 0])],
+        Tab::Coins => &[(850, &[2]), (750, &[2, 3]), (660, &[2, 3, 4])],
+    };
+    listing(table, model, (empty_title, no_matches), rules)
+}
+
+pub(super) fn listing(
+    table: &gtk::ColumnView,
+    model: &gtk::FilterListModel,
+    (empty_title, no_matches): (&str, &str),
+    rules: &[(i32, &[u32])],
+) -> adw::BreakpointBin {
+    let scroll = gtk::ScrolledWindow::builder()
+        .child(table)
+        .vexpand(true)
+        .build();
     let empty = adw::StatusPage::builder()
         .title(empty_title)
         .icon_name("view-list-symbolic")
@@ -66,12 +81,14 @@ pub(super) fn register(
     stack.add_named(&scroll, Some("table"));
     stack.add_named(&empty, Some("empty"));
 
+    let empty_title = empty_title.to_owned();
+    let no_matches = no_matches.to_owned();
     let refresh = move |model: &gtk::FilterListModel, stack: &gtk::Stack| {
         stack.set_visible_child_name(if model.n_items() == 0 {
             empty.set_title(if model.model().unwrap().n_items() == 0 {
-                empty_title
+                &empty_title
             } else {
-                no_matches
+                &no_matches
             });
             "empty"
         } else {
@@ -101,12 +118,6 @@ pub(super) fn register(
             .expect("ledger column")
     };
     // Each narrower breakpoint replaces the previous one.
-    let rules: &[(i32, &[u32])] = match tab {
-        Tab::Transactions => &[(760, &[2]), (680, &[2, 0])],
-        Tab::Addresses if table.columns().n_items() == 5 => &[(600, &[3])],
-        Tab::Addresses => &[(880, &[5]), (750, &[5, 3]), (600, &[5, 3, 0])],
-        Tab::Coins => &[(850, &[2]), (750, &[2, 3]), (660, &[2, 3, 4])],
-    };
     for (width, hidden) in rules {
         let fold = adw::Breakpoint::new(
             adw::BreakpointCondition::parse(&format!("max-width: {width}sp")).unwrap(),

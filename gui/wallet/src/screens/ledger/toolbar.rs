@@ -29,6 +29,26 @@ impl Toolbar {
             Tab::Coins => "coin",
             Tab::Addresses => "address",
         };
+        let name = format::network_name(network);
+        let title = if holdings.synced {
+            format!("{name} · Amounts in {}", format::unit_name(network, unit))
+        } else {
+            name.to_owned()
+        };
+        Self::listing(
+            noun,
+            &switcher(network, holdings.synced, tab),
+            &title,
+            search,
+        )
+    }
+
+    pub fn listing(
+        noun: &str,
+        title_widget: &impl IsA<gtk::Widget>,
+        title: &str,
+        search: &gtk::SearchEntry,
+    ) -> Self {
         let close_name = format!("Close {noun} details");
         let close = gtk::Button::builder()
             .icon_name("window-close-symbolic")
@@ -54,16 +74,10 @@ impl Toolbar {
         bar.add_css_class("ledger-toolbar");
         let heading = gtk::Box::new(gtk::Orientation::Vertical, 3);
         heading.set_hexpand(true);
-        let name = format::network_name(network);
-        let title = if holdings.synced {
-            format!("{name} · Amounts in {}", format::unit_name(network, unit))
-        } else {
-            name.to_owned()
-        };
-        let caption = label(&title, "ledger-muted");
+        let caption = label(title, "ledger-muted");
         caption.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        caption.set_tooltip_text(Some(&title));
-        heading.append(&switcher(network, holdings.synced, tab));
+        caption.set_tooltip_text(Some(title));
+        heading.append(title_widget);
         heading.append(&caption);
         bar.append(&heading);
         bar.append(search);

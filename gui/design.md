@@ -136,6 +136,27 @@ A month with missing history shows a dash and no amounts. The small
 balance chart uses the wallet's timestamped balances since the portfolio
 opened, with its own zero-based scale. Omit it for incomplete history.
 
+### Contacts and tags
+
+Read [the directories](hw-client/src/directory.rs) on demand with
+`contacts --json` and `tags --json`. Both belong to the database and
+can exist before the first portfolio. Preserve the order from `hw`,
+including network groups. Show the holder returned in `ownaddress` even
+if another portfolio holds the address. Use the tag counts and lock
+setting as supplied. A directory read requires no transaction history.
+
+The [directory views](wallet/src/screens/ledger/directory.rs) share the
+register, keyboard controls and inspector layout with the network lists.
+Restore the selected contact by network and address, and a tag by name.
+Offer activity links only for synced networks of the active portfolio.
+Read the requested ledger afresh and check the active portfolio as for
+an overview link. A contact link matches a full address in the input,
+output or contact maps. A tag link matches the name in the transaction,
+contact or address tags of a row. Each matching row contributes once to
+the usual ledger totals, even when the tag occurs in several places.
+Keep this filter separate from the narrower tag menu and show it until
+the user clears it. A refresh with no matches must keep the filter.
+
 ### Network listings
 
 Opening **Coins** reads `coins --network NET` in wallet order. Check the

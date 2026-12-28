@@ -1,0 +1,21 @@
+{
+  "groups": [
+    {
+      "contacts": [
+        {
+          "address": "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
+          "created": "2026-12-26T16:57:01Z",
+          "label": "Landlord",
+          "tags": [
+            {
+              "color": null,
+              "name": "utilities"
+            }
+          ]
+        }
+      ],
+      "network": "btc"
+    }
+  ],
+  "type": "contacts"
+}

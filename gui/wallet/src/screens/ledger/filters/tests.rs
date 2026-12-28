@@ -1,5 +1,6 @@
-use super::{Kind, Query, search_text};
-use crate::screens::ledger::{Unit, view};
+use super::{Kind, Query, matches_directory, search_text};
+use crate::screens::ledger::{Unit, view, view_filtered};
+use crate::state::directory::Match;
 use crate::test_support::{labels, ledger_rows, network, support, widgets};
 use adw::prelude::*;
 
@@ -12,6 +13,7 @@ fn a_contact_tag_sorts_a_payment_even_without_transaction_tags() {
         kind: Kind::Untagged,
         words: vec![],
         tag: None,
+        directory: None,
     };
     assert!(!query.matches(tx, ""));
 }
@@ -26,6 +28,7 @@ fn a_tag_on_our_address_does_not_sort_the_payment() {
         kind: Kind::Untagged,
         words: vec![],
         tag: None,
+        directory: None,
     };
     assert!(query.matches(tx, ""));
 }
@@ -39,10 +42,102 @@ fn a_tag_filter_matches_a_whole_name_while_search_matches_fragments() {
         kind: Kind::Outgoing,
         words: vec!["vend".into()],
         tag: Some("repair".into()),
+        directory: None,
     };
     assert!(!query.matches(tx, &search));
     query.tag = Some("repairs".into());
     assert!(query.matches(tx, &search));
+}
+
+#[test]
+fn a_contact_filter_matches_the_full_address_in_inputs_outputs_or_contacts() {
+    let mut rows = support::ledger_rows();
+    let tx = &mut rows[1];
+    // The contact entry still identifies the address without an output entry.
+    tx.other_outputs
+        .remove("1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU");
+    for address in [
+        "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj",
+        "17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn",
+        "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
+        "17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo",
+        "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
+    ] {
+        assert!(
+            matches_directory(tx, &Match::Contact(address.into())),
+            "{address}"
+        );
+    }
+    for fragment in ["1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSS", "Repair Workshop"] {
+        assert!(
+            !matches_directory(tx, &Match::Contact(fragment.into())),
+            "{fragment}"
+        );
+    }
+}
+
+#[test]
+fn a_directory_tag_matches_a_whole_name_across_all_tag_sources() {
+    let rows = support::ledger_rows();
+    let tx = &rows[1];
+    for name in ["repairs", "vendor", "reserve"] {
+        assert!(matches_directory(tx, &Match::Tag(name.into())), "{name}");
+    }
+    for fragment in ["repair", "vend", "reserv"] {
+        assert!(
+            !matches_directory(tx, &Match::Tag(fragment.into())),
+            "{fragment}"
+        );
+    }
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn a_contact_link_keeps_its_address_filter_and_selection_as_the_unit_changes() {
+    let rows = ledger_rows();
+    let contact = Match::Contact("1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU".into());
+    let (_page, register) =
+        view_filtered(&network(), Unit::Coin, rows.clone(), None, Some(&contact));
+    assert_eq!(register.sheet.selection.n_items(), 3);
+    register.sheet.selection.set_selected(1);
+
+    let (_page, next) = view(&network(), Unit::Sat, rows, Some(register));
+    assert_eq!(next.sheet.selection.n_items(), 3);
+    assert!(next.filters.directory_label.is_visible());
+    assert_eq!(
+        next.filters.directory_label.text(),
+        "Contact address · 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU"
+    );
+    assert_eq!(
+        next.selected().and_then(|tx| tx.txid.as_deref()),
+        Some("a94ab55b668b0e2b42edd7d2dcead11137f4b8431d6816245da1b004f83836b1")
+    );
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn a_directory_tag_stays_active_without_matches_until_clear() {
+    let rows = ledger_rows();
+    let tag = Match::Tag("reserve".into());
+    let (_page, register) = view_filtered(&network(), Unit::Sat, rows.clone(), None, Some(&tag));
+    assert_eq!(register.sheet.selection.n_items(), 3);
+
+    let (_page, next) = view(
+        &network(),
+        Unit::Sat,
+        vec![rows[3].clone()].into(),
+        Some(register),
+    );
+    assert_eq!(next.sheet.selection.n_items(), 0);
+    assert!(next.filters.directory_label.is_visible());
+    assert_eq!(
+        next.filters.directory_label.text(),
+        "Transaction, contact or wallet address tag · reserve"
+    );
+    assert!(next.filters.clear.is_sensitive());
+    next.filters.clear.emit_clicked();
+    assert_eq!(next.sheet.selection.n_items(), 1);
+    assert!(!next.filters.directory_label.is_visible());
 }
 
 #[gtk::test]

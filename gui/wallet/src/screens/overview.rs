@@ -11,7 +11,7 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 use super::{flexible, label, network_icon, status};
 use crate::{
     format::{Unit, amount, network_name, unit_name},
-    state::{State, activity::Activity, monthly::Summary},
+    state::{Page, State, activity::Activity, monthly::Summary},
 };
 
 fn icon(network: &str, size: i32) -> gtk::Image {
@@ -32,18 +32,27 @@ pub fn navigation(state: &State) -> gtk::ScrolledWindow {
     let list = gtk::Box::new(Vertical, 3);
     list.add_css_class("navigation");
     list.append(&label("PORTFOLIO", "section-name"));
-    let overview = gtk::Button::builder()
-        .action_name("win.overview")
-        .css_classes(["flat"])
-        .build();
-    let row = gtk::Box::new(Horizontal, 12);
-    row.append(&gtk::Image::from_icon_name("view-grid-symbolic"));
-    row.append(&label("Overview", "nav-label"));
-    overview.set_child(Some(&row));
-    if state.network().is_none() {
-        overview.add_css_class("current");
-    }
-    list.append(&overview);
+    let page = state.snapshot.as_ref().map(|s| &s.page);
+    let item = |name: &str, action: &str, icon: &str, current: bool| {
+        let button = gtk::Button::builder()
+            .action_name(action)
+            .css_classes(["flat"])
+            .build();
+        let row = gtk::Box::new(Horizontal, 12);
+        row.append(&gtk::Image::from_icon_name(icon));
+        row.append(&label(name, "nav-label"));
+        button.set_child(Some(&row));
+        if current {
+            button.add_css_class("current");
+        }
+        list.append(&button);
+    };
+    item(
+        "Overview",
+        "win.overview",
+        "view-grid-symbolic",
+        matches!(page, Some(Page::Overview(..))),
+    );
     if let Some(portfolio) = state.active().filter(|p| !p.networks.is_empty()) {
         list.append(&label("NETWORKS", "section-name"));
         for n in &portfolio.networks {
@@ -76,6 +85,19 @@ pub fn navigation(state: &State) -> gtk::ScrolledWindow {
             }
         }
     }
+    list.append(&label("DIRECTORIES", "section-name"));
+    item(
+        "Contacts",
+        "win.contacts",
+        "system-users-symbolic",
+        matches!(page, Some(Page::Contacts(_))),
+    );
+    item(
+        "Tags",
+        "win.tags",
+        "user-bookmarks-symbolic",
+        matches!(page, Some(Page::Tags(_))),
+    );
     gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .css_classes(["sidebar-surface"])

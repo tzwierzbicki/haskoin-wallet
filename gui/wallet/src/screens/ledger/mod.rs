@@ -3,6 +3,7 @@
 pub mod addresses;
 mod balance;
 pub mod coins;
+pub mod directory;
 mod filters;
 mod footer;
 mod inspector;
@@ -21,7 +22,10 @@ use gtk::glib;
 use hw_client::Transaction;
 
 use super::label;
-use crate::format::{self, Unit};
+use crate::{
+    format::{self, Unit},
+    state::directory::Match,
+};
 
 use filters::Controls;
 use navigation::Sheet;
@@ -88,10 +92,26 @@ pub fn view(
     rows: Arc<[Transaction]>,
     previous: Option<Register>,
 ) -> (gtk::Widget, Register) {
+    view_filtered(holdings, unit, rows, previous, None)
+}
+
+/// Open a fresh register for a contact address or a tag from the directory.
+/// Subsequent builds carry its scope through the previous register.
+pub fn view_filtered(
+    holdings: &hw_client::Network,
+    unit: Unit,
+    rows: Arc<[Transaction]>,
+    previous: Option<Register>,
+    initial: Option<&Match>,
+) -> (gtk::Widget, Register) {
     let network = holdings.network.as_str();
-    let previous = previous.filter(|old| old.network == network);
+    let previous = previous.filter(|old| initial.is_none() && old.network == network);
     let unit_name = format::unit_name(network, unit);
-    let filters = Controls::new(&rows, previous.as_ref().map(|old| old.filters.as_ref()));
+    let filters = Controls::new(
+        &rows,
+        previous.as_ref().map(|old| old.filters.as_ref()),
+        initial,
+    );
     let model = filters.model(&rows);
     let selection = select(&model, &rows, previous.as_ref());
     let table = table::columns(&rows, &selection, unit);
@@ -150,9 +170,16 @@ fn layout(
     let short = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-height: 430sp").unwrap());
     short.add_setter(figures, "visible", Some(&false.to_value()));
     content.add_breakpoint(short);
+    panes(&content, inspector, show_details)
+}
 
+fn panes(
+    content: &impl IsA<gtk::Widget>,
+    inspector: &gtk::Box,
+    show_details: bool,
+) -> (adw::BreakpointBin, adw::OverlaySplitView) {
     let panes = adw::OverlaySplitView::builder()
-        .content(&content)
+        .content(content)
         .sidebar(inspector)
         .sidebar_position(gtk::PackType::End)
         .min_sidebar_width(340.0)

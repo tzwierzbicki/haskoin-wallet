@@ -35,6 +35,9 @@ three prototypes use invented data and never run `hw`.
 - A stale count after switching between empty search results means the
   outer GTK filter emitted no change. Watch its source too, as in
   `ledger/table.rs` (`observe`). The underlying list can change size.
+- A contact can be absent from a transaction's `contacts` map when a
+  wallet holds its address. See `address-book.md`. Check the input and
+  output maps too when testing a link from the contact directory.
 
 ## Seeing the screens
 

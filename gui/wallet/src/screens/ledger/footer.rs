@@ -103,28 +103,16 @@ pub(super) fn view(
 }
 
 /// Count matches within the current list, keeping unknown totals unknown.
-pub(super) fn listing<T: 'static>(
+pub(super) fn counts(
     model: &gtk::FilterListModel,
-    rows: Arc<[T]>,
-    unit: Unit,
-    currency: &str,
     (singular, plural): (&'static str, &'static str),
-    title: Option<&str>,
-    amount: fn(&T) -> Option<u64>,
 ) -> gtk::Box {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     bar.add_css_class("ledger-totals");
     let count = label("", "ledger-count");
     count.set_hexpand(true);
-    let value = label("", "ledger-total");
-    value.set_selectable(true);
     bar.append(&count);
-    let heading = label(title.unwrap_or_default(), "ledger-muted");
-    let known = title.is_some();
-    bar.append(&heading);
-    bar.append(&value);
-    let currency = currency.to_owned();
-    let update = move |model: &gtk::FilterListModel| {
+    table::observe(model, move |model| {
         let n = model.n_items();
         let total = model.model().unwrap().n_items();
         let noun = if total == 1 { singular } else { plural };
@@ -134,6 +122,29 @@ pub(super) fn listing<T: 'static>(
             format!("{n} of ")
         };
         count.set_text(&format!("{prefix}{total} {noun}"));
+    });
+    bar
+}
+
+pub(super) fn listing<T: 'static>(
+    model: &gtk::FilterListModel,
+    rows: Arc<[T]>,
+    unit: Unit,
+    currency: &str,
+    (singular, plural): (&'static str, &'static str),
+    title: Option<&str>,
+    amount: fn(&T) -> Option<u64>,
+) -> gtk::Box {
+    let bar = counts(model, (singular, plural));
+    let value = label("", "ledger-total");
+    value.set_selectable(true);
+    let heading = label(title.unwrap_or_default(), "ledger-muted");
+    let known = title.is_some();
+    bar.append(&heading);
+    bar.append(&value);
+    let currency = currency.to_owned();
+    let update = move |model: &gtk::FilterListModel| {
+        let n = model.n_items();
         let sum: Option<u128> = (0..n)
             .map(|pos| amount(&rows[table::row_index(model, pos)]).map(u128::from))
             .sum();
