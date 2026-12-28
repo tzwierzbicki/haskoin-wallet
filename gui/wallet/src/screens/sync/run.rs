@@ -163,29 +163,25 @@ pub async fn run(window: &adw::ApplicationWindow, client: Client, status: Rc<Sta
         Ok(result) => result.map_err(Problem::from),
         Err(_) => Err("The sync worker stopped.".into()),
     };
-    let (dialog, warning) = match outcome {
-        Ok(result) => (
+    match outcome {
+        Ok(result) => status.finish(
             results(&result, &notices),
+            result.synced.is_empty() || !result.failed.is_empty(),
             result_warning(&result, &notices),
         ),
         Err(error) => {
-            let warning = if sending {
-                Some("A payment may have been sent again")
-            } else if matches!(error, Problem::Wallet(Error::Stopped)) && notices.is_empty() {
-                None
-            } else {
-                Some("See details")
-            };
-            (interrupted(error, sending, &notices), warning)
+            let attention =
+                !matches!(error, Problem::Wallet(Error::Stopped)) || !notices.is_empty();
+            status.finish(
+                interrupted(error, sending, &notices),
+                attention,
+                sending.then_some("A payment may have been sent again"),
+            );
         }
-    };
-    status.finish(dialog, warning);
+    }
 }
 
 fn result_warning(result: &SyncResult, notices: &[String]) -> Option<&'static str> {
-    if !result.failed.is_empty() || result.synced.is_empty() {
-        return Some("See details");
-    }
     if result.synced.iter().any(|pool| {
         pool.conflicted > 0 || !pool.not_published.is_empty() || !pool.not_listed.is_empty()
     }) {

@@ -3,6 +3,23 @@ use adw::prelude::*;
 
 #[gtk::test]
 #[ignore = "requires an isolated display"]
+async fn the_wallet_label_returns_after_sync_even_with_a_saved_report() {
+    let wallet = Wallet::open().await;
+    let caption = || {
+        widgets::<gtk::Label>(&wallet.window).iter().any(|label| {
+            label.is_mapped() && label.text() == "Local wallet data  ·  wallet0  ·  Scan test"
+        })
+    };
+    assert!(caption());
+    wallet.reading_balances().await;
+    assert!(!caption());
+    wallet.finish().await;
+    assert!(caption());
+    assert_eq!(wallet.details().await.title(), "Sync partially complete");
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
 async fn one_click_runs_sync_in_the_footer_without_blocking_local_reads() {
     let wallet = Wallet::open().await;
     wallet.reading_balances().await;

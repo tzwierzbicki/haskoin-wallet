@@ -79,6 +79,9 @@ three prototypes use invented data and never run `hw`.
 
 ## Layout
 
+- To check a wallet name in the footer, wait for layout and check both
+  `label.is_mapped()` and `!label.layout().is_ellipsized()`. The label's
+  text still includes the portfolio when only the wallet number fits.
 - An `AdwBreakpoint` of a window or `AdwBreakpointBin` applies one at a time:
   the narrower one must repeat every setter of the wider one, or the wider
   one's changes come back below it.

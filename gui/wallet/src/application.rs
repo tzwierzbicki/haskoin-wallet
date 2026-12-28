@@ -415,7 +415,7 @@ impl App {
             .active()
             .map(|p| format!("Local wallet data  ·  wallet{}  ·  {}", p.wallet, p.name))
             .unwrap_or_else(|| "Local wallet data".to_owned());
-        self.status.idle(&caption);
+        self.status.set_wallet(&caption);
         let previous = self.register.take();
         let page = match &snapshot.page {
             Page::Transactions(network, rows, target) => {

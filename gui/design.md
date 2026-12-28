@@ -69,9 +69,10 @@ separately from local reads.
 The Sync button starts one [background sync](wallet/src/screens/sync/run.rs)
 for all portfolios. Its tooltip explains that a pending payment can be
 sent again. The [footer](wallet/src/screens/sync/status.rs) stays in place
-as the user browses. It shows the current step and then the result. Details
-opens the full report on request. Only an address scan question opens a
-dialog automatically. A worker starts
+as the user browses. Progress temporarily replaces the wallet label. The
+result appears beside Details so the wallet label can follow the active
+portfolio even while the previous report is available. Only an address
+scan question opens a dialog automatically. A worker starts
 [`hw sync --json --events`](../docs/scripts.md#the-events-of-a-sync).
 The [client](hw-client/src/sync/process.rs) drains stdout and stderr on
 separate threads so a full pipe cannot stall the other one. It passes
