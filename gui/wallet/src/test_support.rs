@@ -72,3 +72,81 @@ pub fn labels(root: &impl IsA<gtk::Widget>) -> Vec<String> {
         .map(|label| label.text().into())
         .collect()
 }
+
+/// Six monthly Bitcoin statements from an offline test wallet in Europe/Zurich.
+/// The last October receipt and first November payment are one second apart.
+/// The February payment matches the payer’s side of a portfolio transfer.
+/// The second network has a gap and a one-satoshi receipt.
+pub fn monthly_activity() -> crate::state::activity::Activity {
+    use crate::state::monthly::{BalancePoint, Month, MonthFigures, Summary};
+    let month = |year, month, transactions, incoming, outgoing, fees, closing| Month {
+        year,
+        month,
+        figures: Some(MonthFigures {
+            transactions,
+            incoming,
+            outgoing,
+            fees,
+            closing,
+        }),
+    };
+    let btc = Summary {
+        months: vec![
+            month(2023, 9, 1, 50000, 0, 0, 50000),
+            month(2023, 10, 4, 100000, 100000, 2000, 50000),
+            month(2023, 11, 3, 50000, 100000, 2000, 0),
+            month(2023, 12, 3, 100000, 50000, 1000, 50000),
+            month(2024, 1, 0, 0, 0, 0, 50000),
+            // 40,000 sent + 1,000 fee leaves 9,000 sat.
+            month(2024, 2, 1, 0, 41000, 1000, 9000),
+        ],
+        history: [
+            (1693526400, 0),
+            (1694332800, 50000),
+            (1696147200, 0),
+            (1696752000, 50000),
+            (1697356800, 0),
+            (1698793199, 50000),
+            (1698793200, 0),
+            (1699084800, 50000),
+            (1699430400, 0),
+            (1701676800, 50000),
+            (1702195200, 0),
+            (1703145600, 50000),
+            (1709208000, 9000),
+            (1709247600, 9000),
+        ]
+        .into_iter()
+        .map(|(time, balance)| BalancePoint { time, balance })
+        .collect(),
+    };
+    let bch = Summary {
+        months: vec![
+            Month {
+                year: 2023,
+                month: 12,
+                figures: None,
+            },
+            month(2024, 1, 1, 1, 0, 0, 1),
+            month(2024, 2, 0, 0, 0, 0, 1),
+        ],
+        history: vec![],
+    };
+    crate::state::activity::Activity {
+        monthly: [("btc".into(), btc), ("bch".into(), bch)].into(),
+        ..Default::default()
+    }
+}
+
+pub fn chart_networks() -> [Network; 2] {
+    let mut cash = network();
+    cash.network = "bch".into();
+    cash.balance = Balance {
+        total: 1,
+        spendable: 1,
+        confirmed: 1,
+        unconfirmed: 0,
+        coins: 1,
+    };
+    [network(), cash]
+}

@@ -26,6 +26,7 @@ struct App {
     split: adw::OverlaySplitView,
     page: adw::Bin,
     register: RefCell<Option<Register>>,
+    chart_network: Rc<RefCell<String>>,
     identity: adw::Bin,
     refresh: gio::SimpleAction,
     spinner: gtk::Spinner,
@@ -54,6 +55,7 @@ pub fn open(application: &adw::Application) {
         state: RefCell::default(),
         page,
         register: RefCell::default(),
+        chart_network: Rc::default(),
         split,
         identity: adw::Bin::new(),
         refresh: gio::SimpleAction::new("refresh", None),
@@ -300,9 +302,13 @@ impl App {
                 self.register.replace(Some(Register::Addresses(register)));
                 widget
             }
-            Page::Overview(balances, activity) => {
-                overview::view(&snapshot.overview, balances, activity.as_ref(), unit)
-            }
+            Page::Overview(balances, activity) => overview::view(
+                &snapshot.overview,
+                balances,
+                activity.as_ref(),
+                unit,
+                &self.chart_network,
+            ),
         };
         self.page.set_child(Some(&page));
         drop(state);

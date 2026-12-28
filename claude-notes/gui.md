@@ -69,6 +69,9 @@ three prototypes use invented data and never run `hw`.
 - A long contact name can squeeze a payment amount onto several lines
   inside a fixed-width inspector. Wrap only the name in that row. Check
   the amount's Pango line count as well as the width of the pane.
+- A figures dialog opens with its first month selected if focus lands
+  on the first selectable label. Set the scrolled window as the dialog's
+  focus widget, as in `overview/monthly/figures.rs`.
 - In Prototype 3, keep the short-window breakpoint in `network.rs` on
   its own bin around the table. The height rule can then hide the balance
   strip while the inner width rules still hide the extra columns.

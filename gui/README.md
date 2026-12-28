@@ -204,3 +204,7 @@ The GTK tests need an isolated display at the default font scale. Copy
 tests replace that display's clipboard. In a private Xvfb session, run
 `cargo test --locked -p hw-gui -- --ignored`. These tests use the same
 synthetic transactions, balances, addresses and coins as the client tests.
+
+The [monthly activity panel](design.md#monthly-activity) is available in
+the GTK tests with synthetic statement figures. The current `hw` lacks a
+structured read for these figures, so the panel stays hidden in the app.

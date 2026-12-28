@@ -4,6 +4,7 @@
 pub mod activity;
 mod addresses;
 pub mod coins;
+pub mod monthly;
 
 use crate::format::Unit;
 use activity::{Activity, Link, Selection};

@@ -106,6 +106,30 @@ cannot hide the target. For an untagged link, find the row within the
 same filter that the register will apply. If the payment disappeared or
 gained a tag, keep the overview visible and ask for a refresh.
 
+### Monthly activity
+
+The [monthly panel](wallet/src/screens/overview/monthly.rs) is ready for
+display tests. The current `hw` returns a file path for `report` and has
+no structured read for monthly statement figures. Leave the panel and
+balance charts out of the overview until that read exists. Opening the
+overview must not write a report or load the complete ledger.
+
+The [display model](wallet/src/state/monthly.rs) takes up to six months
+for each visible, synced network of the active portfolio. Use the local
+calendar months and confirmed transactions of the portfolio's account
+statement. Ask `hw` for the count, incoming and outgoing amounts, fees
+paid by this portfolio and closing balance. Outgoing already includes
+fees. A transfer appears on each portfolio's statement. The combined
+asset summary removes the transfer and cannot supply either side.
+
+The chart runs oldest first. **View figures** gives the exact amounts
+newest first. A quiet month has known zero flows and its closing balance.
+A month with missing history shows a dash and no amounts. The small
+balance chart uses the wallet's timestamped balances since the portfolio
+opened, with its own zero-based scale. Omit it for incomplete history.
+
+### Network listings
+
 Opening **Coins** reads `coins --network NET` in wallet order. Check the
 count, total and spendable amount against the network. Filter by the
 reported lock and spendability. A pending spend and a pending replacement

@@ -9,7 +9,12 @@ use adw::prelude::*;
 use gtk::Orientation::{Horizontal, Vertical};
 use hw_client::Transaction;
 
-pub(super) fn view(activity: &Activity, unit: Unit, fold: &adw::Breakpoint) -> gtk::Box {
+pub(super) fn view(
+    activity: &Activity,
+    unit: Unit,
+    fold: &adw::Breakpoint,
+    chart: Option<gtk::Box>,
+) -> gtk::Box {
     let area = gtk::Box::new(Horizontal, 0);
     area.add_css_class("overview-activity");
     let queue = section("Needs attention");
@@ -19,8 +24,17 @@ pub(super) fn view(activity: &Activity, unit: Unit, fold: &adw::Breakpoint) -> g
     let recent = section("Recent transactions");
     recent.set_hexpand(true);
     fold.add_setter(&area, "orientation", Some(&Vertical.to_value()));
-    area.append(&queue);
-    area.append(&recent);
+    let body = gtk::Box::new(Vertical, 0);
+    body.append(&area);
+    if let Some(chart) = chart {
+        area.append(&chart);
+        area.append(&queue);
+        recent.add_css_class("overview-activity");
+        body.append(&recent);
+    } else {
+        area.append(&queue);
+        area.append(&recent);
+    }
 
     for entry in &activity.pending {
         queue.append(&payment(entry, unit));
@@ -64,7 +78,7 @@ pub(super) fn view(activity: &Activity, unit: Unit, fold: &adw::Breakpoint) -> g
         )));
         queue.append(&button);
     }
-    area
+    body
 }
 
 fn section(name: &str) -> gtk::Box {
@@ -228,7 +242,7 @@ mod tests {
         crate::test_support::init();
         let fold =
             adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 840sp").unwrap());
-        let area = view(&Activity::default(), Unit::Sat, &fold);
+        let area = view(&Activity::default(), Unit::Sat, &fold, None);
         assert!(widgets::<gtk::Button>(&area).is_empty());
         assert_eq!(
             labels(&area),

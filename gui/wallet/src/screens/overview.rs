@@ -1,16 +1,17 @@
 //! Show the balances supplied by hw. An unsynced network has no known total.
 
 mod activity;
+mod monthly;
 
 use adw::prelude::*;
 use gtk::Orientation::{Horizontal, Vertical};
 use hw_client::{CoinBalance, Network, Overview, Portfolio};
-use std::collections::BTreeMap;
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 use super::{flexible, label, network_icon, status};
 use crate::{
     format::{Unit, amount, network_name, unit_name},
-    state::{State, activity::Activity},
+    state::{State, activity::Activity, monthly::Summary},
 };
 
 fn icon(network: &str, size: i32) -> gtk::Image {
@@ -99,6 +100,7 @@ pub fn view(
     balances: &BTreeMap<String, CoinBalance>,
     activity: Result<&Activity, &String>,
     unit: Unit,
+    chart_network: &Rc<RefCell<String>>,
 ) -> gtk::Widget {
     if data.portfolios.is_empty() {
         return status(
@@ -131,7 +133,16 @@ pub fn view(
                 row.set_homogeneous(true);
                 row.set_vexpand(false);
                 for network in pair {
-                    row.append(&panel(network, balances.get(&network.network), unit));
+                    let summary = activity
+                        .as_ref()
+                        .ok()
+                        .and_then(|data| data.monthly.get(&network.network));
+                    row.append(&panel(
+                        network,
+                        balances.get(&network.network),
+                        unit,
+                        summary,
+                    ));
                 }
                 fold.add_setter(&row, "orientation", Some(&Vertical.to_value()));
                 fold.add_setter(&row, "homogeneous", Some(&false.to_value()));
@@ -139,7 +150,10 @@ pub fn view(
             }
             if p.networks.iter().any(|n| n.synced) {
                 match activity {
-                    Ok(data) => body.append(&activity::view(data, unit, &fold)),
+                    Ok(data) => {
+                        let chart = monthly::view(&p.networks, &data.monthly, unit, chart_network);
+                        body.append(&activity::view(data, unit, &fold, chart));
+                    }
                     Err(reason) => {
                         let warning = label(
                             &format!("Activity unavailable. {reason} Select Refresh to try again."),
@@ -181,7 +195,12 @@ fn coins(network: &str, reason: &str) -> gtk::Button {
         .build()
 }
 
-fn panel(n: &Network, breakdown: Option<&CoinBalance>, unit: Unit) -> gtk::Box {
+fn panel(
+    n: &Network,
+    breakdown: Option<&CoinBalance>,
+    unit: Unit,
+    summary: Option<&Summary>,
+) -> gtk::Box {
     let card = gtk::Box::new(Vertical, 14);
     card.add_css_class("balance-panel");
     let title = adw::WrapBox::builder()
@@ -233,6 +252,12 @@ fn panel(n: &Network, breakdown: Option<&CoinBalance>, unit: Unit) -> gtk::Box {
     value.set_hexpand(true);
     value.append(&label(&amount(b.total, unit), "total"));
     value.append(&label(currency, "subtle"));
+    if let Some(summary) = summary.filter(|s| !s.history.is_empty()) {
+        let history = monthly::history(&summary.history);
+        history.set_hexpand(true);
+        history.set_halign(gtk::Align::End);
+        value.append(&history);
+    }
     card.append(&value);
     let meter = gtk::ProgressBar::new();
     if b.total > 0 {
@@ -357,7 +382,7 @@ mod tests {
         btc.balance.spendable = 0;
         btc.balance.confirmed = 0;
         btc.balance.coins = 0;
-        let card = panel(&btc, None, Unit::Sat);
+        let card = panel(&btc, None, Unit::Sat, None);
         let text = labels(&card);
         assert!(
             text.windows(3)
@@ -384,7 +409,7 @@ mod tests {
     fn a_network_that_never_synced_offers_only_addresses_and_no_amounts() {
         let mut btc = network();
         btc.synced = false;
-        let card = panel(&btc, None, Unit::Sat);
+        let card = panel(&btc, None, Unit::Sat, None);
         let text = labels(&card);
         assert!(text.iter().any(|label| label == "Not synced"));
         assert!(!text.iter().any(|label| label.ends_with("sat")));
@@ -398,7 +423,7 @@ mod tests {
     #[ignore = "requires an isolated display"]
     fn each_unspendable_amount_opens_only_the_coins_it_describes() {
         let balances = support::balances();
-        let card = panel(&funded_network(), balances.get("btc"), Unit::Sat);
+        let card = panel(&funded_network(), balances.get("btc"), Unit::Sat, None);
         let buttons = widgets::<gtk::Button>(&card);
         // Pending payments and tag locks hold 50,000 + 2,000 = 52,000 sat.
         for (caption, amount, reason) in [

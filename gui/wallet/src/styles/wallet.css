@@ -135,3 +135,29 @@ overlay-split-view > .sidebar-pane.end:dir(ltr) {
 .activity-row .activity-detail.ledger-waiting { color: var(--waiting-text); }
 .activity-row .activity-detail.ledger-dead { color: var(--error-color); }
 .activity-row image { color: var(--muted); }
+
+.overview-activity.horizontal .monthly + .attention {
+  border-left: 1px solid var(--hairline);
+  border-right: none;
+}
+.monthly-header {
+  padding: 7px 22px;
+  min-height: 34px;
+  background: var(--panel);
+  box-shadow: inset 0 -1px var(--hairline);
+}
+.monthly-header .heading { font-size: 1.18em; }
+.monthly-header toggle { min-width: 4em; }
+.monthly-page { padding: 8px 22px 16px; }
+.monthly-key { min-width: 11px; min-height: 11px; border-radius: 2px; }
+.monthly .bar-in { background-color: var(--bar-in); }
+.monthly .bar-out { background-color: var(--bar-out); }
+.monthly-bar { border-radius: 2px 2px 0 0; }
+.monthly-scale, .monthly-month, .monthly-missing { color: var(--muted); }
+.monthly-gridline { min-height: 1px; background-color: var(--hairline); }
+.monthly-baseline { box-shadow: inset 0 -1px var(--outline); }
+.monthly-sparkline { color: var(--accent-color); }
+.monthly-table { font-variant-numeric: tabular-nums; padding: 0 12px 8px; }
+.monthly-table label { padding: 11px 6px; box-shadow: inset 0 -1px var(--hairline); }
+.monthly-table .heading { background: var(--band); }
+.monthly-table .subtle:last-child { box-shadow: none; }
