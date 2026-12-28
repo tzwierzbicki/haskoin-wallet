@@ -20,8 +20,57 @@ pub struct Network {
     pub network: String,
     /// Whether a sync has ever finished on this network.
     pub synced: bool,
+    /// Last successful sync of this portfolio on this network, if any.
+    #[serde(rename = "lastsync", deserialize_with = "nullable")]
+    pub last_sync: Option<LastSync>,
     pub balance: Balance,
     pub addresses: u64,
+}
+
+/// When the wallet last synced and the block it reached. Neither time is
+/// the current server tip. A faulty computer clock can put them in any order.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+pub struct LastSync {
+    pub time: String,
+    pub block: String,
+    pub height: u32,
+    #[serde(rename = "blocktime")]
+    pub block_time: String,
+}
+
+impl Network {
+    pub(crate) fn valid_last_sync(&self) -> bool {
+        match &self.last_sync {
+            None => !self.synced,
+            Some(sync) => {
+                self.synced
+                    && crate::valid_hash(&sync.block)
+                    && utc_time(&sync.time)
+                    && utc_time(&sync.block_time)
+            }
+        }
+    }
+}
+
+// hw writes UTC to whole seconds. Allow clock skew and UTC leap seconds.
+fn utc_time(text: &str) -> bool {
+    let Some((date, clock)) = text.strip_suffix('Z').and_then(|s| s.split_once('T')) else {
+        return false;
+    };
+    let mut parts = clock.split(':');
+    let mut pair = || {
+        parts
+            .next()
+            .filter(|s| s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let (Some(hour), Some(minute), Some(second)) = (pair(), pair(), pair()) else {
+        return false;
+    };
+    date.parse::<crate::Day>().is_ok()
+        && parts.next().is_none()
+        && hour < "24"
+        && minute < "60"
+        && (second < "60" || clock == "23:59:60")
 }
 
 /// Amounts in satoshis and the number of coins on a network.

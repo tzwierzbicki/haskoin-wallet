@@ -1,0 +1,74 @@
+{
+  "portfolios": [
+    {
+      "active": true,
+      "created": "2023-11-14T22:13:20Z",
+      "description": "",
+      "fingerprint": "bc560f95",
+      "name": "portfolio0",
+      "networks": [
+        {
+          "accounts": [
+            {
+              "derivation": "/44'/0'/0'",
+              "descriptor": "pkh([bc560f95/44h/0h/0h]xpub6CHK45s4QJWpodaMQQBtCt5KUhCdBBb7Xj4pGtZG8x6HFeCp7W9ZtZdZaxA34YtFAhuebiKqLqHLYoB8HDadGutW8kEH4HeMdeS1KJz8Uah/<0;1>/*)#vq597j87",
+              "slip132": "xpub6CHK45s4QJWpodaMQQBtCt5KUhCdBBb7Xj4pGtZG8x6HFeCp7W9ZtZdZaxA34YtFAhuebiKqLqHLYoB8HDadGutW8kEH4HeMdeS1KJz8Uah",
+              "type": "bip44",
+              "xpubkey": "xpub6CHK45s4QJWpodaMQQBtCt5KUhCdBBb7Xj4pGtZG8x6HFeCp7W9ZtZdZaxA34YtFAhuebiKqLqHLYoB8HDadGutW8kEH4HeMdeS1KJz8Uah"
+            },
+            {
+              "derivation": "/84'/0'/0'",
+              "descriptor": "wpkh([bc560f95/84h/0h/0h]xpub6CQF8An9YzRXpzoY1EtZNfzJyZHw4ZLJPymPJQ5N2Huj693bio75z3fhNUq6unam47GaZQanRezUbkhMZosNyZBrGT9NExM1fa8uwdaWnoV/<0;1>/*)#5nktextl",
+              "slip132": "zpub6r4mjW7yrMWVXbBmfxTonrBKKVapwoKJECopsBs8nJfVCLg4E7SDEAyyQtkGubtbsPWC4MmuLyhaNKvV1ChQa2Z418YDQmyzD2GCiogfbAh",
+              "type": "bip84",
+              "xpubkey": "xpub6CQF8An9YzRXpzoY1EtZNfzJyZHw4ZLJPymPJQ5N2Huj693bio75z3fhNUq6unam47GaZQanRezUbkhMZosNyZBrGT9NExM1fa8uwdaWnoV"
+            }
+          ],
+          "addresses": 1,
+          "balance": {
+            "coins": 0,
+            "confirmed": 0,
+            "spendable": 0,
+            "total": 0,
+            "unconfirmed": 0
+          },
+          "lastsync": {
+            "block": "0000000000000000000000000000000000000000000000000000000000000000",
+            "blocktime": "2023-11-14T22:13:20Z",
+            "height": 800002,
+            "time": "2023-11-14T22:30:00Z"
+          },
+          "network": "btc",
+          "synced": true
+        },
+        {
+          "accounts": [
+            {
+              "derivation": "/44'/145'/0'",
+              "descriptor": "pkh([bc560f95/44h/145h/0h]xpub6DXWb36CzdZvWbtSrYQkbxtapXciSuuQYJhtg4ysKAcppi5bjxxHPBNgZRyabXmF1WLotb4wVoqzGB7beYL1SLoHTd4xPCQnFRkXXt2NXTB/<0;1>/*)#trhxkymx",
+              "slip132": "xpub6DXWb36CzdZvWbtSrYQkbxtapXciSuuQYJhtg4ysKAcppi5bjxxHPBNgZRyabXmF1WLotb4wVoqzGB7beYL1SLoHTd4xPCQnFRkXXt2NXTB",
+              "type": "bip44",
+              "xpubkey": "xpub6DXWb36CzdZvWbtSrYQkbxtapXciSuuQYJhtg4ysKAcppi5bjxxHPBNgZRyabXmF1WLotb4wVoqzGB7beYL1SLoHTd4xPCQnFRkXXt2NXTB"
+            }
+          ],
+          "addresses": 1,
+          "balance": {
+            "coins": 0,
+            "confirmed": 0,
+            "spendable": 0,
+            "total": 0,
+            "unconfirmed": 0
+          },
+          "lastsync": null,
+          "network": "bch",
+          "synced": false
+        }
+      ],
+      "portfolio": 0,
+      "usedonhidden": false,
+      "wallet": 0,
+      "walletdescription": ""
+    }
+  ],
+  "type": "portfolios"
+}

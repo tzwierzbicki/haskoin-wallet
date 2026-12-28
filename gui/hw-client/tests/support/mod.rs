@@ -162,7 +162,7 @@ case "$*" in
   'portfolios --json')
     echo '{{"type":"portfolios","portfolios":[{{
       "wallet":1,"portfolio":2,"name":"portfolio2","description":"Test","active":true,
-      "networks":[{{"network":"btc","synced":true,"addresses":2,
+      "networks":[{{"network":"btc","synced":true,"lastsync":{{"time":"2023-11-14T22:30:00Z","block":"0000000000000000000000000000000000000000000000000000000000000000","height":800002,"blocktime":"2023-11-14T22:13:20Z"}},"addresses":2,
         "balance":{{"total":59000,"spendable":7000,"coins":3,"confirmed":52000,"unconfirmed":7000}}}}]
     }}]}}';;
   'balances --json') echo '{BALANCES}';;

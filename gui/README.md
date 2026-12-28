@@ -17,7 +17,9 @@ with `cargo build --locked -p hw-gui`. Building and testing the Rust code
 requires no Haskell toolchain.
 
 The app starts `hw` from `PATH` with the environment it inherits. Use a
-matching build of `hw` with `sync --json --events` and an isolated test home.
+matching build of `hw` with `sync --json --events` and `lastsync` in
+`portfolios --json`. Start with a fresh, isolated test home. This build
+changed the database format to save the time of each successful sync.
 Use only synthetic portfolios during development. The GUI reads local
 data through the usual CLI commands. Normal startup work in `hw` still
 applies, including database initialization and automatic maintenance.
@@ -149,6 +151,12 @@ Select the arrow beside the name for the confirmation figures and the
 reasons coins are unavailable. A change output can be spendable before it
 confirms. A confirmed coin can still be locked. **Not synced** means the
 wallet has no balance information for that network.
+
+In the expanded details, **Last sync** shows when this portfolio last
+synced successfully on that network. **Block time** comes from the block
+it reached. Both times are in UTC. A recent sync can return an older
+block. Hover over the shortened hash to see it in full or use the copy
+button. You can read these details offline after restarting the app.
 
 - Select **Coins** to see all unspent outputs on a synced network.
   Select a nonzero **Unspendable** amount or a reason in the expanded
@@ -382,6 +390,6 @@ skipped and failed networks, including a failure after an earlier
 portfolio on the same network succeeded.
 
 The [monthly activity tests](hw-client/tests/client/monthly.rs) use six
-synthetic responses from the wallet's JSON tests. For a live check, create
-a fresh synthetic home with the same build of `hw`. Older test databases
-lack the block time for each portfolio's last sync.
+synthetic responses from the wallet's JSON tests. The
+[last sync tests](hw-client/tests/client/last_sync.rs) cover a funded
+portfolio, a known zero balance and a network that has never synced.

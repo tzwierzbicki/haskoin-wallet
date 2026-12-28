@@ -35,7 +35,7 @@ pub use transaction::{
     OwnInput, OwnOutput, PastGap, Pending, Rival, Spender, Tag, Transaction,
 };
 use wire::Reply;
-pub use wire::{Balance, Network, Portfolio, PortfolioRef};
+pub use wire::{Balance, LastSync, Network, Portfolio, PortfolioRef};
 
 /// A wallet command that could not be completed. Display and Debug omit subprocess output.
 pub enum Error {
@@ -236,14 +236,17 @@ impl Client {
         if active.next().map(PortfolioRef::from) != activeportfolio || active.next().is_some() {
             return Err(Error::ActivePortfolioChanged);
         }
-        if portfolios
-            .iter()
-            .flat_map(|p| &p.networks)
-            .any(|n| !hosts.contains_key(n.network.as_str()))
-        {
-            return Err(Error::InvalidResponse {
-                command: "showconfig",
-            });
+        for network in portfolios.iter().flat_map(|p| &p.networks) {
+            if !network.valid_last_sync() {
+                return Err(Error::InvalidResponse {
+                    command: "portfolios",
+                });
+            }
+            if !hosts.contains_key(network.network.as_str()) {
+                return Err(Error::InvalidResponse {
+                    command: "showconfig",
+                });
+            }
         }
 
         Ok(Overview {

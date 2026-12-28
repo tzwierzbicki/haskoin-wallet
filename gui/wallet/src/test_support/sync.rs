@@ -22,7 +22,7 @@ case "$*" in
     'showconfig --unit --portfolio --host --json')
         echo '{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"local"}],"activeportfolio":{"wallet":0,"portfolio":0}}';;
     'portfolios --json')
-        echo '{"type":"portfolios","portfolios":[{"wallet":0,"portfolio":0,"name":"Scan test","description":"","active":true,"networks":[{"network":"btc","synced":false,"addresses":1,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}]}';;
+        echo '{"type":"portfolios","portfolios":[{"wallet":0,"portfolio":0,"name":"Scan test","description":"","active":true,"networks":[{"network":"btc","synced":false,"lastsync":null,"addresses":1,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}]}';;
     'sync --json --events')
         if test -e partial; then
             echo '{"event":"progress","operation":"sync","step":"readingbalances","network":"btc","wallet":0,"portfolio":0,"done":12,"total":40}' >&2

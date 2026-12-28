@@ -44,6 +44,7 @@ fn a_network_that_never_synced_cannot_supply_a_chart() {
     init();
     let mut networks = chart_networks();
     networks[1].synced = false;
+    networks[1].last_sync = None;
     let panel = view(&networks, &monthly_activity(), Unit::Coin, &Rc::default()).unwrap();
     assert!(labels(&panel).iter().any(|s| s == "BTC"));
     assert!(!labels(&panel).iter().any(|s| s == "bch" || s == "BCH"));

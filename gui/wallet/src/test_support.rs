@@ -13,6 +13,12 @@ pub fn network() -> Network {
     Network {
         network: "btc".into(),
         synced: true,
+        last_sync: Some(hw_client::LastSync {
+            time: "2023-11-14T22:30:00Z".into(),
+            block: "0000000000000000000000000000000000000000000000000000000000000001".into(),
+            height: 800002,
+            block_time: "2023-11-14T22:13:20Z".into(),
+        }),
         balance: Balance {
             total: 9000,
             spendable: 7000,
@@ -250,7 +256,7 @@ case "$*" in
   'showconfig --unit --portfolio --host --json')
     printf '{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-%s","value":"offline"}],"activeportfolio":{"wallet":1,"portfolio":2}}' "$net";;
   'portfolios --json')
-    printf '{"type":"portfolios","portfolios":[{"wallet":1,"portfolio":2,"name":"portfolio2","description":"","active":true,"networks":[{"network":"%s","synced":false,"addresses":0,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}]}' "$net";;
+    printf '{"type":"portfolios","portfolios":[{"wallet":1,"portfolio":2,"name":"portfolio2","description":"","active":true,"networks":[{"network":"%s","synced":false,"lastsync":null,"addresses":0,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}]}' "$net";;
   'addresses --network btc --json')
     if test -f "$0.hidden"; then exit 91; fi
     touch "$0.hidden"

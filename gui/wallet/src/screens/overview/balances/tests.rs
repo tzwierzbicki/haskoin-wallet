@@ -42,6 +42,7 @@ fn a_network_that_never_synced_offers_only_addresses_and_no_amounts() {
     init();
     let mut btc = network();
     btc.synced = false;
+    btc.last_sync = None;
     let page = view(
         &[btc],
         &Default::default(),
@@ -51,7 +52,11 @@ fn a_network_that_never_synced_offers_only_addresses_and_no_amounts() {
     );
     let text = labels(&page);
     assert!(text.iter().any(|s| s == "Not synced"));
-    assert!(!text.iter().any(|s| s == "sat" || s == "0"));
+    assert!(
+        !text
+            .iter()
+            .any(|s| s == "sat" || s == "0" || s == "Last sync")
+    );
     let buttons = widgets::<gtk::Button>(&page);
     assert_eq!(buttons.len(), 1);
     assert_eq!(buttons[0].action_name().as_deref(), Some("win.addresses"));
@@ -65,6 +70,7 @@ fn an_offline_unsynced_network_explains_setup_and_keeps_addresses_available() {
     init();
     let mut btc = network();
     btc.synced = false;
+    btc.last_sync = None;
     let page = view(
         &[btc],
         &["btc".into()].into(),
@@ -111,6 +117,42 @@ fn an_offline_synced_network_keeps_local_balances_and_all_listing_links() {
     }
 }
 
+// With no server, opening the details still shows when the wallet synced
+// and the earlier time and identity of the block it reached.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn offline_details_keep_the_sync_time_separate_from_the_block_time() {
+    init();
+    let page = view(
+        &[network()],
+        &["btc".into()].into(),
+        &BTreeMap::new(),
+        Unit::Sat,
+        &crate::screens::overview::breakpoint(),
+    );
+    widgets::<gtk::ToggleButton>(&page)[0].set_active(true);
+    let detail = widgets::<adw::WrapBox>(&page).pop().unwrap();
+    let saved = detail.last_child().unwrap();
+    assert_eq!(
+        labels(&saved),
+        [
+            "Last sync",
+            "Completed",
+            "2023-11-14 22:30:00 UTC",
+            "Block time",
+            "2023-11-14 22:13:20 UTC",
+            "Block 800002",
+            "0000000000000000000000000000000000000000000000000000000000000001",
+        ]
+    );
+    let copy = widgets::<gtk::Button>(&saved).pop().unwrap();
+    copy.emit_clicked();
+    assert_eq!(
+        copy.clipboard().read_text_future().await.unwrap().unwrap(),
+        "0000000000000000000000000000000000000000000000000000000000000001"
+    );
+}
+
 // The disclosure reveals the confirmation breakdown and exact filtered coin links.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
@@ -123,7 +165,7 @@ fn each_unspendable_amount_opens_only_the_coins_it_describes() {
         Unit::Sat,
         &crate::screens::overview::breakpoint(),
     );
-    let detail = widgets::<gtk::Box>(&page)
+    let detail = widgets::<adw::WrapBox>(&page)
         .into_iter()
         .find(|b| b.has_css_class("balance-details"))
         .unwrap();

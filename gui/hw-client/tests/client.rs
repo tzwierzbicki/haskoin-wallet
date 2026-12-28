@@ -8,6 +8,10 @@ mod addresses;
 mod directory;
 #[path = "client/holdings.rs"]
 mod holdings;
+#[path = "client/last_sync.rs"]
+mod last_sync;
+#[path = "support/last_sync.rs"]
+mod last_sync_support;
 #[path = "client/monthly.rs"]
 mod monthly;
 #[path = "client/reasons.rs"]
@@ -113,7 +117,7 @@ fn missing_duplicate_or_malformed_host_settings_are_rejected() {
 #[test]
 fn a_shown_network_without_its_host_setting_is_rejected() {
     let config = r#"{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"}],"activeportfolio":{"wallet":1,"portfolio":2}}"#;
-    let portfolios = r#"{"type":"portfolios","portfolios":[{"wallet":1,"portfolio":2,"name":"portfolio2","description":"Test","active":true,"networks":[{"network":"bch","synced":false,"addresses":0,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}]}"#;
+    let portfolios = r#"{"type":"portfolios","portfolios":[{"wallet":1,"portfolio":2,"name":"portfolio2","description":"Test","active":true,"networks":[{"network":"bch","synced":false,"lastsync":null,"addresses":0,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}]}"#;
     let fake = FakeHw::serving(&[(CONFIG_ARGS, config, 0), (PORTFOLIOS_ARGS, portfolios, 0)]);
     assert!(matches!(
         fake.client().overview(),
@@ -130,9 +134,9 @@ fn a_never_synced_network_and_a_synced_zero_balance_stay_distinct() {
       "portfolios":[{
         "wallet":1,"portfolio":2,"name":"portfolio2","description":"Test","active":true,
         "networks":[
-          {"network":"btc","synced":false,"addresses":1,
+          {"network":"btc","synced":false,"lastsync":null,"addresses":1,
            "balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}},
-          {"network":"bch","synced":true,"addresses":0,
+          {"network":"bch","synced":true,"lastsync":{"time":"2023-11-14T22:30:00Z","block":"0000000000000000000000000000000000000000000000000000000000000000","height":800002,"blocktime":"2023-11-14T22:13:20Z"},"addresses":0,
            "balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}
         ]
       }]

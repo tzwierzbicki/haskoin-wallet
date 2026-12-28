@@ -59,6 +59,7 @@ async fn an_unsynced_address_can_be_copied_without_claiming_it_is_unused() {
     init();
     let mut btc = funded_network();
     btc.synced = false;
+    btc.last_sync = None;
     let (page, register) = view(&btc, Unit::Sat, support::unsynced_addresses().into(), None);
     let inspector = register.sheet.panes.sidebar().unwrap();
     let text = labels(&inspector);
@@ -88,7 +89,7 @@ fn switching_between_empty_search_results_updates_the_count_and_leaves_no_copy_t
     assert!(
         !widgets::<gtk::Button>(&inspector)
             .iter()
-            .any(|b| b.has_css_class("inspector-copy"))
+            .any(|b| b.has_css_class("copy-value"))
     );
     assert!(labels(&page).iter().any(|s| s == "0 of 1 address"));
 }

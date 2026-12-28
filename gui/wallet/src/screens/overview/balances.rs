@@ -1,16 +1,16 @@
-//! Compare networks in aligned columns, with the two balance breakdowns
+//! Compare networks in aligned columns, with breakdowns and the last sync
 //! below a disclosure. The same widgets stack on narrow screens.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use adw::prelude::*;
 use gtk::Orientation::{Horizontal, Vertical};
-use hw_client::{CoinBalance, Network};
+use hw_client::{CoinBalance, LastSync, Network};
 
 use super::{coins, icon, open};
 use crate::{
     format::{Unit, amount, network_name, unit_name},
-    screens::{label, wrapped},
+    screens::{copy_button, flexible, label, wrapped},
 };
 
 const TITLES: [&str; 3] = ["Total", "Spendable", "Unspendable"];
@@ -56,7 +56,6 @@ pub(super) fn view(
         stack(&row, fold);
         table.append(&row);
         if let Some(detail) = detail {
-            stack(&detail, fold);
             table.append(&detail);
         } else {
             let hint = wrapped(
@@ -131,7 +130,7 @@ fn figures(
     figures
 }
 
-fn network(n: &Network, offline: bool, unit: Unit, detail: Option<&gtk::Box>) -> gtk::Box {
+fn network(n: &Network, offline: bool, unit: Unit, detail: Option<&adw::WrapBox>) -> gtk::Box {
     let row = gtk::Box::new(Horizontal, 10);
     if let Some(detail) = detail {
         let hint = format!("Balance details · {}", network_name(&n.network));
@@ -214,16 +213,12 @@ fn actions(n: &Network) -> gtk::Box {
     row
 }
 
-fn details(n: &Network, balance: Option<&CoinBalance>, unit: Unit) -> gtk::Box {
-    let row = gtk::Box::new(Horizontal, 40);
-    row.add_css_class("balance-details");
-    let group = |title: &str| {
-        let column = gtk::Box::new(Vertical, 8);
-        column.set_hexpand(false);
-        column.set_halign(gtk::Align::Start);
-        column.append(&label(title, "heading"));
-        column
-    };
+fn details(n: &Network, balance: Option<&CoinBalance>, unit: Unit) -> adw::WrapBox {
+    let row = adw::WrapBox::builder()
+        .child_spacing(40)
+        .line_spacing(16)
+        .css_classes(["balance-details"])
+        .build();
     let confirmation = group("Confirmation");
     for (name, value) in [
         ("Confirmed", n.balance.confirmed),
@@ -232,6 +227,9 @@ fn details(n: &Network, balance: Option<&CoinBalance>, unit: Unit) -> gtk::Box {
         confirmation.append(&detail_line(name, value, n, unit, None));
     }
     row.append(&confirmation);
+    if let Some(sync) = &n.last_sync {
+        row.append(&last_sync(sync));
+    }
     if let Some(b) = balance.filter(|b| b.unspendable > 0) {
         let locks = group("Unspendable coins");
         for (name, value, reason) in [
@@ -248,6 +246,37 @@ fn details(n: &Network, balance: Option<&CoinBalance>, unit: Unit) -> gtk::Box {
         row.append(&locks);
     }
     row
+}
+
+fn group(title: &str) -> gtk::Box {
+    let column = gtk::Box::new(Vertical, 8);
+    column.set_hexpand(false);
+    column.set_halign(gtk::Align::Start);
+    column.append(&label(title, "heading"));
+    column
+}
+
+fn last_sync(sync: &LastSync) -> gtk::Box {
+    let saved = group("Last sync");
+    for (name, time) in [("Completed", &sync.time), ("Block time", &sync.block_time)] {
+        let line = gtk::Box::new(Horizontal, 14);
+        let caption = label(name, "subtle");
+        caption.set_hexpand(true);
+        line.append(&caption);
+        let utc = time.trim_end_matches('Z').replace('T', " ");
+        line.append(&label(&format!("{utc} UTC"), "sync-time"));
+        saved.append(&line);
+    }
+    let block = gtk::Box::new(Horizontal, 8);
+    block.append(&label(&format!("Block {}", sync.height), "subtle"));
+    let hash = flexible(&sync.block, "monospace");
+    hash.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    hash.set_max_width_chars(16);
+    hash.set_xalign(1.);
+    block.append(&hash);
+    block.append(&copy_button("block hash", &sync.block));
+    saved.append(&block);
+    saved
 }
 
 fn detail_line(

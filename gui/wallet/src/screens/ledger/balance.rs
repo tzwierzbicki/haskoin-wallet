@@ -87,6 +87,7 @@ mod tests {
     fn a_network_that_never_synced_has_no_known_figures() {
         let mut network = network();
         network.synced = false;
+        network.last_sync = None;
         assert_eq!(labels(&view(&network, Unit::Coin)), ["Not synced"]);
     }
 

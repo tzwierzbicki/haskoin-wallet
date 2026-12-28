@@ -150,6 +150,14 @@ ledger or coin list for a synced network of the active portfolio. Issued
 addresses are also available before the first sync.
 Refresh repeats the reads for the current page. No sync runs automatically.
 
+Show `portfolios` → `networks[].lastsync` in the expanded network details.
+Keep the completion time and the block header time separate. The computer
+clock can be wrong, so either can come first. A null value means this
+portfolio has never synced on that network. Read each portfolio again
+after sync, since one can succeed and another fail on the same network.
+These values describe the saved wallet. Only `hw` supplies confirmation
+counts, and local reads cannot establish the current server tip.
+
 On an initialized wallet in WAL mode, the GUI's read commands can run
 while `hw sync` waits for a server. Each command sees the last committed
 state. Sync commits once for all networks near the end. Refresh after

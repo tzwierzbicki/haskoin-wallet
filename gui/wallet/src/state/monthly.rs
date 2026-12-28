@@ -80,6 +80,7 @@ mod tests {
         let mut portfolio = directory_portfolio();
         for network in &mut portfolio.networks {
             network.synced = false;
+            network.last_sync = None;
         }
         assert!(Request::new(&portfolio).is_none());
     }

@@ -73,6 +73,7 @@ mod tests {
         };
         let mut network = funded_network();
         network.synced = false;
+        network.last_sync = None;
         assert_eq!(
             scope
                 .read(&fake.client(), &network)

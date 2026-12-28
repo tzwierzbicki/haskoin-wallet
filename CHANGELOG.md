@@ -325,6 +325,8 @@ Using `hw`:
 - **The time of the last sync.** `portfolios --verbose` says when each
   portfolio last synced on each network, and which block it reached. So does
   `portfolios --json`, for a program that shows the wallet before a sync.
+  The [desktop overview](gui/README.md#find-out-why-a-balance-is-unavailable)
+  shows both the sync time and the block time in the network details.
 - **An `hw` for another computer.** `scripts/static-build.sh` builds an `hw`
   with the secp256k1, zlib and GMP libraries inside. One file is then enough
   on a computer that lacks them, such as the offline one.

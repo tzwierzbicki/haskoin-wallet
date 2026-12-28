@@ -79,6 +79,7 @@ fn a_contact_held_in_another_portfolio_shows_that_wallet_and_path() {
 fn a_tag_keeps_global_counts_but_links_only_to_synced_networks_in_the_active_portfolio() {
     let mut portfolio = directory_portfolio();
     portfolio.networks[0].synced = false;
+    portfolio.networks[0].last_sync = None;
     let (page, register) = view(tags().into(), Some(&portfolio), None);
     register.sheet.search.set_text("UTIL");
     assert!(labels(&page).windows(7).any(|v| v

@@ -24,7 +24,7 @@ pub(super) use coin::details as coin_details;
 use super::{Row, label, record};
 use crate::{
     format::{self, Unit},
-    screens::wrapped,
+    screens::{copy_button, wrapped},
 };
 
 #[derive(Clone, Copy)]
@@ -210,29 +210,6 @@ fn field(name: &str, value: &str) -> gtk::Box {
     row.append(&key);
     row.append(&value);
     row
-}
-
-fn copy_button(what: &str, text: &str) -> gtk::Button {
-    let title = format!("Copy {what}");
-    let button = gtk::Button::builder()
-        .icon_name("edit-copy-symbolic")
-        .css_classes(["flat", "inspector-copy"])
-        .tooltip_text(&title)
-        .valign(gtk::Align::Center)
-        .build();
-    button.update_property(&[gtk::accessible::Property::Label(&title)]);
-    let value = text.to_owned();
-    let message = format!("{what} copied");
-    button.connect_clicked(move |button| {
-        button.clipboard().set_text(&value);
-        if let Some(overlay) = button
-            .ancestor(adw::ToastOverlay::static_type())
-            .and_downcast::<adw::ToastOverlay>()
-        {
-            overlay.add_toast(adw::Toast::builder().title(&message).timeout(2).build());
-        }
-    });
-    button
 }
 
 /// Wrap visually, keeping the clipboard value byte for byte as supplied by hw.

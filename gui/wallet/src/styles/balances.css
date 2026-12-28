@@ -15,7 +15,7 @@
 .balance-total, .balance-amount { font-size: 1.19em; font-variant-numeric: tabular-nums; }
 .balance-total { font-weight: 700; }
 .balance-amount { font-weight: 450; }
-.balance-detail-amount { font-variant-numeric: tabular-nums; }
+.balance-detail-amount, .sync-time { font-variant-numeric: tabular-nums; }
 .balance-more {
   border-radius: 5px;
   padding: 0;
@@ -40,7 +40,6 @@
   box-shadow: inset 0 -1px var(--hairline);
   background: var(--panel);
 }
-.balance-details.vertical { padding-top: 12px; padding-bottom: 14px; }
 .balance-details > box { min-width: 280px; }
 .balance-detail-link > box > label { color: var(--accent-color); }
 .balance-hint { padding: 0 24px 12px 62px; }
