@@ -41,7 +41,9 @@ first.
 ## Open a transaction from the overview
 
 **Recent transactions** shows up to six payments and receipts across
-the active portfolio’s visible, synced networks. Each row gives the
+the active portfolio’s visible, synced networks. The overview checks the
+six newest rows on each network and skips dead transactions. If all six
+are dead, open the network ledger to see older activity. Each row gives the
 network, date in UTC, status and signed amount. Select a row to open its
 details in the full ledger. You can also focus a link with Tab and press
 Enter. Alt+Left returns to the overview.
@@ -147,8 +149,10 @@ see the full list, including any tags grouped under a count such as **+2**.
 
 Under **Matching activity**, choose a synced network of the active
 portfolio. A contact opens transactions involving its exact address on
-its network, even if several contacts share a name. A tag opens transactions
-where `hw` reports that tag on the transaction, a contact or a wallet
+its network, even if several contacts share a name. When you receive a
+payment, this excludes contacts who only received another output of the
+same transaction. A tag opens transactions where `hw` reports that tag
+on the transaction, a contact or a wallet
 address. This can include a payment to a tagged contact when the payment
 itself has no tags.
 
@@ -165,7 +169,7 @@ that `hw` has already synced. The unit selector only affects the screen.
 | Choice | File and scope | Period |
 | --- | --- | --- |
 | Balances | [PDF](../docs/the-wallet.md#hw-report) of the active portfolio’s confirmed holdings by network and address | End of a past day, or now |
-| Transactions | [PDF](../docs/the-wallet.md#hw-report) of confirmed activity and running balances in the active portfolio | From the first day through the last day, inclusive |
+| Transactions | [PDF](../docs/the-wallet.md#hw-report) of confirmed activity in the active portfolio | From the first day through the last day, inclusive |
 | Journal | [Ledger text](../docs/the-wallet.md#hw-exportjournal) for all wallets and portfolios, including unconfirmed transactions | All dates |
 | Spreadsheet | [OpenDocument spreadsheet](../docs/the-wallet.md#hw-exportsheet) for all wallets and the address book | All dates |
 
@@ -174,11 +178,16 @@ A closing date must be a day that has ended. Leave **From** blank to start
 on the first day of the month containing the end date. **Holder** is an
 optional name printed on the PDF.
 
-Choose all records, untagged records or a single tag. A balance statement
-matches address tags. An account statement or journal matches transaction
-tags unless you choose **Match tagged addresses and contacts**. The
-spreadsheet applies the filter separately to each tab and always lists
-every portfolio. Check the [tag rules](../docs/tags.md) before sharing a file.
+Choose all records, untagged records or a single tag. In **Transactions**,
+choose **All** for an account statement with running balances. A filtered
+transaction statement shows received, sent and net amounts. It omits
+balances because the selection can exclude payments.
+
+A balance statement matches address tags. A transaction statement or
+journal matches transaction tags unless you choose **Match tagged
+addresses and contacts**. The spreadsheet applies the filter separately
+to each tab and always lists every portfolio. Check the
+[tag rules](../docs/tags.md) before sharing a file.
 
 **Preview** asks `hw` to generate a private temporary file. Page through a
 PDF or choose a spreadsheet tab. The preview shows up to ten data rows per

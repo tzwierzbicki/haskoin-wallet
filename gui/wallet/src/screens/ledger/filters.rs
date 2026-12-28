@@ -64,8 +64,10 @@ fn matches_directory(tx: &Transaction, scope: &Match) -> bool {
             tx.own_inputs.contains_key(address)
                 || tx.own_outputs.contains_key(address)
                 || tx.other_inputs.contains_key(address)
-                || tx.other_outputs.contains_key(address)
                 || tx.contacts.contains_key(address)
+                // On a receipt, the payer's change and other recipients
+                // are unrelated. hw names any relevant contacts above.
+                || (tx.direction != "incoming" && tx.other_outputs.contains_key(address))
         }
         // The directory counts address tags as well. Those tags do not
         // categorize a transaction for the register's Untagged filter.

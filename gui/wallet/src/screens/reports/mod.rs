@@ -22,11 +22,11 @@ enum Kind {
     Sheet,
 }
 
-const FORMATS: [(Kind, &str, &str); 4] = [
-    (Kind::Balances, "Balances", "Balance statement  ·  PDF"),
-    (Kind::Statement, "Transactions", "Account statement  ·  PDF"),
-    (Kind::Journal, "Journal", "Journal  ·  Ledger"),
-    (Kind::Sheet, "Spreadsheet", "Spreadsheet  ·  OpenDocument"),
+const FORMATS: [(Kind, &str); 4] = [
+    (Kind::Balances, "Balances"),
+    (Kind::Statement, "Transactions"),
+    (Kind::Journal, "Journal"),
+    (Kind::Sheet, "Spreadsheet"),
 ];
 
 struct Request {
@@ -58,7 +58,7 @@ pub fn view(
     previous: Option<Rc<Form>>,
 ) -> (gtk::Widget, Rc<Form>) {
     let formats = adw::ToggleGroup::builder().homogeneous(true).build();
-    for (_, name, _) in FORMATS {
+    for (_, name) in FORMATS {
         formats.add(adw::Toggle::builder().label(name).build());
     }
     let names = gtk::StringList::new(&["All", "Untagged"]);
@@ -190,15 +190,46 @@ impl Form {
         });
     }
 
+    fn kind(&self) -> Kind {
+        FORMATS[self.formats.active() as usize].0
+    }
+
+    fn heading(&self) -> (&'static str, &'static str) {
+        match self.kind() {
+            Kind::Balances => (
+                "Balance statement  ·  PDF",
+                "Confirmed holdings by network and address. Enter a past date for the end of that day, or leave it blank for now.",
+            ),
+            Kind::Statement if self.tag.selected() == 0 => (
+                "Account statement  ·  PDF",
+                "Confirmed transactions and running balances.",
+            ),
+            Kind::Statement => (
+                "Transaction statement  ·  PDF",
+                "Matching confirmed transactions without balances.",
+            ),
+            Kind::Journal => (
+                "Journal  ·  Ledger",
+                "Double-entry accounting for all wallets, including unconfirmed transactions.",
+            ),
+            Kind::Sheet => (
+                "Spreadsheet  ·  OpenDocument",
+                "All wallets and the address book. The filter applies separately to each tab. The portfolios tab always lists every portfolio.",
+            ),
+        }
+    }
+
     fn refresh(&self) {
-        let (kind, _, title) = FORMATS[self.formats.active() as usize];
+        let kind = self.kind();
+        let (title, description) = self.heading();
         self.title.set_text(title);
-        self.description.set_text(match kind {
-            Kind::Balances => "Confirmed holdings by network and address. Enter a past date for the end of that day, or leave it blank for now.",
-            Kind::Statement => "Confirmed transactions and running balances. Leave From blank for the start of the month and To blank for now. A closing date includes the entire day.",
-            Kind::Journal => "Double-entry accounting for all wallets, including unconfirmed transactions.",
-            Kind::Sheet => "All wallets and the address book. The filter applies separately to each tab. The portfolios tab always lists every portfolio.",
-        });
+        if kind == Kind::Statement {
+            self.description.set_text(&format!(
+                "{description} Leave To blank for now or enter a completed day. Leave From blank to start on the first day of the month containing the end date."
+            ));
+        } else {
+            self.description.set_text(description);
+        }
         let pdf = matches!(kind, Kind::Balances | Kind::Statement);
         self.from.set_visible(kind == Kind::Statement);
         self.end.set_visible(pdf);
@@ -259,7 +290,7 @@ impl Form {
     }
 
     fn request(&self) -> Result<Request, &'static str> {
-        let (kind, _, title) = FORMATS[self.formats.active() as usize];
+        let kind = self.kind();
         let report = match kind {
             Kind::Journal => Report::Journal,
             Kind::Sheet => Report::Sheet,
@@ -293,7 +324,7 @@ impl Form {
         };
         let summary = format!("{}\n{scope}", period(&report));
         Ok(Request {
-            title,
+            title: self.heading().0,
             report,
             filter,
             summary,
@@ -364,6 +395,27 @@ mod tests {
             }
         );
         assert_eq!(request.filter, ReportFilter::Tag("sales".into()));
+    }
+
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn only_an_unfiltered_account_statement_includes_running_balances() {
+        let (_, form) = view(Some(&directory_portfolio()), &tags(), None);
+        form.formats.set_active(1);
+        for (tag, indirect) in [(1, false), (2, false), (2, true)] {
+            form.tag.set_selected(tag);
+            form.indirect.set_active(indirect);
+            assert_eq!(form.title.text(), "Transaction statement  ·  PDF");
+            assert_eq!(
+                form.request().unwrap().title,
+                "Transaction statement  ·  PDF"
+            );
+            assert!(form.description.text().contains("without balances"));
+        }
+        form.tag.set_selected(0);
+        assert_eq!(form.title.text(), "Account statement  ·  PDF");
+        assert_eq!(form.request().unwrap().title, "Account statement  ·  PDF");
+        assert!(form.description.text().contains("running balances"));
     }
 
     #[gtk::test]

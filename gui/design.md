@@ -82,6 +82,9 @@ Opening [Reports](wallet/src/screens/reports/) reads the active portfolio
 and available tags. Refresh restores a tag by name. A missing tag requires
 a new selection because defaulting to all records could disclose unrelated
 activity. The PDF commands name both wallet and portfolio explicitly.
+Only the full account statement includes running balances. The form and
+preview identify a filtered export as a transaction statement because
+the selected payments alone cannot explain the portfolio balance.
 The journal and spreadsheet commands cover the entire database.
 
 Preview runs one export in a private directory on a worker. The
@@ -177,8 +180,10 @@ register, keyboard controls and inspector layout with the network lists.
 Restore the selected contact by network and address, and a tag by name.
 Offer activity links only for synced networks of the active portfolio.
 Read the requested ledger afresh and check the active portfolio as for
-an overview link. A contact link matches a full address in the input,
-output or contact maps. A tag link matches the name in the transaction,
+an overview link. A contact link matches a full address in the contact
+map, inputs or wallet outputs. It also checks other outputs for payments
+other than receipts. On a receipt those may be the payer's change or
+payments to unrelated recipients. A tag link matches the name in the transaction,
 contact or address tags of a row. Each matching row contributes once to
 the usual ledger totals, even when the tag occurs in several places.
 Keep this filter separate from the narrower tag menu and show it until

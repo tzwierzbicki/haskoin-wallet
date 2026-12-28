@@ -35,9 +35,10 @@ three prototypes use invented data and never run `hw`.
 - A stale count after switching between empty search results means the
   outer GTK filter emitted no change. Watch its source too, as in
   `ledger/table.rs` (`observe`). The underlying list can change size.
-- A contact can be absent from a transaction's `contacts` map when a
-  wallet holds its address. See `address-book.md`. Check the input and
-  output maps too when testing a link from the contact directory.
+- For contact links, check inputs and outputs too. A wallet-held address
+  can be absent from `contacts` (see `address-book.md`). On receipts skip
+  `otheroutputs` as in `counterpartAddresses` in `Database/TxInfo.hs`.
+  Keep explicit `contacts` for payments in preparation (`shownCounterparts`).
 - Check deferred reads with the frame clock's `after-paint` signal, as in
   `application.rs`. A GTK tick runs before paint. In a live check, mark
   the first painted overview and check the marker when `hw activity` starts.

@@ -48,10 +48,10 @@ pub(super) fn view(
         }
     }
     if activity.pending.is_empty() && groups.is_empty() {
-        queue.append(&empty("No outstanding items"));
+        queue.append(&empty("No items in this preview"));
     }
     if activity.recent.is_empty() {
-        recent.append(&empty("No recent transactions"));
+        recent.append(&empty("No transactions in this preview"));
     }
     for (entry, count) in groups {
         let noun = if count == 1 {
@@ -233,7 +233,7 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires an isolated display"]
-    fn empty_activity_has_no_links() {
+    fn an_empty_preview_has_no_links_and_makes_no_claim_about_older_activity() {
         crate::test_support::init();
         let fold =
             adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 840sp").unwrap());
@@ -243,9 +243,9 @@ mod tests {
             labels(&area),
             [
                 "Needs attention",
-                "No outstanding items",
+                "No items in this preview",
                 "Recent transactions",
-                "No recent transactions"
+                "No transactions in this preview"
             ]
         );
     }

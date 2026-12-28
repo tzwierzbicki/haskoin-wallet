@@ -77,6 +77,15 @@ fn a_contact_filter_matches_the_full_address_in_inputs_outputs_or_contacts() {
 }
 
 #[test]
+fn a_contact_paid_alongside_us_is_not_a_party_to_our_receipt() {
+    let mut rows = support::ledger_rows();
+    let receipt = &mut rows[3];
+    let address = "17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo";
+    receipt.other_outputs.insert(address.into(), 25000);
+    assert!(!matches_directory(receipt, &Match::Contact(address.into())));
+}
+
+#[test]
 fn a_directory_tag_matches_a_whole_name_across_all_tag_sources() {
     let rows = support::ledger_rows();
     let tx = &rows[1];
