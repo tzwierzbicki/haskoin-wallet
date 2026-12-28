@@ -41,5 +41,6 @@
   background: var(--panel);
 }
 .balance-details.vertical { padding-top: 12px; padding-bottom: 14px; }
+.balance-details > box { min-width: 280px; }
 .balance-detail-link > box > label { color: var(--accent-color); }
 .balance-hint { padding: 0 24px 12px 62px; }

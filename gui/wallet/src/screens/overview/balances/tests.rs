@@ -224,3 +224,31 @@ fn totals_of_different_lengths_line_up_across_networks() {
     assert_eq!(first.x() + first.width() - second.x() - second.width(), 0.);
     window.close();
 }
+
+// A wide window should leave the two amounts in one compact column beside their labels.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn confirmation_amounts_stay_together_near_their_labels_in_a_wide_window() {
+    init();
+    let breakdown = details(&network(), None, Unit::Sat);
+    let window = adw::Window::builder()
+        .content(&breakdown)
+        .default_width(1750)
+        .build();
+    window.present();
+    gtk::test_widget_wait_for_draw(&window);
+    let amounts: Vec<_> = widgets::<gtk::Label>(&breakdown)
+        .into_iter()
+        .filter(|label| label.has_css_class("balance-detail-amount"))
+        .map(|label| label.compute_bounds(&breakdown).unwrap())
+        .collect();
+    assert_eq!(amounts.len(), 2);
+    let confirmed = amounts[0].x() + amounts[0].width();
+    let unconfirmed = amounts[1].x() + amounts[1].width();
+    assert_eq!(confirmed - unconfirmed, 0.);
+    assert!(
+        confirmed < 350.,
+        "The last digit is {confirmed} px from the left"
+    );
+    window.close();
+}

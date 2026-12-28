@@ -217,9 +217,14 @@ fn actions(n: &Network) -> gtk::Box {
 fn details(n: &Network, balance: Option<&CoinBalance>, unit: Unit) -> gtk::Box {
     let row = gtk::Box::new(Horizontal, 40);
     row.add_css_class("balance-details");
-    let confirmation = gtk::Box::new(Vertical, 8);
-    confirmation.set_hexpand(true);
-    confirmation.append(&label("Confirmation", "heading"));
+    let group = |title: &str| {
+        let column = gtk::Box::new(Vertical, 8);
+        column.set_hexpand(false);
+        column.set_halign(gtk::Align::Start);
+        column.append(&label(title, "heading"));
+        column
+    };
+    let confirmation = group("Confirmation");
     for (name, value) in [
         ("Confirmed", n.balance.confirmed),
         ("Unconfirmed", n.balance.unconfirmed),
@@ -228,9 +233,7 @@ fn details(n: &Network, balance: Option<&CoinBalance>, unit: Unit) -> gtk::Box {
     }
     row.append(&confirmation);
     if let Some(b) = balance.filter(|b| b.unspendable > 0) {
-        let locks = gtk::Box::new(Vertical, 8);
-        locks.set_hexpand(true);
-        locks.append(&label("Unspendable coins", "heading"));
+        let locks = group("Unspendable coins");
         for (name, value, reason) in [
             ("Pending payments", b.locked_by_tx, "pending"),
             ("Locked by you", b.locked_by_user, "user"),
