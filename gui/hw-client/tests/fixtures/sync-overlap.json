@@ -1,0 +1,64 @@
+{
+  "contactsheld": [
+    {
+      "contacts": [
+        {
+          "address": "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
+          "created": "2026-12-26T16:57:01Z",
+          "label": "Landlord",
+          "ownaddress": {"path": "/0/0", "portfolio": 0, "type": "bip44", "wallet": 0},
+          "tags": []
+        }
+      ],
+      "network": "btc"
+    }
+  ],
+  "notserved": ["bch"],
+  "notsynced": [
+    {
+      "error": "The BTC store did not answer while syncing a later portfolio.",
+      "network": "btc",
+      "reason": "serverdown"
+    }
+  ],
+  "syncres": [
+    {
+      "balance": {"coins": 4, "confirmed": 150000, "spendable": 0, "total": 159000, "unconfirmed": 9000},
+      "bestblock": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bestheight": 800002,
+      "coinupdates": 1,
+      "conflicted": 1,
+      "discovered": 2,
+      "locksmoved": [
+        {
+          "from": {"index": 0, "txid": "2222222222222222222222222222222222222222222222222222222222222222"},
+          "to": {"index": 1, "txid": "3333333333333333333333333333333333333333333333333333333333333333"}
+        }
+      ],
+      "network": "btc",
+      "notlisted": [
+        {"reason": "The store has not listed the payment yet.", "txid": "4444444444444444444444444444444444444444444444444444444444444444"}
+      ],
+      "notpublished": [
+        {"reason": "The store refused the payment fee.", "txid": "5555555555555555555555555555555555555555555555555555555555555555"}
+      ],
+      "portfolio": 0,
+      "rebroadcast": 1,
+      "tokencoins": [],
+      "txupdates": 3,
+      "wallet": 0
+    }
+  ],
+  "type": "sync",
+  "wallets": [
+    {
+      "description": "",
+      "fingerprint": "bc560f95",
+      "portfolios": [
+        {"active": true, "created": "2023-11-14T22:13:20Z", "description": "", "portfolio": 0},
+        {"active": false, "created": "2023-11-14T22:13:20Z", "description": "", "portfolio": 1}
+      ],
+      "wallet": 0
+    }
+  ]
+}

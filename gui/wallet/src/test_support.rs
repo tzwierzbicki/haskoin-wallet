@@ -259,3 +259,17 @@ case "$*" in
 esac"#,
     )
 }
+
+/// Inspect the result even before the dialog is mounted, without including
+/// any buttons added by the Adwaita header.
+pub fn sync_dialog(exit: i32, answer: &[u8]) -> (adw::Dialog, gtk::Widget) {
+    init();
+    let result = hw_client::SyncResult::decode(Some(exit), answer).unwrap();
+    let dialog = crate::screens::sync::dialog(&result);
+    let toolbar = dialog
+        .child()
+        .unwrap()
+        .downcast::<adw::ToolbarView>()
+        .unwrap();
+    (dialog, toolbar.content().unwrap())
+}

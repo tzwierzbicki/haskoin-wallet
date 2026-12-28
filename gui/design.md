@@ -60,9 +60,26 @@ shows the validated explanation as plain text, even for an unknown or
 absent reason. Diagnostics omit the explanation and raw process output.
 If the command fails before writing JSON, the app gives a process error.
 
-The current reader accepts only complete successful reads. Sync and
-recovery need separate handling for partial results on exit 1. Decode
-individual failures with `FailedNetwork` and preserve successful networks.
+The current reader accepts only complete successful reads. A sync can
+commit some of its work and exit with an error. Handle its final answer
+separately from local reads.
+
+## Manual sync results
+
+The [sync decoder](hw-client/src/sync.rs) reads the final stdout document
+and the process exit status together. Exit 1 can carry either a command
+error or a sync result with failed networks. Keep each successful row by
+wallet, portfolio and network. The server can fail on a later portfolio
+of the same network. A skipped network has no configured server and does
+not count as a failure.
+
+The [results dialog](wallet/src/screens/sync.rs) is available in GTK tests
+while the interactive command is in development. It distinguishes a
+transaction the server refused to publish again from one sent again
+that the server has yet to list. Neither case triggers a retry.
+The dialog describes this run only. After the process exits, read the
+wallet again even if the user stopped the sync. An interruption can
+occur after a commit or after a pending transaction was sent again.
 
 ## Application structure
 

@@ -17,6 +17,9 @@ three prototypes use invented data and never run `hw`.
   The flag alone left focus outside the table after closing details too.
 - The GTK checks run separately on a private display. See the Development
   section of `gui/README.md`. The copy tests write to the display clipboard.
+- An unpresented Adwaita dialog can give an empty widget walk. Start at
+  `dialog.child()`. For checks on the page's buttons, use the toolbar's
+  content as in `test_support::sync_dialog`. Its header adds a Back action.
 - A startup failure with the sidebar hidden can trigger a GTK critical in
   `gtk_widget_is_ancestor` when the selectable explanation appears. Return
   focus to Refresh as it becomes enabled. Check repeated failures with

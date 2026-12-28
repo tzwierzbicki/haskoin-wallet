@@ -1,5 +1,4 @@
-use hw_client::{Error, FailedNetwork, Reason};
-use serde::Deserialize;
+use hw_client::{Error, FailedNetwork, Reason, SyncResult};
 
 use super::{CONFIG_ARGS, FakeHw};
 
@@ -107,21 +106,19 @@ fn command_failures_keep_their_reason_network_and_sentence() {
     }
 }
 
-#[derive(Deserialize)]
-struct SyncAnswer {
-    notsynced: Vec<FailedNetwork>,
-    syncres: Vec<serde_json::Value>,
-}
-
 #[test]
 fn sync_failures_leave_successful_networks_in_the_result() {
-    let reply: SyncAnswer =
-        serde_json::from_str(include_str!("../fixtures/reasons/partial-sync.json")).unwrap();
+    let reply = SyncResult::decode(
+        Some(1),
+        include_bytes!("../fixtures/reasons/partial-sync.json"),
+    )
+    .unwrap();
 
-    assert_eq!(reply.syncres.len(), 1);
-    assert_eq!(reply.syncres[0]["network"], "btc");
-    assert_eq!(reply.syncres[0]["balance"]["total"], 50_000);
-    let [failed] = reply.notsynced.as_slice() else {
+    assert_eq!(reply.synced.len(), 1);
+    assert_eq!(reply.synced[0].network, "btc");
+    assert_eq!(reply.synced[0].best_height, 800_002);
+    assert_eq!(reply.synced[0].balance.total, 50_000);
+    let [failed] = reply.failed.as_slice() else {
         panic!("Expected one failed network");
     };
     assert_eq!(failed.network(), "bch");
@@ -166,8 +163,8 @@ fn a_failed_network_keeps_its_reason_and_message() {
     ];
 
     for (json, reason, network, sentence) in examples {
-        let reply: SyncAnswer = serde_json::from_str(json).unwrap();
-        let [failed] = reply.notsynced.as_slice() else {
+        let reply = SyncResult::decode(Some(1), json.as_bytes()).unwrap();
+        let [failed] = reply.failed.as_slice() else {
             panic!("Expected one failed network");
         };
         assert_eq!(failed.network(), network);

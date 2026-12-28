@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde::Deserialize;
 
 use crate::{
-    BlockRef, Client, Error, OutPoint, PortfolioRef, Tag, valid_network,
+    BlockRef, Client, Error, OutPoint, PortfolioRef, Tag, valid_hash, valid_network,
     wire::{Reply, nullable},
 };
 
@@ -96,10 +96,6 @@ impl Coin {
             && held == self.locked_by.is_some()
             && self.locked_by.as_deref().is_none_or(valid_hash)
     }
-}
-
-fn valid_hash(hash: &str) -> bool {
-    hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 impl Client {

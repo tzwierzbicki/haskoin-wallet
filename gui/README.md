@@ -331,6 +331,12 @@ tests replace that display's clipboard. In a private Xvfb session, run
 synthetic transactions, balances, addresses, coins, contacts and tags as
 the client tests.
 
+The [sync results tests](wallet/src/screens/sync/tests.rs) preview the
+dialog with saved answers from `hw` and synthetic cases. They cover
+successful, skipped and failed networks, including a failure after an
+earlier portfolio on the same network succeeded. The desktop app still
+leaves sync to the terminal. **Refresh** only reads local data.
+
 The [monthly activity tests](hw-client/tests/client/monthly.rs) use six
 synthetic responses from the wallet's JSON tests. For a live check, create
 a fresh synthetic home with the same build of `hw`. Older test databases

@@ -63,7 +63,7 @@ struct Details {
     reason: Option<Reason>,
 }
 
-fn message<'de, D: Deserializer<'de>>(decoder: D) -> Result<String, D::Error> {
+pub(crate) fn message<'de, D: Deserializer<'de>>(decoder: D) -> Result<String, D::Error> {
     let text = String::deserialize(decoder)?;
     if text.trim().is_empty()
         || text

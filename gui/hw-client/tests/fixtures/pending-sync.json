@@ -1,0 +1,75 @@
+{
+  "contactsheld": [],
+  "notserved": [],
+  "notsynced": [],
+  "syncres": [
+    {
+      "balance": {
+        "coins": 4,
+        "confirmed": 150000,
+        "spendable": 0,
+        "total": 159000,
+        "unconfirmed": 9000
+      },
+      "bestblock": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bestheight": 800002,
+      "coinupdates": 1,
+      "conflicted": 1,
+      "discovered": 0,
+      "locksmoved": [],
+      "network": "btc",
+      "notlisted": [],
+      "notpublished": [],
+      "portfolio": 0,
+      "rebroadcast": 0,
+      "tokencoins": [],
+      "txupdates": 1,
+      "wallet": 0
+    },
+    {
+      "balance": {
+        "coins": 1,
+        "confirmed": 25000,
+        "spendable": 0,
+        "total": 25000,
+        "unconfirmed": 0
+      },
+      "bestblock": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bestheight": 800002,
+      "coinupdates": 0,
+      "conflicted": 0,
+      "discovered": 0,
+      "locksmoved": [],
+      "network": "btc",
+      "notlisted": [],
+      "notpublished": [],
+      "portfolio": 1,
+      "rebroadcast": 0,
+      "tokencoins": [],
+      "txupdates": 0,
+      "wallet": 0
+    }
+  ],
+  "type": "sync",
+  "wallets": [
+    {
+      "description": "",
+      "fingerprint": "bc560f95",
+      "portfolios": [
+        {
+          "active": true,
+          "created": "2023-11-14T22:13:20Z",
+          "description": "",
+          "portfolio": 0
+        },
+        {
+          "active": false,
+          "created": "2023-11-14T22:13:20Z",
+          "description": "",
+          "portfolio": 1
+        }
+      ],
+      "wallet": 0
+    }
+  ]
+}

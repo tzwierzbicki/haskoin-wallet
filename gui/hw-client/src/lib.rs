@@ -1,4 +1,4 @@
-//! Local reads and report exports through the JSON commands of `hw`.
+//! Local reads, report exports and sync results from the JSON commands of `hw`.
 //!
 //! The client runs the given executable with the caller's environment. Use a
 //! worker thread for these blocking calls. Each call waits for its subprocess
@@ -11,6 +11,7 @@ mod failure;
 mod holdings;
 mod monthly;
 mod report;
+mod sync;
 mod transaction;
 mod wire;
 
@@ -26,6 +27,7 @@ pub use failure::{CommandFailure, FailedNetwork, Reason};
 pub use holdings::{Coin, CoinBalance, CoinLock};
 pub use monthly::{BalancePoint, Day, Month, MonthFigures, ParseDayError, Summary, Unconfirmed};
 pub use report::{Report, ReportFilter};
+pub use sync::{MovedLock, RebroadcastIssue, SyncResult, SyncedPool};
 pub use transaction::{
     BlockRef, CoinHold, Contact, NonstandardInput, NonstandardOutput, OtherPortfolio, OutPoint,
     OwnInput, OwnOutput, PastGap, Pending, Rival, Spender, Tag, Transaction,
@@ -158,6 +160,10 @@ pub struct Overview {
 #[derive(Clone)]
 pub struct Client {
     executable: PathBuf,
+}
+
+fn valid_hash(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn valid_network(network: &str) -> bool {
