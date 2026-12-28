@@ -65,7 +65,7 @@ mod tests {
                 Effect::Render(Some(_))
             ));
             assert!(previous.upgrade().is_none());
-            assert!(!state.busy);
+            assert!(!state.reading());
         }
         let pending = Rc::downgrade(&state.monthly);
         assert!(matches!(

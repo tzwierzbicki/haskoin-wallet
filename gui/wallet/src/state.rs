@@ -25,8 +25,17 @@ pub struct State {
     pub snapshot: Option<Snapshot>,
     pub monthly: monthly::Cache,
     pub unit: Option<Unit>,
-    pub busy: bool,
     pub error: Option<Problem>,
+    load: Option<Request>,
+    sync: SyncState,
+}
+
+#[derive(Default)]
+enum SyncState {
+    #[default]
+    Idle,
+    Running,
+    AwaitingRead,
 }
 
 pub struct Snapshot {
@@ -62,6 +71,7 @@ pub enum Message {
     Overview,
     Unit(Unit),
     Loaded(Result<Snapshot, Problem>),
+    SyncFinished,
 }
 
 pub enum Effect {
@@ -70,6 +80,7 @@ pub enum Effect {
     Load(Request),
 }
 
+#[derive(Clone)]
 pub enum Request {
     Reports,
     Overview,
@@ -77,6 +88,7 @@ pub enum Request {
     Network(Scope),
 }
 
+#[derive(Clone)]
 pub struct Scope {
     wallet: u64,
     portfolio: u64,
@@ -84,6 +96,7 @@ pub struct Scope {
     tab: Tab,
 }
 
+#[derive(Clone)]
 enum Tab {
     Transactions,
     Related(Match),
@@ -94,9 +107,22 @@ enum Tab {
 }
 
 impl State {
+    pub fn reading(&self) -> bool {
+        self.load.is_some()
+    }
+
+    pub fn begin_sync(&mut self) -> bool {
+        if !self.can_sync() {
+            return false;
+        }
+        self.sync = SyncState::Running;
+        true
+    }
+
     // A manual sync covers all portfolios, including inactive ones.
     pub fn can_sync(&self) -> bool {
-        !self.busy
+        !self.reading()
+            && matches!(self.sync, SyncState::Idle)
             && self.error.is_none()
             && self.snapshot.as_ref().is_some_and(|snapshot| {
                 let data = &snapshot.overview;
@@ -137,7 +163,11 @@ impl State {
     pub fn update(&mut self, message: Message) -> Effect {
         match message {
             Message::Loaded(result) => {
-                self.busy = false;
+                let request = self.load.take();
+                if matches!(self.sync, SyncState::AwaitingRead) {
+                    self.sync = SyncState::Idle;
+                    return self.start(request.expect("waiting for the pending page read"));
+                }
                 match result {
                     Ok(snapshot) => {
                         self.error = None;
@@ -164,7 +194,23 @@ impl State {
                     }
                 }
             }
-            _ if self.busy => return Effect::None,
+            Message::SyncFinished => {
+                if !matches!(self.sync, SyncState::Running) {
+                    return Effect::None;
+                }
+                // Pending chart reads hold a weak reference to this cache.
+                if self.monthly.get().is_none() {
+                    self.monthly = Default::default();
+                }
+                if self.reading() {
+                    // The pending read may have started before the last commit.
+                    self.sync = SyncState::AwaitingRead;
+                    return Effect::None;
+                }
+                self.sync = SyncState::Idle;
+                return self.refresh();
+            }
+            _ if self.reading() => return Effect::None,
             Message::Reports => return self.start(Request::Reports),
             Message::Overview => return self.start(Request::Overview),
             Message::Directory(dir) => return self.start(Request::Directory(dir)),
@@ -189,24 +235,24 @@ impl State {
                 };
                 return self.open(network.into(), Tab::Pending(hash));
             }
-            Message::Refresh => {
-                let tab = match self.snapshot.as_ref().map(|s| &s.page) {
-                    Some(Page::Reports(_)) => return self.start(Request::Reports),
-                    Some(Page::Contacts(_)) => {
-                        return self.start(Request::Directory(Directory::Contacts));
-                    }
-                    Some(Page::Tags(_)) => return self.start(Request::Directory(Directory::Tags)),
-                    Some(Page::Addresses(..)) => Tab::Addresses,
-                    Some(Page::Coins(_, _, filter)) => Tab::Coins(*filter),
-                    _ => Tab::Transactions,
-                };
-                return match self.network() {
-                    Some(network) => self.open(network.into(), tab),
-                    None => self.start(Request::Overview),
-                };
-            }
+            Message::Refresh => return self.refresh(),
         }
         Effect::Render(None)
+    }
+
+    fn refresh(&mut self) -> Effect {
+        let tab = match self.snapshot.as_ref().map(|s| &s.page) {
+            Some(Page::Reports(_)) => return self.start(Request::Reports),
+            Some(Page::Contacts(_)) => return self.start(Request::Directory(Directory::Contacts)),
+            Some(Page::Tags(_)) => return self.start(Request::Directory(Directory::Tags)),
+            Some(Page::Addresses(..)) => Tab::Addresses,
+            Some(Page::Coins(_, _, filter)) => Tab::Coins(*filter),
+            _ => Tab::Transactions,
+        };
+        match self.network() {
+            Some(network) => self.open(network.into(), tab),
+            None => self.start(Request::Overview),
+        }
     }
 
     fn open(&mut self, network: String, tab: Tab) -> Effect {
@@ -222,7 +268,7 @@ impl State {
     }
 
     fn start(&mut self, request: Request) -> Effect {
-        self.busy = true;
+        self.load = Some(request.clone());
         Effect::Load(request)
     }
 }
@@ -370,6 +416,82 @@ mod tests {
     }
 
     #[test]
+    fn sync_can_start_again_after_the_current_page_is_refreshed() {
+        let overview = Overview {
+            unit: "sat".into(),
+            offline_networks: Default::default(),
+            portfolios: vec![crate::test_support::directory_portfolio()],
+        };
+        let mut state = State::default();
+        state.update(Message::Loaded(Ok(Snapshot {
+            overview: overview.clone(),
+            page: Page::Reports(Default::default()),
+        })));
+        assert!(state.begin_sync());
+        assert!(!state.reading());
+        assert!(!state.begin_sync());
+        assert!(matches!(
+            state.update(Message::SyncFinished),
+            Effect::Load(Request::Reports)
+        ));
+        assert!(!state.begin_sync());
+        assert!(matches!(state.update(Message::SyncFinished), Effect::None));
+        state.update(Message::Loaded(Ok(Snapshot {
+            overview,
+            page: Page::Reports(Default::default()),
+        })));
+        assert!(state.begin_sync());
+    }
+
+    #[test]
+    fn a_read_pending_when_sync_finishes_is_repeated_with_its_original_filter() {
+        let mut state = State::default();
+        state.update(Message::Loaded(Ok(Snapshot {
+            overview: Overview {
+                unit: "sat".into(),
+                offline_networks: Default::default(),
+                portfolios: vec![crate::test_support::directory_portfolio()],
+            },
+            page: Page::Tags(Default::default()),
+        })));
+        assert!(state.begin_sync());
+        assert!(matches!(
+            state.update(Message::Related("btc".into(), Match::Tag("income".into()))),
+            Effect::Load(Request::Network(_))
+        ));
+        assert!(matches!(state.update(Message::SyncFinished), Effect::None));
+        let Effect::Load(Request::Network(scope)) =
+            state.update(Message::Loaded(Err(CHANGED.into())))
+        else {
+            panic!("expected the pending ledger read to restart");
+        };
+        assert_eq!(scope.wallet, 1);
+        assert_eq!(scope.portfolio, 2);
+        assert_eq!(scope.network, "btc");
+        assert!(matches!(scope.tab, Tab::Related(Match::Tag(tag)) if tag == "income"));
+        assert!(state.error.is_none());
+        assert!(matches!(state.snapshot.unwrap().page, Page::Tags(_)));
+    }
+
+    #[test]
+    fn sync_completion_invalidates_a_pending_monthly_read() {
+        let mut state = State::default();
+        state.update(Message::Loaded(Ok(Snapshot {
+            overview: Overview {
+                unit: "sat".into(),
+                offline_networks: Default::default(),
+                portfolios: vec![crate::test_support::directory_portfolio()],
+            },
+            page: Page::Overview(BTreeMap::new(), Ok(Activity::default())),
+        })));
+        assert!(state.begin_sync());
+        let cache = std::rc::Rc::downgrade(&state.monthly);
+        state.update(Message::Reports);
+        state.update(Message::SyncFinished);
+        assert!(cache.upgrade().is_none());
+    }
+
+    #[test]
     fn hiding_a_network_during_a_listing_reloads_the_overview_with_the_visible_networks() {
         let fake = crate::test_support::network_hidden_during_read();
         let snapshot = Request::Network(Scope {
@@ -407,7 +529,7 @@ mod tests {
                 state.update(Message::Loaded(Err(error))),
                 Effect::None
             ));
-            assert!(!state.busy);
+            assert!(!state.reading());
             assert!(state.error.is_none());
             assert!(matches!(
                 state.snapshot.as_ref().unwrap().page,
@@ -446,7 +568,7 @@ mod tests {
             state.error.as_ref().map(Problem::detail).as_deref(),
             Some("Read failed")
         );
-        assert!(!state.busy);
+        assert!(!state.reading());
         assert_eq!(state.display_unit(), Unit::Bit);
         assert!(state.snapshot.unwrap().overview.portfolios.is_empty());
     }

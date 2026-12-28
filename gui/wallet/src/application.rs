@@ -44,7 +44,7 @@ struct App {
     spinner: gtk::Spinner,
     error: adw::Banner,
     units: adw::ToggleGroup,
-    status: gtk::Label,
+    status: Rc<sync::Status>,
 }
 
 pub fn open(application: &adw::Application) {
@@ -83,7 +83,7 @@ pub(crate) fn setup(window: &adw::ApplicationWindow, client: Client) {
         spinner: gtk::Spinner::new(),
         error: adw::Banner::new(""),
         units: adw::ToggleGroup::new(),
-        status: screens::flexible("Local wallet data", "caption"),
+        status: sync::Status::new(window),
     });
     app.error.set_button_label(Some("Details"));
     app.error.connect_button_clicked(glib::clone!(
@@ -138,20 +138,14 @@ impl App {
             #[weak]
             window,
             move |_, _| {
-                if window.visible_dialog().is_some() {
+                if window.visible_dialog().is_some() || !app.state.borrow_mut().begin_sync() {
                     return;
                 }
-                // Reserve the action before showing the confirmation. No
-                // second request can start while this run owns the window.
-                app.state.borrow_mut().busy = true;
                 app.update_controls();
                 glib::spawn_future_local(async move {
-                    let started = sync::start(&window, app.client.clone()).await;
-                    app.state.borrow_mut().busy = false;
-                    if started {
-                        app.dispatch(Message::Refresh);
-                    } else {
-                        app.update_controls();
+                    sync::run(&window, app.client.clone(), app.status.clone()).await;
+                    if window.is_visible() {
+                        app.dispatch(Message::SyncFinished);
                     }
                 });
             }
@@ -273,7 +267,7 @@ impl App {
         ));
         let sync = gtk::Button::builder()
             .action_name("win.sync")
-            .tooltip_text("Sync all wallets with the configured servers")
+            .tooltip_text("Sync all portfolios with their servers. A pending payment you sent may be sent again if the server no longer lists it.")
             .css_classes(["sync"])
             .child(
                 &adw::ButtonContent::builder()
@@ -291,6 +285,7 @@ impl App {
             );
             rule.add_setter(&self.split, "collapsed", Some(&true.to_value()));
             rule.add_setter(&self.split, "show-sidebar", Some(&false.to_value()));
+            self.status.compact(&rule);
             if compact {
                 rule.add_setter(&self.identity, "visible", Some(&false.to_value()));
             }
@@ -302,8 +297,7 @@ impl App {
     fn footer(self: &Rc<Self>) -> gtk::Box {
         let footer = gtk::Box::new(Horizontal, 10);
         footer.add_css_class("status-strip");
-        footer.append(&gtk::Image::from_icon_name("drive-harddisk-symbolic"));
-        footer.append(&self.status);
+        footer.append(&self.status.widget);
         footer.append(&screens::label("Unit", "caption"));
         for name in ["Coin", "bit", "sat"] {
             self.units.add(adw::Toggle::builder().label(name).build());
@@ -362,13 +356,13 @@ impl App {
 
     fn update_controls(&self) {
         let state = self.state.borrow();
-        self.refresh.set_enabled(!state.busy);
+        self.refresh.set_enabled(!state.reading());
         self.sync.set_enabled(state.can_sync());
-        self.spinner.set_spinning(state.busy);
+        self.spinner.set_spinning(state.reading());
         self.units
-            .set_sensitive(!state.busy && state.snapshot.is_some());
+            .set_sensitive(!state.reading() && state.snapshot.is_some());
         if let Some(sidebar) = self.split.sidebar() {
-            sidebar.set_sensitive(!state.busy);
+            sidebar.set_sensitive(!state.reading());
         }
         if let Some(error) = &state.error {
             let title = failure::title(error, "Could not read the wallet");
@@ -421,8 +415,7 @@ impl App {
             .active()
             .map(|p| format!("Local wallet data  ·  wallet{}  ·  {}", p.wallet, p.name))
             .unwrap_or_else(|| "Local wallet data".to_owned());
-        self.status.set_text(&caption);
-        self.status.set_tooltip_text(Some(&caption));
+        self.status.idle(&caption);
         let previous = self.register.take();
         let page = match &snapshot.page {
             Page::Transactions(network, rows, target) => {

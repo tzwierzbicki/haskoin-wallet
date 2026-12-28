@@ -11,6 +11,7 @@ use crate::{format::network_name, screens::wrapped};
 
 pub(crate) struct ProgressView {
     pub widget: gtk::ScrolledWindow,
+    heading: gtk::Box,
     status: gtk::Label,
     spinner: gtk::Spinner,
     questions: gtk::Box,
@@ -45,17 +46,20 @@ impl ProgressView {
         let questions = gtk::Box::new(Vertical, 0);
         let notices = gtk::Box::new(Vertical, 10);
         let progress = gtk::Box::new(Vertical, 14);
+        questions.set_visible(false);
         body.append(&questions);
         body.append(&notices);
         body.append(&progress);
         let widget = gtk::ScrolledWindow::builder()
             .focusable(true)
             .hscrollbar_policy(gtk::PolicyType::Never)
-            .vexpand(true)
+            .propagate_natural_height(true)
+            .max_content_height(420)
             .child(&body)
             .build();
         Self {
             widget,
+            heading,
             status,
             spinner,
             questions,
@@ -95,7 +99,7 @@ impl ProgressView {
                 self.rows.last().unwrap()
             }
         };
-        let (step, count) = step_text(progress.step);
+        let (step, count, _) = step_text(&progress.step);
         row.step.set_text(step);
         row.count.set_text(&count);
         row.count.set_visible(!count.is_empty());
@@ -107,13 +111,20 @@ impl ProgressView {
         self.notices.append(&notice);
     }
 
+    fn show_question(&self, asking: bool) {
+        self.questions.set_visible(asking);
+        self.heading.set_visible(!asking);
+        self.progress.set_visible(!asking);
+        self.notices.set_visible(!asking);
+    }
+
     pub fn ask(&mut self, question: &ScanQuestion, respond: impl Fn(bool) + 'static) {
         self.answered();
         if self.stopping {
             return;
         }
         self.spinner.stop();
-        self.status.set_text("Waiting for your answer");
+        self.show_question(true);
         // A throttled found event can lag behind this authoritative count.
         self.update(Progress {
             network: question.network.clone(),
@@ -199,7 +210,7 @@ impl ProgressView {
             sent.set(true);
             self.questions.remove(&body);
             self.spinner.start();
-            self.status.set_text("Sync in progress");
+            self.show_question(false);
         }
     }
 
@@ -238,32 +249,47 @@ impl ProgressRow {
     }
 }
 
-fn step_text(step: SyncStep) -> (&'static str, String) {
-    match step {
-        SyncStep::CheckingHealth => ("Checking server health", String::new()),
-        SyncStep::CheckingStore => ("Checking the chain", String::new()),
+/// A bar tracks a single counted task, which can start over for another batch.
+pub(super) fn step_text(step: &SyncStep) -> (&'static str, String, Option<f64>) {
+    let counted = |name, done: u64, total: u64, (one, many)| {
+        let unit = if total == 1 { one } else { many };
+        (
+            name,
+            format!("{done} of {total} {unit}"),
+            Some(done as f64 / total as f64),
+        )
+    };
+    match *step {
+        SyncStep::CheckingHealth => ("Checking server health", String::new(), None),
+        SyncStep::CheckingStore => ("Checking the chain", String::new(), None),
         SyncStep::LookingForAddresses { found } => {
-            ("Looking for used addresses", format!("{found} found"))
+            ("Looking for used addresses", format!("{found} found"), None)
         }
         SyncStep::ReadingBalances { done, total } => {
-            ("Reading balances", format!("{done} of {total} addresses"))
+            counted("Reading balances", done, total, ("address", "addresses"))
         }
-        SyncStep::ListingTransactions { done, total } => (
+        SyncStep::ListingTransactions { done, total } => counted(
             "Listing transactions",
-            format!("{done} of {total} addresses"),
+            done,
+            total,
+            ("address", "addresses"),
         ),
-        SyncStep::FetchingTransactions { done, total } => (
+        SyncStep::FetchingTransactions { done, total } => counted(
             "Fetching transactions",
-            format!("{done} of {total} transactions"),
+            done,
+            total,
+            ("transaction", "transactions"),
         ),
         SyncStep::ReadingCoins { done, total } => {
-            ("Reading coins", format!("{done} of {total} addresses"))
+            counted("Reading coins", done, total, ("address", "addresses"))
         }
-        SyncStep::FetchingRawTransactions { done, total } => (
+        SyncStep::FetchingRawTransactions { done, total } => counted(
             "Fetching raw transactions",
-            format!("{done} of {total} transactions"),
+            done,
+            total,
+            ("transaction", "transactions"),
         ),
-        SyncStep::SendingAgain => ("Sending a payment again", String::new()),
+        SyncStep::SendingAgain => ("Sending a payment again", String::new(), None),
     }
 }
 

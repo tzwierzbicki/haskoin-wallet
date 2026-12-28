@@ -1,54 +1,81 @@
 //! One worker owns hw and its pipes. GTK only receives events and sends
 //! explicit user choices. Keep the window alive until the child is reaped.
 
-use super::{detail, progress::ProgressView, results, summary};
+use super::{Status, detail, progress::ProgressView, results, summary};
 use crate::{
     screens::{failure, wrapped},
     state::Problem,
 };
 use adw::prelude::*;
 use futures_util::StreamExt;
-use gtk::gio;
-use hw_client::{Client, Error, SyncControl, SyncEvent, SyncStep};
+use gtk::{gio, glib};
+use hw_client::{Client, Error, SyncControl, SyncEvent, SyncResult, SyncStep};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
     sync::mpsc,
 };
 
-/// Return true whenever a sync was attempted. Even an interrupted process
-/// may have committed or sent a pending transaction before it stopped.
-pub async fn start(window: &adw::ApplicationWindow, client: Client) -> bool {
-    let confirm = adw::AlertDialog::new(
-        Some("Sync all wallets?"),
-        Some(
-            "hw will check all portfolios with their configured servers. If a server no longer lists a pending payment you sent, hw may send it again.",
-        ),
-    );
-    confirm.add_responses(&[("cancel", "Cancel"), ("sync", "Sync")]);
-    confirm.set_default_response(Some("cancel"));
-    confirm.set_close_response("cancel");
-    confirm.set_response_appearance("sync", adw::ResponseAppearance::Suggested);
-    if confirm.choose_future(Some(window)).await != "sync" {
-        return false;
-    }
-    run(window, client).await;
-    true
-}
-
 struct Session {
     control: mpsc::Sender<SyncControl>,
+    status: Rc<Status>,
     view: RefCell<ProgressView>,
+    dialog: adw::Dialog,
     waiting: Cell<bool>,
     stopping: Cell<bool>,
 }
 
 impl Session {
-    fn question(self: &Rc<Self>, question: hw_client::ScanQuestion) {
+    fn new(control: mpsc::Sender<SyncControl>, status: Rc<Status>) -> Rc<Self> {
+        let view = ProgressView::new();
+        let stop = gtk::Button::with_label("Stop");
+        let bar = adw::HeaderBar::new();
+        bar.pack_start(&stop);
+        let toolbar = adw::ToolbarView::new();
+        toolbar.add_top_bar(&bar);
+        toolbar.set_content(Some(&view.widget));
+        let dialog = adw::Dialog::builder()
+            .title("Sync")
+            .content_width(530)
+            .content_height(412)
+            .child(&toolbar)
+            .build();
+        let session = Rc::new(Self {
+            control,
+            status,
+            dialog,
+            view: RefCell::new(view),
+            waiting: Cell::new(false),
+            stopping: Cell::new(false),
+        });
+        stop.connect_clicked(glib::clone!(
+            #[weak]
+            session,
+            move |_| session.stop(false)
+        ));
+        // Details can normally close without interrupting sync. Only a
+        // pending question interprets dismissal as an end of input.
+        session.dialog.connect_close_attempt(glib::clone!(
+            #[weak]
+            session,
+            move |_| session.stop(true)
+        ));
+        session.status.start(&session.dialog);
+        session
+    }
+
+    fn question(
+        self: &Rc<Self>,
+        window: &adw::ApplicationWindow,
+        question: hw_client::ScanQuestion,
+    ) {
         if self.stopping.get() {
             return;
         }
         self.waiting.set(true);
+        self.status.waiting();
+        self.dialog.set_can_close(false);
+        self.dialog.present(Some(window));
         let id = question.id;
         let session = Rc::downgrade(self);
         self.view.borrow_mut().ask(&question, move |yes| {
@@ -56,6 +83,9 @@ impl Session {
                 && session.waiting.replace(false)
             {
                 session.view.borrow_mut().answered();
+                session.dialog.set_can_close(true);
+                session.dialog.force_close();
+                session.status.resume();
                 let _ = session.control.send(SyncControl::Answer { id, yes });
             }
         });
@@ -65,60 +95,37 @@ impl Session {
         if self.stopping.replace(true) {
             return;
         }
-        // Dismissing a question ends input. Only an explicit No declines.
         let command = if self.waiting.replace(false) && close {
             SyncControl::CloseInput
         } else {
             SyncControl::Stop
         };
         self.view.borrow_mut().stopping();
+        self.status.stopping();
+        if self.dialog.is_mapped() {
+            self.dialog.force_close();
+        }
         let _ = self.control.send(command);
-    }
-
-    fn dialog(self: &Rc<Self>) -> adw::Dialog {
-        let stop = gtk::Button::with_label("Stop");
-        let bar = adw::HeaderBar::new();
-        bar.pack_start(&stop);
-        let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&bar);
-        toolbar.set_content(Some(&self.view.borrow().widget));
-        let dialog = adw::Dialog::builder()
-            .title("Sync")
-            .content_width(620)
-            .content_height(520)
-            .can_close(false)
-            .child(&toolbar)
-            .build();
-        let session = self.clone();
-        stop.connect_clicked(move |button| {
-            button.set_sensitive(false);
-            session.stop(false);
-        });
-        let session = self.clone();
-        dialog.connect_close_attempt(move |_| {
-            stop.set_sensitive(false);
-            session.stop(true);
-        });
-        dialog
     }
 }
 
-async fn run(window: &adw::ApplicationWindow, client: Client) {
+pub async fn run(window: &adw::ApplicationWindow, client: Client, status: Rc<Status>) {
+    if !window.is_visible() {
+        return;
+    }
     let _hold = window.application().map(|app| app.hold());
     let (control, commands) = mpsc::channel();
-    let session = Rc::new(Session {
-        control,
-        view: RefCell::new(ProgressView::new()),
-        waiting: Cell::new(false),
-        stopping: Cell::new(false),
-    });
-    let progress = session.dialog();
-    progress.present(Some(window));
-    let on_close = window.connect_unrealize({
-        let session = session.clone();
+    let session = Session::new(control, status.clone());
+    let on_stop = status.stop.connect_clicked(glib::clone!(
+        #[weak]
+        session,
         move |_| session.stop(false)
-    });
-
+    ));
+    let on_close = window.connect_unrealize(glib::clone!(
+        #[weak]
+        session,
+        move |_| session.stop(false)
+    ));
     let (events, mut incoming) = futures_channel::mpsc::unbounded();
     let worker = gio::spawn_blocking(move || {
         client.sync(&commands, move |event| {
@@ -131,27 +138,72 @@ async fn run(window: &adw::ApplicationWindow, client: Client) {
         match event {
             SyncEvent::Progress(step) => {
                 sending |= matches!(step.step, SyncStep::SendingAgain);
-                session.view.borrow_mut().update(step);
+                if !session.stopping.get() && !session.waiting.get() {
+                    status.step(&step);
+                    session.view.borrow_mut().update(step);
+                }
             }
             SyncEvent::Notice(text) => {
                 session.view.borrow_mut().notice(&text);
                 notices.push(text);
             }
-            SyncEvent::Question(question) => session.question(question),
+            SyncEvent::Question(question) => session.question(window, question),
         }
     }
     let outcome = worker.await;
     window.disconnect(on_close);
-    progress.force_close();
+    status.stop.disconnect(on_stop);
+    if session.dialog.is_mapped() {
+        session.dialog.force_close();
+    }
     if !window.is_visible() {
         return;
     }
-    let dialog = match outcome {
-        Ok(Ok(result)) => results(&result, &notices),
-        Ok(Err(error)) => interrupted(error.into(), sending, &notices),
-        Err(_) => interrupted("The sync worker stopped.".into(), sending, &notices),
+    let outcome = match outcome {
+        Ok(result) => result.map_err(Problem::from),
+        Err(_) => Err("The sync worker stopped.".into()),
     };
-    dialog.present(Some(window));
+    let (dialog, warning) = match outcome {
+        Ok(result) => (
+            results(&result, &notices),
+            result_warning(&result, &notices),
+        ),
+        Err(error) => {
+            let warning = if sending {
+                Some("A payment may have been sent again")
+            } else if matches!(error, Problem::Wallet(Error::Stopped)) && notices.is_empty() {
+                None
+            } else {
+                Some("See details")
+            };
+            (interrupted(error, sending, &notices), warning)
+        }
+    };
+    status.finish(dialog, warning);
+}
+
+fn result_warning(result: &SyncResult, notices: &[String]) -> Option<&'static str> {
+    if !result.failed.is_empty() || result.synced.is_empty() {
+        return Some("See details");
+    }
+    if result.synced.iter().any(|pool| {
+        pool.conflicted > 0 || !pool.not_published.is_empty() || !pool.not_listed.is_empty()
+    }) {
+        return Some("Review pending payments");
+    }
+    if result.contacts_held > 0
+        || !notices.is_empty()
+        || result
+            .synced
+            .iter()
+            .any(|pool| !pool.token_coins.is_empty() || !pool.locks_moved.is_empty())
+    {
+        return Some("Review notices");
+    }
+    if result.synced.iter().any(|pool| pool.rebroadcast > 0) {
+        return Some("Payment sent again");
+    }
+    None
 }
 
 fn interrupted(problem: Problem, sending: bool, notices: &[String]) -> adw::Dialog {

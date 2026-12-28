@@ -3,8 +3,10 @@
 
 mod progress;
 mod run;
+mod status;
 
-pub use run::start;
+pub use run::run;
+pub use status::Status;
 
 use super::{label, network_icon, wrapped};
 use crate::format::network_name;

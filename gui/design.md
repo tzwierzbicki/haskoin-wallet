@@ -66,9 +66,12 @@ separately from local reads.
 
 ## Manual sync
 
-The [sync window](wallet/src/screens/sync/run.rs) asks for confirmation
-because sync covers all portfolios and can send a pending payment again.
-Only one sync can run in the window. A worker starts
+The Sync button starts one [background sync](wallet/src/screens/sync/run.rs)
+for all portfolios. Its tooltip explains that a pending payment can be
+sent again. The [footer](wallet/src/screens/sync/status.rs) stays in place
+as the user browses. It shows the current step and then the result. Details
+opens the full report on request. Only an address scan question opens a
+dialog automatically. A worker starts
 [`hw sync --json --events`](../docs/scripts.md#the-events-of-a-sync).
 The [client](hw-client/src/sync/process.rs) drains stdout and stderr on
 separate threads so a full pipe cannot stall the other one. It passes
@@ -149,10 +152,12 @@ Refresh repeats the reads for the current page. No sync runs automatically.
 On an initialized wallet in WAL mode, the GUI's read commands can run
 while `hw sync` waits for a server. Each command sees the last committed
 state. Sync commits once for all networks near the end. Refresh after
-the terminal command exits. The GUI refreshes after its own sync.
-Startup work such as preparing a
-restored database can still require the write lock. Keep the previous
-view on a failed refresh.
+the terminal command exits. The GUI refreshes after its own sync. If a
+page read is still running, its result may be stale. Discard it and repeat
+the request with the same navigation target. Drop pending chart reads
+from the previous snapshot. Keep Sync unavailable until the refresh ends.
+Startup work such as preparing a restored database can still require the
+write lock. Keep the previous view on a failed refresh.
 
 The overview reads `balances` for the active portfolio if any network has
 synced. A synced network with no coins can be absent from this listing.

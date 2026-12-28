@@ -8,7 +8,7 @@ use std::{fs, time::Duration};
 
 pub struct Wallet {
     pub window: adw::ApplicationWindow,
-    pub fake: FakeHw,
+    fake: FakeHw,
 }
 
 impl Wallet {
@@ -24,6 +24,12 @@ case "$*" in
     'portfolios --json')
         echo '{"type":"portfolios","portfolios":[{"wallet":0,"portfolio":0,"name":"Scan test","description":"","active":true,"networks":[{"network":"btc","synced":false,"addresses":1,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}]}';;
     'sync --json --events')
+        if test -e partial; then
+            echo '{"event":"progress","operation":"sync","step":"readingbalances","network":"btc","wallet":0,"portfolio":0,"done":12,"total":40}' >&2
+            while test ! -e finish; do sleep 0.02; done
+            cat partial
+            exit 1
+        fi
         cat question >&2
         if read -r reply; then
             case "$reply" in
@@ -75,13 +81,38 @@ esac"#,
         fs::read_to_string(self.fake.directory.join("calls")).unwrap()
     }
 
-    pub async fn confirm(&self, answer: &str) {
+    pub fn start(&self) {
         WidgetExt::activate_action(&self.window, "win.sync", None).unwrap();
-        self.click(answer).await;
+    }
+
+    pub async fn reading_balances(&self) {
+        fs::write(
+            self.fake.directory.join("partial"),
+            include_str!("../../../hw-client/tests/fixtures/reasons/partial-sync.json"),
+        )
+        .unwrap();
+        self.start();
+        wait_for(|| {
+            labels(&self.window)
+                .iter()
+                .any(|s| s.contains("Reading balances"))
+        })
+        .await;
+    }
+
+    pub async fn finish(&self) {
+        fs::write(self.fake.directory.join("finish"), "").unwrap();
+        self.ready().await;
+    }
+
+    pub async fn details(&self) -> adw::Dialog {
+        self.click("Details").await;
+        wait_for(|| self.window.visible_dialog().is_some()).await;
+        self.window.visible_dialog().unwrap()
     }
 
     pub async fn question(&self) -> adw::Dialog {
-        self.confirm("Sync").await;
+        self.start();
         wait_for(|| {
             self.window
                 .visible_dialog()
@@ -93,11 +124,14 @@ esac"#,
 
     pub async fn click(&self, answer: &str) {
         let button = || {
-            self.window.visible_dialog().and_then(|d| {
-                widgets::<gtk::Button>(&d)
-                    .into_iter()
-                    .find(|b| b.label().as_deref() == Some(answer) && b.is_mapped())
-            })
+            let root = self
+                .window
+                .visible_dialog()
+                .map(|d| d.upcast::<gtk::Widget>())
+                .unwrap_or_else(|| self.window.clone().upcast());
+            widgets::<gtk::Button>(&root)
+                .into_iter()
+                .find(|b| b.label().as_deref() == Some(answer) && b.is_mapped() && b.is_sensitive())
         };
         wait_for(|| button().is_some()).await;
         button().unwrap().emit_clicked();

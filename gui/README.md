@@ -57,26 +57,32 @@ To sync that network, configure its server in `hw` first.
 
 ## Sync all wallets
 
-**Refresh** reads the local wallet. **Sync** asks `hw` to contact the
-configured servers for **all portfolios**, including inactive ones.
-The app asks you to confirm first. A server may have dropped a pending
-payment you sent. In that case `hw` may send it again. Sync never starts
+**Refresh** reads the local wallet. Select **Sync** once to start a
+background sync immediately. `hw` contacts the configured servers for
+**all portfolios**, including inactive ones. If a server has dropped a
+pending payment you sent, `hw` may send it again. Sync never starts
 automatically. It needs a successful wallet read and at least one
 portfolio with a configured server.
 
-The progress window shows what `hw` is doing. Each count belongs to one
-step, which may repeat. Wait for the result before browsing again.
+You can browse the last saved data while `hw` works. The bottom left of
+the window shows the current step. A progress bar appears when `hw`
+gives a total for that step. It can start over for another batch.
 
-- If `hw` reaches its address scan limit, check the network, portfolio,
-  account and chain. Read the warning. Select **Yes** to keep looking or
+- Select **Details** to see the progress of each portfolio and any
+  notices. Closing these details lets sync continue.
+- If `hw` reaches its address scan limit, a question opens. Check the
+  network, portfolio, account and chain. Read the warning. Select
+  **Yes** to keep looking or
   **No** to decline. The question can come up again. Closing the question
   cancels it without an answer.
 - Select **Stop** to interrupt the run. This cannot undo a payment sent
   again or changes that `hw` has already saved.
-- Check the result for successful portfolios, skipped networks and
-  failures. A portfolio can succeed before another one on the same
-  network fails. The app refreshes the current page after `hw` exits,
-  even after a failure or interruption.
+
+The result stays in the bottom bar until you sync again or close the
+app. Select **Details** to see successful portfolios, skipped
+networks and failures. A portfolio can succeed before another one on
+the same network fails. After `hw` exits, the app refreshes the page
+you are viewing, even after a failure or interruption.
 
 ## Open a transaction from the overview
 
@@ -357,8 +363,8 @@ the client tests.
 
 The [sync process tests](hw-client/tests/client/sync_events.rs) replay
 events from `hw` through a synthetic child process. The
-[window tests](wallet/src/application/sync_tests.rs) check consent,
-cancellation, interruption and refresh. The
+[window tests](wallet/src/application/sync_tests.rs) check background
+progress, on-demand details, scan consent, interruption and refresh. The
 [results tests](wallet/src/screens/sync/tests.rs) cover successful,
 skipped and failed networks, including a failure after an earlier
 portfolio on the same network succeeded.

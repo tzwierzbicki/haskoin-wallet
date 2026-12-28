@@ -74,7 +74,7 @@ pub fn tags(tx: &Transaction) -> impl Iterator<Item = &Tag> {
 
 // GTK exports window actions over D-Bus. GVariant's optional strings
 // aren't valid D-Bus types, so an empty string denotes an absent ID.
-#[derive(glib::Variant)]
+#[derive(Clone, glib::Variant)]
 pub struct Link {
     pub network: String,
     draft: String,

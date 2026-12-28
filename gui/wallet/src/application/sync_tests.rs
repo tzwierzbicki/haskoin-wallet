@@ -3,14 +3,57 @@ use adw::prelude::*;
 
 #[gtk::test]
 #[ignore = "requires an isolated display"]
-async fn cancelling_before_sync_starts_runs_only_the_initial_local_reads() {
+async fn one_click_runs_sync_in_the_footer_without_blocking_local_reads() {
     let wallet = Wallet::open().await;
-    wallet.confirm("Cancel").await;
-    wallet.ready().await;
-    assert_eq!(
-        wallet.calls(),
-        "showconfig --unit --portfolio --host --json\nportfolios --json\n"
+    wallet.reading_balances().await;
+    assert!(wallet.window.visible_dialog().is_none());
+    assert!(wallet.window.lookup_action("refresh").unwrap().is_enabled());
+    assert!(!wallet.window.lookup_action("sync").unwrap().is_enabled());
+    assert!(
+        labels(&wallet.window)
+            .iter()
+            .any(|s| s.contains("12 of 40 addresses"))
     );
+    let bar = widgets::<gtk::ProgressBar>(&wallet.window)
+        .into_iter()
+        .find(|b| b.is_mapped())
+        .unwrap();
+    assert_eq!(bar.fraction(), 0.3); // 12 of 40 addresses in this step.
+    wallet.start();
+    wallet.finish().await;
+    assert_eq!(wallet.calls().matches("sync --json --events").count(), 1);
+    assert!(!bar.is_visible());
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn closing_details_lets_sync_finish_and_keeps_partial_results_available() {
+    let wallet = Wallet::open().await;
+    wallet.reading_balances().await;
+    let progress = wallet.details().await;
+    assert!(labels(&progress).iter().any(|s| s == "12 of 40 addresses"));
+    progress.close();
+    wallet.finish().await;
+    assert!(wallet.window.visible_dialog().is_none());
+    assert!(
+        labels(&wallet.window)
+            .iter()
+            .any(|s| s.contains("Sync partially complete"))
+    );
+    let result = wallet.details().await;
+    assert!(labels(&result).iter().any(|s| s.contains("HTTP 502")));
+    assert!(labels(&result).iter().any(|s| s.contains("Block 800002")));
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn stop_in_the_footer_interrupts_a_run_without_opening_a_dialog() {
+    let wallet = Wallet::open().await;
+    wallet.reading_balances().await;
+    wallet.click("Stop").await;
+    wallet.ready().await;
+    assert!(wallet.window.visible_dialog().is_none());
+    assert!(labels(&wallet.window).iter().any(|s| s == "Sync stopped"));
 }
 
 #[gtk::test]
@@ -21,7 +64,12 @@ async fn declining_after_a_resend_warns_about_the_payment_and_refreshes_only_onc
     assert!(!wallet.window.lookup_action("sync").unwrap().is_enabled());
     wallet.click("No").await;
     wallet.ready().await;
-    let result = wallet.window.visible_dialog().unwrap();
+    assert!(
+        labels(&wallet.window)
+            .iter()
+            .any(|s| s.contains("A payment may have been sent again"))
+    );
+    let result = wallet.details().await;
     assert_eq!(result.title(), "Declined");
     assert!(
         labels(&result)
@@ -40,7 +88,7 @@ async fn closing_a_scan_question_ends_input_without_a_yes_or_no() {
     let wallet = Wallet::open().await;
     wallet.question().await.close();
     wallet.ready().await;
-    assert_eq!(wallet.window.visible_dialog().unwrap().title(), "Cancelled");
+    assert_eq!(wallet.details().await.title(), "Cancelled");
 }
 
 #[gtk::test]
@@ -50,7 +98,7 @@ async fn a_result_opens_without_selecting_the_explanation() {
     wallet.question().await;
     wallet.click("Stop").await;
     wallet.ready().await;
-    let result = wallet.window.visible_dialog().unwrap();
+    let result = wallet.details().await;
     let message = widgets::<gtk::Label>(&result)
         .into_iter()
         .find(|label| {
@@ -70,10 +118,7 @@ async fn stopping_at_a_question_waits_for_exit_before_refreshing() {
     wallet.question().await;
     wallet.click("Stop").await;
     wallet.ready().await;
-    assert_eq!(
-        wallet.window.visible_dialog().unwrap().title(),
-        "Sync stopped"
-    );
+    assert_eq!(wallet.details().await.title(), "Sync stopped");
     assert!(wallet.calls().ends_with(
         "sync --json --events\nshowconfig --unit --portfolio --host --json\nportfolios --json\n"
     ));

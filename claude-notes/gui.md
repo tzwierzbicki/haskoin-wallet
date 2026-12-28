@@ -20,6 +20,10 @@ three prototypes use invented data and never run `hw`.
 - An unpresented Adwaita dialog can give an empty widget walk. Start at
   `dialog.child()`. For checks on the page's buttons, use the toolbar's
   content as in `test_support::sync_dialog`. Its header adds a Back action.
+- A scan question can inherit the height of a short progress view. A
+  widget test can click both answers even if they are below the fold.
+  Check a 640 × 480 capture after the question opens and keep room for
+  the choices as in `screens/sync/run.rs`.
 - A startup failure with the sidebar hidden can trigger a GTK critical in
   `gtk_widget_is_ancestor` when the selectable explanation appears. Return
   focus to Refresh as it becomes enabled. Check repeated failures with

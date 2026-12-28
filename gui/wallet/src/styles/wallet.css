@@ -49,9 +49,23 @@ windowcontrols button { border-radius: 100%; }
 .masthead button.refresh:hover { background: #ffffff30; }
 .masthead button.sync { background: #64dec5; color: #0c303a; padding: 5px 16px; }
 .masthead button.sync:hover { background: #86ead6; }
+.masthead button.sync:disabled { background: #ffffff1c; color: #bbccdc; opacity: 1; }
 .status-strip { background: var(--band); border-top: 1px solid var(--hairline); padding: 3px 18px; }
 .status-strip toggle { border-radius: 4px; padding: 0 10px; min-height: 27px; }
 .status-strip toggle:checked { color: var(--accent-color); }
+
+.status-strip .sync-mark {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.status-strip .sync-mark.active { background: var(--bar-in); }
+.status-strip .sync-mark.attention { background: var(--waiting-mark); }
+.status-strip progressbar trough { min-width: 60px; min-height: 7px; }
+.status-strip progressbar progress { min-height: 7px; background: var(--bar-in); }
+.status-strip button.flat { padding: 0 8px; min-height: 27px; color: var(--accent-color); }
+
 /* The panels paint over Adwaita's inset dividers. Draw on the ledger
    side of each edge without changing either sidebar's allocation. */
 overlay-split-view > .sidebar-pane:dir(ltr),
