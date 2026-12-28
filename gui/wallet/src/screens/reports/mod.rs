@@ -1,0 +1,435 @@
+//! The form describes a single export. Only Preview starts hw. File
+//! viewers read the result and Save As publishes that same file.
+
+mod file;
+mod preview;
+mod sheet;
+
+use super::{label, wrapped};
+use adw::prelude::*;
+use gtk::{
+    Orientation::{Horizontal, Vertical},
+    glib,
+};
+use hw_client::{Day, Portfolio, PortfolioRef, Report, ReportFilter, TagUsage};
+use std::rc::Rc;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Balances,
+    Statement,
+    Journal,
+    Sheet,
+}
+
+const FORMATS: [(Kind, &str, &str); 4] = [
+    (Kind::Balances, "Balances", "Balance statement  ·  PDF"),
+    (Kind::Statement, "Transactions", "Account statement  ·  PDF"),
+    (Kind::Journal, "Journal", "Journal  ·  Ledger"),
+    (Kind::Sheet, "Spreadsheet", "Spreadsheet  ·  OpenDocument"),
+];
+
+struct Request {
+    title: &'static str,
+    report: Report,
+    filter: ReportFilter,
+    summary: String,
+}
+
+pub struct Form {
+    portfolio: Option<PortfolioRef>,
+    formats: adw::ToggleGroup,
+    title: gtk::Label,
+    description: gtk::Label,
+    from: adw::EntryRow,
+    end: adw::EntryRow,
+    holder: adw::EntryRow,
+    tag: adw::ComboRow,
+    filters: Vec<ReportFilter>,
+    missing: Option<ReportFilter>,
+    indirect: adw::SwitchRow,
+    summary: gtk::Label,
+    preview: gtk::Button,
+}
+
+pub fn view(
+    active: Option<&Portfolio>,
+    tags: &[TagUsage],
+    previous: Option<Rc<Form>>,
+) -> (gtk::Widget, Rc<Form>) {
+    let formats = adw::ToggleGroup::builder().homogeneous(true).build();
+    for (_, name, _) in FORMATS {
+        formats.add(adw::Toggle::builder().label(name).build());
+    }
+    let names = gtk::StringList::new(&["All", "Untagged"]);
+    let mut filters = vec![ReportFilter::All, ReportFilter::Untagged];
+    for tag in tags {
+        names.append(&format!("Tag  ·  {}", tag.name));
+        filters.push(ReportFilter::Tag(tag.name.clone()));
+    }
+    let old_filter = previous.as_ref().and_then(|form| {
+        form.filters
+            .get(form.tag.selected() as usize)
+            .or(form.missing.as_ref())
+    });
+    let selected = old_filter.and_then(|f| filters.iter().position(|item| item == f));
+    // ComboRow automatically selects the first item if given an invalid
+    // position. Keep a missing filter as an explicit, unusable choice.
+    let missing = old_filter.filter(|_| selected.is_none()).cloned();
+    if let Some(ReportFilter::Tag(name)) = &missing {
+        names.append(&format!("Unavailable tag  ·  {name}"));
+    }
+    let form = Rc::new(Form {
+        portfolio: active.map(PortfolioRef::from),
+        formats,
+        filters,
+        missing,
+        title: label("", "title-3"),
+        description: wrapped("", "subtle"),
+        from: adw::EntryRow::builder()
+            .title("From  ·  YYYY-MM-DD")
+            .build(),
+        end: adw::EntryRow::new(),
+        holder: adw::EntryRow::builder()
+            .title("Holder  ·  Optional")
+            .build(),
+        tag: adw::ComboRow::builder()
+            .title("Include")
+            .model(&names)
+            .enable_search(true)
+            .use_markup(false)
+            .build(),
+        indirect: adw::SwitchRow::builder()
+            .title("Match tagged addresses and contacts")
+            .subtitle("Use their tags instead of transaction tags.")
+            .build(),
+        summary: wrapped("", "body"),
+        preview: gtk::Button::builder()
+            .label("Preview")
+            .css_classes(["suggested-action", "pill"])
+            .build(),
+    });
+    if let Some(old) = previous {
+        form.formats.set_active(old.formats.active());
+        form.from.set_text(&old.from.text());
+        form.end.set_text(&old.end.text());
+        if form.portfolio == old.portfolio {
+            form.holder.set_text(&old.holder.text());
+        }
+        form.tag
+            .set_selected(selected.unwrap_or(form.filters.len()) as u32);
+        form.indirect.set_active(old.indirect.is_active());
+    }
+    let page = form.layout();
+    form.connect();
+    form.refresh();
+    (page, form)
+}
+
+impl Form {
+    fn layout(&self) -> gtk::Widget {
+        let page = gtk::Box::new(Vertical, 0);
+        let heading = label("Reports", "title-1");
+        heading.add_css_class("page-heading");
+        page.append(&heading);
+        let body = gtk::Box::new(Vertical, 20);
+        body.add_css_class("report-form");
+        body.append(&self.formats);
+        let about = gtk::Box::new(Vertical, 6);
+        about.append(&self.title);
+        about.append(&self.description);
+        body.append(&about);
+        let group = adw::PreferencesGroup::new();
+        group.add(&self.from);
+        group.add(&self.end);
+        group.add(&self.holder);
+        group.add(&self.tag);
+        group.add(&self.indirect);
+        body.append(&group);
+        let footer = gtk::Box::new(Horizontal, 18);
+        self.summary.set_hexpand(true);
+        footer.append(&self.summary);
+        self.preview.set_valign(gtk::Align::Center);
+        footer.append(&self.preview);
+        body.append(&footer);
+        let clamp = adw::Clamp::builder().maximum_size(740).child(&body).build();
+        page.append(
+            &gtk::ScrolledWindow::builder()
+                .vexpand(true)
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .child(&clamp)
+                .build(),
+        );
+        page.upcast()
+    }
+
+    fn connect(self: &Rc<Self>) {
+        for (widget, property) in [
+            (self.formats.upcast_ref::<gtk::Widget>(), "active"),
+            (self.from.upcast_ref(), "text"),
+            (self.end.upcast_ref(), "text"),
+            (self.holder.upcast_ref(), "text"),
+            (self.tag.upcast_ref(), "selected"),
+            (self.indirect.upcast_ref(), "active"),
+        ] {
+            let form = Rc::downgrade(self);
+            widget.connect_notify_local(Some(property), move |_, _| {
+                if let Some(form) = form.upgrade() {
+                    form.refresh();
+                }
+            });
+        }
+        let form = Rc::downgrade(self);
+        self.preview.connect_clicked(move |button| {
+            if let Some(form) = form.upgrade() {
+                match form.request() {
+                    Ok(request) => preview::open(button, request),
+                    Err(_) => form.refresh(),
+                }
+            }
+        });
+    }
+
+    fn refresh(&self) {
+        let (kind, _, title) = FORMATS[self.formats.active() as usize];
+        self.title.set_text(title);
+        self.description.set_text(match kind {
+            Kind::Balances => "Confirmed holdings by network and address. Enter a past date for the end of that day, or leave it blank for now.",
+            Kind::Statement => "Confirmed transactions and running balances. Leave From blank for the start of the month and To blank for now. A closing date includes the entire day.",
+            Kind::Journal => "Double-entry accounting for all wallets, including unconfirmed transactions.",
+            Kind::Sheet => "All wallets and the address book. The filter applies separately to each tab. The portfolios tab always lists every portfolio.",
+        });
+        let pdf = matches!(kind, Kind::Balances | Kind::Statement);
+        self.from.set_visible(kind == Kind::Statement);
+        self.end.set_visible(pdf);
+        self.end.set_title(if kind == Kind::Balances {
+            "As of  ·  YYYY-MM-DD"
+        } else {
+            "To  ·  YYYY-MM-DD"
+        });
+        self.holder.set_visible(pdf);
+        self.indirect.set_visible(
+            matches!(kind, Kind::Statement | Kind::Journal)
+                && self.tag.selected() >= 2
+                && self.tag.selected() < self.filters.len() as u32,
+        );
+        let request = self.request();
+        self.preview.set_sensitive(request.is_ok());
+        if request.is_err() {
+            self.summary.add_css_class("error");
+        } else {
+            self.summary.remove_css_class("error");
+        }
+        self.summary
+            .set_text(&request.map(|r| r.summary).unwrap_or_else(String::from));
+    }
+
+    fn pdf(&self, kind: Kind) -> Result<Report, &'static str> {
+        let portfolio = self
+            .portfolio
+            .ok_or("Select a portfolio in hw and refresh to preview a PDF.")?;
+        let holder = self.holder.text().trim().to_owned();
+        let today = glib::DateTime::now_local()
+            .and_then(|d| d.format("%Y-%m-%d"))
+            .ok()
+            .and_then(|text| text.parse().ok())
+            .ok_or("Could not read the local date.")?;
+        let to = date(&self.end.text())?;
+        if to.is_some_and(|day| day >= today) {
+            return Err("Choose a completed day or leave the end date blank for now.");
+        }
+        Ok(if kind == Kind::Balances {
+            Report::Balances {
+                portfolio,
+                date: to,
+                holder,
+            }
+        } else {
+            let from = date(&self.from.text())?;
+            if from.is_some_and(|day| day > to.unwrap_or(today)) {
+                return Err("The first day must be on or before the end of the period.");
+            }
+            Report::Statement {
+                portfolio,
+                from,
+                to,
+                holder,
+            }
+        })
+    }
+
+    fn request(&self) -> Result<Request, &'static str> {
+        let (kind, _, title) = FORMATS[self.formats.active() as usize];
+        let report = match kind {
+            Kind::Journal => Report::Journal,
+            Kind::Sheet => Report::Sheet,
+            _ => self.pdf(kind)?,
+        };
+        let mut filter = self
+            .filters
+            .get(self.tag.selected() as usize)
+            .ok_or("The selected tag is no longer available. Choose a filter.")?
+            .clone();
+        if self.indirect.is_active()
+            && let ReportFilter::Tag(name) = &filter
+        {
+            let indirect = ReportFilter::AddressTag(name.clone());
+            if report.supports_filter(&indirect) {
+                filter = indirect;
+            }
+        }
+        let scope = match &filter {
+            ReportFilter::All => "No tag filter".into(),
+            ReportFilter::Untagged => "Untagged".into(),
+            ReportFilter::Tag(name) => {
+                let what = match kind {
+                    Kind::Balances => "Address tag",
+                    Kind::Sheet => "Tag per tab",
+                    _ => "Transaction tag",
+                };
+                format!("{what} “{name}”")
+            }
+            ReportFilter::AddressTag(name) => format!("Address or contact tag “{name}”"),
+        };
+        let summary = format!("{}\n{scope}", period(&report));
+        Ok(Request {
+            title,
+            report,
+            filter,
+            summary,
+        })
+    }
+}
+
+fn date(text: &str) -> Result<Option<Day>, &'static str> {
+    let value = text.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    value
+        .parse()
+        .map(Some)
+        .map_err(|_| "Enter a valid date in YYYY-MM-DD format.")
+}
+
+fn period(report: &Report) -> String {
+    let (p, when) = match report {
+        Report::Balances {
+            portfolio, date, ..
+        } => (
+            portfolio,
+            date.map_or("Now".to_string(), |d| format!("End of {d}")),
+        ),
+        Report::Statement {
+            portfolio,
+            from,
+            to,
+            ..
+        } => {
+            let start = from.map_or("Start of month".to_string(), |d| d.to_string());
+            let end = to.map_or("now".to_string(), |d| format!("end of {d}"));
+            (portfolio, format!("{start} to {end}"))
+        }
+        _ => return "All wallets and portfolios  ·  All dates".into(),
+    };
+    format!("wallet{}  ·  portfolio{}  ·  {when}", p.wallet, p.portfolio)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{directory_portfolio, tags};
+
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn a_tagged_balance_statement_names_the_selected_wallet_portfolio_and_day() {
+        let (_, form) = view(Some(&directory_portfolio()), &tags(), None);
+        form.tag.set_selected(2);
+        form.end.set_text("2024-02-29");
+        form.holder.set_text("Alex");
+        let request = form.request().unwrap();
+        assert_eq!(
+            request.summary,
+            "wallet1  ·  portfolio2  ·  End of 2024-02-29\nAddress tag “sales”"
+        );
+        assert_eq!(
+            request.report,
+            Report::Balances {
+                portfolio: PortfolioRef {
+                    wallet: 1,
+                    portfolio: 2
+                },
+                date: Some("2024-02-29".parse().unwrap()),
+                holder: "Alex".into(),
+            }
+        );
+        assert_eq!(request.filter, ReportFilter::Tag("sales".into()));
+    }
+
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn an_invalid_or_future_day_disables_preview_until_corrected() {
+        let (_, form) = view(Some(&directory_portfolio()), &tags(), None);
+        for date in ["2023-02-29", "2024-2-04", "9999-12-31"] {
+            form.end.set_text(date);
+            assert!(!form.preview.is_sensitive(), "{date}");
+        }
+        form.end.set_text("");
+        assert!(form.preview.is_sensitive());
+    }
+
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn a_period_accepts_one_day_and_rejects_reversed_dates() {
+        let (_, form) = view(Some(&directory_portfolio()), &tags(), None);
+        form.formats.set_active(1);
+        form.from.set_text("2024-03-01");
+        form.end.set_text("2024-02-29");
+        assert!(!form.preview.is_sensitive());
+        form.end.set_text("2024-03-01");
+        assert!(form.preview.is_sensitive());
+        assert_eq!(
+            form.summary.text(),
+            "wallet1  ·  portfolio2  ·  2024-03-01 to end of 2024-03-01\nNo tag filter"
+        );
+    }
+
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn a_missing_tag_on_refresh_requires_an_explicit_new_selection() {
+        let mut tags = tags();
+        let active = directory_portfolio();
+        let (_, form) = view(Some(&active), &tags, None);
+        form.tag.set_selected(2);
+        tags.remove(0);
+        let (_, updated) = view(Some(&active), &tags, Some(form));
+        assert!(!updated.preview.is_sensitive());
+        updated.tag.set_selected(2);
+        assert_eq!(
+            updated.request().unwrap().filter,
+            ReportFilter::Tag("utilities".into())
+        );
+    }
+
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn the_global_exports_ignore_pdf_dates_and_use_only_supported_tag_filters() {
+        let (_, form) = view(None, &tags(), None);
+        form.end.set_text("invalid");
+        form.tag.set_selected(2);
+        form.formats.set_active(2);
+        form.indirect.set_active(true);
+        let journal = form.request().unwrap();
+        assert_eq!(journal.report, Report::Journal);
+        assert_eq!(journal.filter, ReportFilter::AddressTag("sales".into()));
+        assert_eq!(
+            journal.summary,
+            "All wallets and portfolios  ·  All dates\nAddress or contact tag “sales”"
+        );
+        form.formats.set_active(3);
+        let sheet = form.request().unwrap();
+        assert_eq!(sheet.report, Report::Sheet);
+        assert_eq!(sheet.filter, ReportFilter::Tag("sales".into()));
+        assert!(!form.indirect.is_visible());
+    }
+}

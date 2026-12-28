@@ -3,7 +3,8 @@
 The [desktop app](wallet/) opens the active portfolio of `hw`. It shows
 balances, monthly activity, issued addresses, unspent coins and the
 transaction ledger, including pending payments. You can also browse
-contacts and tags across all wallets and portfolios.
+contacts and tags across all wallets and portfolios, and
+[preview and save reports](#preview-and-save-reports).
 [Prototype 3](prototype3/README.md) is the visual reference. The prototypes
 remain standalone demonstrations with invented data.
 
@@ -149,6 +150,40 @@ itself has no tags.
 The ledger shows the filter above the rows and the matching amounts below
 them. These amounts cover only the selected network and portfolio. Use
 **Clear** to return to the full ledger.
+
+## Preview and save reports
+
+Select **Reports** under **Accounting**. Check the scope and period
+below the form before choosing **Preview**. The reports use the data
+that `hw` has already synced. The unit selector only affects the screen.
+
+| Choice | File and scope | Period |
+| --- | --- | --- |
+| Balances | [PDF](../docs/the-wallet.md#hw-report) of the active portfolio’s confirmed holdings by network and address | End of a past day, or now |
+| Transactions | [PDF](../docs/the-wallet.md#hw-report) of confirmed activity and running balances in the active portfolio | From the first day through the last day, inclusive |
+| Journal | [Ledger text](../docs/the-wallet.md#hw-exportjournal) for all wallets and portfolios, including unconfirmed transactions | All dates |
+| Spreadsheet | [OpenDocument spreadsheet](../docs/the-wallet.md#hw-exportsheet) for all wallets and the address book | All dates |
+
+Enter local dates as `YYYY-MM-DD`. Leave **As of** or **To** blank for now.
+A closing date must be a day that has ended. Leave **From** blank to start
+on the first day of the month containing the end date. **Holder** is an
+optional name printed on the PDF.
+
+Choose all records, untagged records or a single tag. A balance statement
+matches address tags. An account statement or journal matches transaction
+tags unless you choose **Match tagged addresses and contacts**. The
+spreadsheet applies the filter separately to each tab and always lists
+every portfolio. Check the [tag rules](../docs/tags.md) before sharing a file.
+
+**Preview** asks `hw` to generate a private temporary file. Page through a
+PDF or choose a spreadsheet tab. The preview shows up to ten data rows per
+tab and up to 128 KiB of a journal. **Save As** copies the complete file
+to a new local path. It never replaces an existing file. Cancel the chooser
+to keep reviewing, or close the preview to discard the temporary copy.
+
+PDF previews use `pdfinfo` and `pdftoppm` from Poppler (`poppler-utils` on
+Ubuntu). Spreadsheet previews use `unzip`. If a viewer is missing, you
+can still save the generated file.
 
 ## Work with the ledger
 

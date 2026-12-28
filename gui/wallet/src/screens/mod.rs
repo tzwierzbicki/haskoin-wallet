@@ -1,5 +1,6 @@
 pub mod ledger;
 pub mod overview;
+pub mod reports;
 
 use adw::prelude::*;
 use gtk::Orientation::{Horizontal, Vertical};

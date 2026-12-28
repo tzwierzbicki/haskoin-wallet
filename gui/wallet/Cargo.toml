@@ -11,3 +11,4 @@ hw-client = { path = "../hw-client" }
 adw.workspace = true
 gtk.workspace = true
 qrcode.workspace = true
+quick-xml = "0.41"

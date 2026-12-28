@@ -36,6 +36,7 @@ pub enum Page {
     Transactions(Network, Arc<[Transaction]>, Option<Target>),
     Contacts(Arc<[ContactEntry]>),
     Tags(Arc<[TagUsage]>),
+    Reports(Arc<[TagUsage]>),
     Coins(Network, Arc<[Coin]>, Filter),
     Addresses(Network, Arc<[Address]>),
 }
@@ -46,6 +47,7 @@ pub enum Target {
 }
 
 pub enum Message {
+    Reports,
     Directory(Directory),
     Related(String, Match),
     Refresh,
@@ -66,6 +68,7 @@ pub enum Effect {
 }
 
 pub enum Request {
+    Reports,
     Overview,
     Directory(Directory),
     Network(Scope),
@@ -102,7 +105,7 @@ impl State {
             Page::Transactions(n, ..) | Page::Coins(n, ..) | Page::Addresses(n, _) => {
                 Some(&n.network)
             }
-            Page::Overview(..) | Page::Contacts(_) | Page::Tags(_) => None,
+            Page::Overview(..) | Page::Contacts(_) | Page::Tags(_) | Page::Reports(_) => None,
         }
     }
 
@@ -138,6 +141,7 @@ impl State {
                 }
             }
             _ if self.busy => return Effect::None,
+            Message::Reports => return self.start(Request::Reports),
             Message::Overview => return self.start(Request::Overview),
             Message::Directory(dir) => return self.start(Request::Directory(dir)),
             Message::Related(network, filter) => return self.open(network, Tab::Related(filter)),
@@ -163,6 +167,7 @@ impl State {
             }
             Message::Refresh => {
                 let tab = match self.snapshot.as_ref().map(|s| &s.page) {
+                    Some(Page::Reports(_)) => return self.start(Request::Reports),
                     Some(Page::Contacts(_)) => {
                         return self.start(Request::Directory(Directory::Contacts));
                     }
@@ -206,7 +211,9 @@ impl Request {
         let active = overview.portfolios.iter().find(|p| p.active);
         // Return to the overview if the terminal switched portfolios or hid
         // this network between the click and the read.
-        let page = if let Self::Directory(dir) = self {
+        let page = if let Self::Reports = self {
+            Page::Reports(client.tags().map_err(|e| e.to_string())?.into())
+        } else if let Self::Directory(dir) = self {
             dir.read(client)?
         } else if let Self::Network(scope) = self
             && let Some(p) =

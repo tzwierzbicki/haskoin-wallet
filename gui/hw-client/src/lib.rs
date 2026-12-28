@@ -1,4 +1,4 @@
-//! Read-only access to the JSON commands of `hw`.
+//! Local reads and report exports through the JSON commands of `hw`.
 //!
 //! The client runs the given executable with the caller's environment. Use a
 //! worker thread for these blocking calls. Each call waits for its subprocess
@@ -9,6 +9,7 @@ mod addresses;
 mod directory;
 mod holdings;
 mod monthly;
+mod report;
 mod transaction;
 mod wire;
 
@@ -21,6 +22,7 @@ pub use addresses::{Address, AddressBalance};
 pub use directory::{ContactEntry, ContactHolder, TagUsage};
 pub use holdings::{Coin, CoinBalance, CoinLock};
 pub use monthly::{BalancePoint, Day, Month, MonthFigures, ParseDayError, Summary, Unconfirmed};
+pub use report::{Report, ReportFilter};
 pub use transaction::{
     BlockRef, CoinHold, Contact, NonstandardInput, NonstandardOutput, OtherPortfolio, OutPoint,
     OwnInput, OwnOutput, PastGap, Pending, Rival, Spender, Tag, Transaction,
@@ -47,6 +49,8 @@ pub enum Error {
     InvalidResponse { command: &'static str },
     /// The network name is not a valid command argument.
     InvalidNetwork,
+    /// The report uses an unsupported filter or an unsuitable output path.
+    InvalidReport,
     /// The active portfolio no longer matches the one expected by the caller.
     ActivePortfolioChanged,
     /// Pending payments changed while the client was reading history.
@@ -70,6 +74,7 @@ impl fmt::Display for Error {
                 write!(out, "hw {command} returned an unexpected response.")
             }
             Self::InvalidNetwork => out.write_str("Invalid network name."),
+            Self::InvalidReport => out.write_str("Invalid report request."),
             Self::PendingChanged => {
                 out.write_str("Pending payments changed. Refresh to read them again.")
             }
@@ -87,7 +92,7 @@ pub struct Overview {
     pub portfolios: Vec<Portfolio>,
 }
 
-/// Runs the read commands with closed standard input and reads their JSON.
+/// Runs hw commands with closed standard input and reads their JSON.
 #[derive(Clone)]
 pub struct Client {
     executable: PathBuf,
@@ -162,6 +167,14 @@ impl Client {
         &self,
         command: &'static str,
         args: &[&str],
+    ) -> Result<T, Error> {
+        self.run_args(command, args)
+    }
+
+    fn run_args<T: serde::de::DeserializeOwned>(
+        &self,
+        command: &'static str,
+        args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
     ) -> Result<T, Error> {
         let output = Command::new(&self.executable)
             .arg(command)

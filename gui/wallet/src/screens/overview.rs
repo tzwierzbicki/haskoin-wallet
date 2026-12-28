@@ -98,6 +98,13 @@ pub fn navigation(state: &State) -> gtk::ScrolledWindow {
         "user-bookmarks-symbolic",
         matches!(page, Some(Page::Tags(_))),
     );
+    list.append(&label("ACCOUNTING", "section-name"));
+    item(
+        "Reports",
+        "win.reports",
+        "x-office-spreadsheet-symbolic",
+        matches!(page, Some(Page::Reports(_))),
+    );
     gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .css_classes(["sidebar-surface"])

@@ -76,6 +76,24 @@ handling. The current reader accepts only complete successful reads.
   slide over the page. Keyboard shortcuts and the unit selector remain
   available. [Formatting](wallet/src/format.rs) is independent of GTK.
 
+## Report files
+
+Opening [Reports](wallet/src/screens/reports/) reads the active portfolio
+and available tags. Refresh restores a tag by name. A missing tag requires
+a new selection because defaulting to all records could disclose unrelated
+activity. The PDF commands name both wallet and portfolio explicitly.
+The journal and spreadsheet commands cover the entire database.
+
+Preview runs one export in a private directory on a worker. The
+[client](hw-client/src/report.rs) checks the exit status, the file reply,
+the requested path and the presence of a regular file. The viewers render
+one PDF page at a time, read a bounded journal excerpt or stream worksheet
+cells from the generated file. Only `hw` filters the records and computes
+the statement. Save As creates a new file exclusively and copies the
+original bytes. Repeating the command could change the statement after
+the user reviewed it. The temporary directory belongs to the preview and
+any worker still reading it.
+
 ## Current read path
 
 Read the unit and active portfolio with `showconfig --unit --portfolio`,

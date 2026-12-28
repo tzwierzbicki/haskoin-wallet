@@ -273,6 +273,9 @@ Using `hw`:
   report down to one wallet or to one portfolio. `--holder` names the holder,
   and `--price` with `--currency` adds values at prices you give. The file
   carries its fonts.
+- **Desktop reports.** [Reports](gui/README.md#preview-and-save-reports)
+  previews and saves PDF balance and account statements for the active
+  portfolio, and journals and spreadsheets for all wallets.
 - **Monthly activity.** `activity` shows what the active portfolio received,
   sent and held in each of the last months, with the figures of an account
   statement. With `--json`, it also gives the balance of each day, for a

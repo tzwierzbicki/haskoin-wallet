@@ -44,6 +44,9 @@ three prototypes use invented data and never run `hw`.
 - For month boundaries use the portfolio's statement, including blocks
   of other portfolios. In the two-portfolio trial a higher block dated
   31 October put a 1 November receipt in October. See `activity.md`.
+- When a tag disappears on refresh, an invalid selection in `AdwComboRow`
+  can leave the first item selected. In Reports this silently selected
+  every record. Keep the missing tag as a separate choice and block Preview.
 
 ## Seeing the screens
 

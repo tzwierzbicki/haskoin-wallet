@@ -10,6 +10,10 @@ mod directory;
 mod holdings;
 #[path = "client/monthly.rs"]
 mod monthly;
+#[path = "client/report.rs"]
+mod report;
+#[path = "support/report.rs"]
+mod report_support;
 mod support;
 #[path = "client/transaction_details.rs"]
 mod transaction_details;

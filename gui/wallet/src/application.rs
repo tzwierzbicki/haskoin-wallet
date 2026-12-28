@@ -11,7 +11,7 @@ use hw_client::Client;
 
 use crate::{
     format::Unit,
-    screens::{self, ledger, overview},
+    screens::{self, ledger, overview, reports},
     state::{
         Effect, Message, Page, State, Target,
         activity::Link,
@@ -22,6 +22,7 @@ use crate::{
 };
 
 enum Register {
+    Reports(Rc<reports::Form>),
     Overview(overview::Charts),
     Contacts(ledger::directory::Register<hw_client::ContactEntry>),
     Tags(ledger::directory::Register<hw_client::TagUsage>),
@@ -122,6 +123,10 @@ impl App {
         let app = self.clone();
         overview.connect_activate(move |_, _| app.dispatch(Message::Overview));
         window.add_action(&overview);
+        let reports = gio::SimpleAction::new("reports", None);
+        let app = self.clone();
+        reports.connect_activate(move |_, _| app.dispatch(Message::Reports));
+        window.add_action(&reports);
         for (name, message) in [
             ("network", Message::Open as fn(String) -> Message),
             ("addresses", Message::Addresses),
@@ -248,6 +253,7 @@ impl App {
                 | Message::Inspect(_)
                 | Message::Directory(_)
                 | Message::Related(..)
+                | Message::Reports
                 | Message::Overview
                 | Message::Coins(..)
                 | Message::Addresses(_)
@@ -354,6 +360,15 @@ impl App {
                 }
                 self.register
                     .replace(Some(Register::Transactions(register)));
+                widget
+            }
+            Page::Reports(rows) => {
+                let previous = match previous {
+                    Some(Register::Reports(old)) => Some(old),
+                    _ => None,
+                };
+                let (widget, form) = reports::view(state.active(), rows, previous);
+                self.register.replace(Some(Register::Reports(form)));
                 widget
             }
             Page::Contacts(rows) => {

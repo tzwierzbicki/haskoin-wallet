@@ -213,3 +213,13 @@ pub fn statement(reply: &str, portfolio: u64) -> hw_client::Summary {
         .remove("btc")
         .unwrap()
 }
+
+/// A binary export. A second invocation would fail.
+pub fn report_writer() -> support::FakeHw {
+    support::FakeHw::new(
+        r#"if [ -e "$0.done" ]; then exit 1; fi
+        touch "$0.done"
+        printf 'a\000b\n' > "$2"
+        printf '{"type":"file","file":"%s"}' "$2""#,
+    )
+}
