@@ -82,8 +82,11 @@ gives a total for that step. It can start over for another batch.
   again or changes that `hw` has already saved.
 
 When sync ends, the bottom left shows the active wallet and portfolio
-again. The result stays beside **Details** until you sync again or close
-the app. Select **Details** to see successful portfolios, skipped
+again. After a full sync, **Synced just now** changes to the elapsed
+time in minutes, hours or days. This describes the last run in this
+window. Partial results, skipped networks and failures keep their own
+messages. The result stays beside **Details** until you sync again or
+close the app. Select **Details** to see successful portfolios, skipped
 networks and failures. A portfolio can succeed before another one on
 the same network fails. After `hw` exits, the app refreshes the page
 you are viewing, even after a failure or interruption.

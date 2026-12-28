@@ -30,6 +30,10 @@ case "$*" in
             cat partial
             exit 1
         fi
+        if test -e complete; then
+            cat complete
+            exit 0
+        fi
         cat question >&2
         if read -r reply; then
             case "$reply" in
@@ -83,6 +87,16 @@ esac"#,
 
     pub fn start(&self) {
         WidgetExt::activate_action(&self.window, "win.sync", None).unwrap();
+    }
+
+    pub async fn sync_with_conflict(&self) {
+        fs::write(
+            self.fake.directory.join("complete"),
+            include_str!("../../../hw-client/tests/fixtures/pending-sync.json"),
+        )
+        .unwrap();
+        self.start();
+        self.ready().await;
     }
 
     pub async fn reading_balances(&self) {

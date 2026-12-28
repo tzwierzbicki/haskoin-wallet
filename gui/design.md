@@ -71,8 +71,11 @@ for all portfolios. Its tooltip explains that a pending payment can be
 sent again. The [footer](wallet/src/screens/sync/status.rs) stays in place
 as the user browses. Progress temporarily replaces the wallet label. The
 result appears beside Details so the wallet label can follow the active
-portfolio even while the previous report is available. Only an address
-scan question opens a dialog automatically. A worker starts
+portfolio even while the previous report is available. After a full
+sync the footer updates the elapsed time once a minute without polling
+`hw`. It measures the end of that run in this window. The saved times
+in the overview belong to individual networks and portfolios. Only an
+address scan question opens a dialog automatically. A worker starts
 [`hw sync --json --events`](../docs/scripts.md#the-events-of-a-sync).
 The [client](hw-client/src/sync/process.rs) drains stdout and stderr on
 separate threads so a full pipe cannot stall the other one. It passes

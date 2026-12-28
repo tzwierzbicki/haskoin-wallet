@@ -272,7 +272,7 @@ esac"#,
 pub fn sync_dialog(exit: i32, answer: &[u8]) -> (adw::Dialog, gtk::Widget) {
     init();
     let result = hw_client::SyncResult::decode(Some(exit), answer).unwrap();
-    let dialog = crate::screens::sync::results(&result, &[]);
+    let (dialog, _) = crate::screens::sync::results(&result, &[]);
     let toolbar = dialog
         .child()
         .unwrap()

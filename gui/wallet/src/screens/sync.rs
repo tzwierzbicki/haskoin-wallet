@@ -14,15 +14,21 @@ use adw::prelude::*;
 use gtk::Orientation::{Horizontal, Vertical};
 use hw_client::{SyncResult, SyncedPool};
 
-pub(crate) fn results(result: &SyncResult, notices: &[String]) -> adw::Dialog {
-    let title = if result.synced.is_empty() {
-        "No portfolios synced"
+pub(crate) enum Report {
+    Complete,
+    Info,
+    Attention,
+}
+
+pub(crate) fn results(result: &SyncResult, notices: &[String]) -> (adw::Dialog, Report) {
+    let (title, report) = if result.synced.is_empty() {
+        ("No portfolios synced", Report::Attention)
     } else if !result.failed.is_empty() {
-        "Sync partially complete"
+        ("Sync partially complete", Report::Attention)
     } else if !result.skipped.is_empty() {
-        "Sync finished with skipped networks"
+        ("Sync finished with skipped networks", Report::Info)
     } else {
-        "Sync complete"
+        ("Sync complete", Report::Complete)
     };
     let body = gtk::Box::new(Vertical, 0);
     for text in notices {
@@ -49,7 +55,7 @@ pub(crate) fn results(result: &SyncResult, notices: &[String]) -> adw::Dialog {
         body.append(&wrapped(&message, "notice"));
     }
 
-    summary(title, &body)
+    (summary(title, &body), report)
 }
 
 fn summary(title: &str, body: &gtk::Box) -> adw::Dialog {

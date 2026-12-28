@@ -1,6 +1,34 @@
 use crate::test_support::{labels, sync::Wallet, widgets};
 use adw::prelude::*;
 
+// A completed sync keeps its warning beside the age until new progress takes over.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn a_successful_sync_shows_its_age_without_hiding_payment_warnings() {
+    let wallet = Wallet::open().await;
+    wallet.sync_with_conflict().await;
+    assert!(
+        labels(&wallet.window)
+            .iter()
+            .any(|s| s == "Synced just now  ·  Review pending payments")
+    );
+    let report = wallet.details().await;
+    assert_eq!(report.title(), "Sync complete");
+    report.close();
+    wallet.reading_balances().await;
+    assert!(
+        !labels(&wallet.window)
+            .iter()
+            .any(|s| s.starts_with("Synced just now"))
+    );
+    wallet.finish().await;
+    assert!(
+        labels(&wallet.window)
+            .iter()
+            .any(|s| s == "Sync partially complete")
+    );
+}
+
 #[gtk::test]
 #[ignore = "requires an isolated display"]
 async fn the_wallet_label_returns_after_sync_even_with_a_saved_report() {

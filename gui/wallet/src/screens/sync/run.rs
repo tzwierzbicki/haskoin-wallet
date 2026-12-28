@@ -1,7 +1,7 @@
 //! One worker owns hw and its pipes. GTK only receives events and sends
 //! explicit user choices. Keep the window alive until the child is reaped.
 
-use super::{Status, detail, progress::ProgressView, results, summary};
+use super::{Report, Status, detail, progress::ProgressView, results, summary};
 use crate::{
     screens::{failure, wrapped},
     state::Problem,
@@ -164,17 +164,19 @@ pub async fn run(window: &adw::ApplicationWindow, client: Client, status: Rc<Sta
         Err(_) => Err("The sync worker stopped.".into()),
     };
     match outcome {
-        Ok(result) => status.finish(
-            results(&result, &notices),
-            result.synced.is_empty() || !result.failed.is_empty(),
-            result_warning(&result, &notices),
-        ),
+        Ok(result) => {
+            let (dialog, report) = results(&result, &notices);
+            status.finish(dialog, report, result_warning(&result, &notices));
+        }
         Err(error) => {
-            let attention =
-                !matches!(error, Problem::Wallet(Error::Stopped)) || !notices.is_empty();
+            let report = if matches!(error, Problem::Wallet(Error::Stopped)) && notices.is_empty() {
+                Report::Info
+            } else {
+                Report::Attention
+            };
             status.finish(
                 interrupted(error, sending, &notices),
-                attention,
+                report,
                 sending.then_some("A payment may have been sent again"),
             );
         }
