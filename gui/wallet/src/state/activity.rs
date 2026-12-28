@@ -2,7 +2,7 @@
 //! across reads, even when a new row has taken its place in the list.
 
 use gtk::glib;
-use hw_client::{Client, Error, Portfolio, Transaction};
+use hw_client::{Client, Error, Portfolio, Tag, Transaction};
 use std::collections::VecDeque;
 
 const LIMIT: usize = 6;
@@ -66,11 +66,10 @@ impl Activity {
 
 /// A transaction or a contact can categorize a payment. Tags on the
 /// portfolio's addresses group coins and do not affect hw txs --untagged.
-pub fn tags(tx: &Transaction) -> impl Iterator<Item = &str> {
+pub fn tags(tx: &Transaction) -> impl Iterator<Item = &Tag> {
     tx.tags
         .iter()
         .chain(tx.contacts.values().flat_map(|c| &c.tags))
-        .map(|tag| tag.name.as_str())
 }
 
 // GTK exports window actions over D-Bus. GVariant's optional strings

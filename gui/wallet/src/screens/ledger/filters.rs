@@ -26,7 +26,9 @@ const KINDS: [(Kind, &str); 5] = [
     (Kind::Untagged, "Untagged"),
 ];
 
-pub(super) use crate::state::activity::tags;
+fn tag_names(tx: &Transaction) -> impl Iterator<Item = &str> {
+    crate::state::activity::tags(tx).map(|tag| tag.name.as_str())
+}
 
 struct Query {
     kind: Kind,
@@ -42,12 +44,12 @@ impl Query {
             Kind::Incoming => tx.direction == "incoming",
             Kind::Outgoing => tx.direction == "outgoing",
             Kind::Pending => tx.pending.is_some(),
-            Kind::Untagged => tags(tx).next().is_none(),
+            Kind::Untagged => tag_names(tx).next().is_none(),
         };
         keep && self
             .tag
             .as_ref()
-            .is_none_or(|tag| tags(tx).any(|name| name == tag))
+            .is_none_or(|tag| tag_names(tx).any(|name| name == tag))
             && self.words.iter().all(|word| search.contains(word))
             && self
                 .directory
@@ -68,7 +70,7 @@ fn matches_directory(tx: &Transaction, scope: &Match) -> bool {
         // The directory counts address tags as well. Those tags do not
         // categorize a transaction for the register's Untagged filter.
         Match::Tag(tag) => {
-            tags(tx).any(|name| name == tag)
+            tag_names(tx).any(|name| name == tag)
                 || tx.address_tags.values().flatten().any(|t| t.name == *tag)
         }
     }
@@ -95,7 +97,7 @@ fn search_text(tx: &Transaction) -> String {
             .as_ref()
             .map(|pending| pending.nosighash.as_str()),
     );
-    fields.extend(tags(tx));
+    fields.extend(tag_names(tx));
     fields.extend(tx.contacts.values().map(|c| c.label.as_str()));
     fields.join("\n").to_lowercase()
 }
@@ -288,7 +290,7 @@ fn tag_menu(rows: &[Transaction], previous: Option<String>) -> gtk::DropDown {
     // until the user clears it, never silently widen the accounting scope.
     let names: BTreeSet<_> = rows
         .iter()
-        .flat_map(tags)
+        .flat_map(tag_names)
         .chain(previous.as_deref())
         .collect();
     let options: Vec<_> = std::iter::once("Any tag").chain(names).collect();

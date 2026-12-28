@@ -1,7 +1,7 @@
 //! Virtualized columns for a network history.
 
 use super::record::{description, signed_amount, status, timestamp};
-use super::{Row, Tab, filters, label};
+use super::{Row, Tab, label, tag};
 use crate::format::{self, Unit};
 use adw::prelude::*;
 use gtk::glib;
@@ -175,20 +175,7 @@ pub(super) fn columns(
         Some(92),
         "ledger-tags",
         false,
-        |label, tx| {
-            let mut names = Vec::new();
-            for name in filters::tags(tx) {
-                if !names.contains(&name) {
-                    names.push(name);
-                }
-            }
-            match names.as_slice() {
-                [] => label.set_text(MISSING),
-                [only] => label.set_text(only),
-                [first, rest @ ..] => label.set_text(&format!("{first} +{}", rest.len())),
-            }
-            label.set_tooltip_text((!names.is_empty()).then(|| names.join(", ")).as_deref());
-        },
+        tag::transaction,
     );
     column(
         &table,
@@ -259,16 +246,6 @@ fn amount_columns(table: &gtk::ColumnView, rows: &Arc<[Transaction]>, unit: Unit
             },
         );
     }
-}
-
-pub(super) fn tags(label: &gtk::Label, tags: &[hw_client::Tag]) {
-    let names = tags
-        .iter()
-        .map(|t| t.name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
-    label.set_text(if names.is_empty() { MISSING } else { &names });
-    label.set_tooltip_text((!names.is_empty()).then_some(names.as_str()));
 }
 
 pub(super) fn amount<T: 'static>(

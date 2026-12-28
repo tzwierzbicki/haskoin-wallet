@@ -261,7 +261,7 @@ fn columns(
         Some(92),
         "ledger-tags",
         false,
-        |label, a| table::tags(label, &a.tags),
+        |label, a| super::tag::list(label, &a.tags),
     );
     column(
         &table,

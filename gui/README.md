@@ -132,6 +132,11 @@ available even if you have no portfolio. Press Ctrl+F to search and
 select a row to see its details. In a narrow window, press Enter on the
 row or choose **Details**.
 
+Coloured dots beside tag names use the colours set in `hw`. They appear
+in **Tags**, **Contacts**, **Transactions**, **Coins** and **Addresses**.
+Tags without a colour appear as plain text. Hover over a tag cell to
+see the full list, including any tags grouped under a count such as **+2**.
+
 - In **Contacts**, search by name, address, network or tag. Filter by
   tag use or choose **Held by a wallet** to see contacts whose addresses
   also belong to a wallet. The inspector shows the full address for Copy

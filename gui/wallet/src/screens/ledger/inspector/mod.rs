@@ -258,22 +258,11 @@ fn tags(tags: &[Tag]) -> adw::WrapBox {
     for tag in tags {
         let badge = gtk::Box::new(Horizontal, 5);
         badge.add_css_class("inspector-tag");
-        if let Some(color) = tag.color.as_deref() {
-            badge.append(&tag_dot(color));
+        if let Some(dot) = super::tag::dot(tag.color.as_deref()) {
+            badge.append(&dot);
         }
         badge.append(&wrapped(&tag.name, "tag-name"));
         list.append(&badge);
     }
     list
-}
-
-fn tag_dot(color: &str) -> gtk::Box {
-    let dot = gtk::Box::new(Horizontal, 0);
-    dot.set_valign(gtk::Align::Center);
-    dot.add_css_class("tag-dot");
-    match color {
-        "red" | "green" | "yellow" | "blue" | "magenta" | "cyan" => dot.add_css_class(color),
-        _ => (),
-    }
-    dot
 }

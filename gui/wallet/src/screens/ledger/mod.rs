@@ -10,6 +10,7 @@ mod inspector;
 mod navigation;
 pub(super) mod record;
 mod table;
+mod tag;
 #[cfg(test)]
 mod tests;
 mod toolbar;

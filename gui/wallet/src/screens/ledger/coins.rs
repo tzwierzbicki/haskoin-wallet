@@ -234,7 +234,7 @@ fn columns(rows: &Arc<[Coin]>, selection: &gtk::SingleSelection, unit: Unit) -> 
         Some(91),
         "ledger-tags",
         false,
-        |label, c| table::tags(label, &c.address_tags),
+        |label, c| super::tag::list(label, &c.address_tags),
     );
     column(
         &table,

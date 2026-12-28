@@ -199,7 +199,7 @@ impl Entry for ContactEntry {
             Some(142),
             "ledger-tags",
             false,
-            |l, c| table::tags(l, &c.tags),
+            |l, c| super::tag::list(l, &c.tags),
         );
     }
 
@@ -240,9 +240,15 @@ impl Entry for TagUsage {
 
     fn columns(table: &gtk::ColumnView, rows: &Arc<[Self]>) {
         use table::column;
-        column(table, rows, "Tag", None, "heading", false, |l, t| {
-            text(l, &t.name)
-        });
+        column(
+            table,
+            rows,
+            "Tag",
+            None,
+            "heading",
+            false,
+            super::tag::directory,
+        );
         column(
             table,
             rows,
