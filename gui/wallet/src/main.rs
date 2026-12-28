@@ -41,6 +41,8 @@ fn load_style() {
     };
     add(include_str!("styles/wallet.css"));
     add(include_str!("styles/ledger.css"));
+    add(include_str!("styles/balances.css"));
+    add(include_str!("styles/activity.css"));
     let dark = add("");
     let styles = adw::StyleManager::default();
     let follow = move |styles: &adw::StyleManager| {

@@ -176,6 +176,13 @@ preview. Keep only the active portfolio’s pending rows on these networks.
 If activity is unavailable, show a warning alongside the verified balances.
 A portfolio switch or a change in pending payments invalidates the whole read.
 
+The **Needs attention** heading controls the visibility of pending payments
+and untagged links together. Hide the heading too when there are no items.
+Only a user action saves `expanded` or `collapsed` to
+`$XDG_STATE_HOME/haskoin-wallet/needs-attention` (normally under
+`~/.local/state`). The file contains no wallet identifiers. The window
+keeps the choice across redraws even if the directory is read-only.
+
 Resolve each link by network and full transaction ID or unsigned hash
 after reading the ledger again. Use a fresh register so a previous search
 cannot hide the target. For an untagged link, find the row within the
@@ -193,8 +200,8 @@ synced networks. A synced network without a transaction row has no group.
 An explicit unsynced group for an expected synced network invalidates the
 read. A failed read leaves the rest of the overview usable.
 
-The [chart and balance lines](wallet/src/screens/overview/monthly.rs)
-fill their own places on the page. A unit change reuses the same read.
+The [chart](wallet/src/screens/overview/monthly.rs) fills its own place
+below the recent transactions. A unit change reuses the same read.
 A successful refresh or navigation drops the previous page's cache, so
 a late result cannot replace newer figures. Each command sees a separate
 snapshot. Refresh after a terminal sync or portfolio switch.
@@ -208,9 +215,9 @@ statement. **View figures** shows the same data newest first.
 Keep a partial month's figures and mark the cutoff day. Leave later
 months blank with a dash. A quiet month has known zero flows. Show the
 signed amount and count of excluded unconfirmed transactions separately.
-The balance line steps on local days with a change, from the first point
-through the portfolio's own last sync on that network. Omit the line
-when there are no points.
+In **View figures**, the balance line steps on local days with a change,
+from the first point through the portfolio's own last sync on that
+network. Omit the line when there are no points.
 
 ### Contacts and tags
 

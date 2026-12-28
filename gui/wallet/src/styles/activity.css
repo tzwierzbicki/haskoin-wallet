@@ -1,0 +1,76 @@
+.overview-activity .list-title,
+button.attention-toggle {
+  min-height: 44px;
+  padding: 0 22px;
+}
+.overview-activity .attention { min-width: 325px; border-left: 1px solid var(--hairline); }
+button.attention-toggle {
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--muted);
+  box-shadow: inset 0 -1px var(--hairline);
+}
+button.attention-toggle:checked { color: var(--ink); border-left: 1px solid var(--hairline); }
+button.attention-toggle:checked .heading { font-size: 1.18em; }
+button.attention-toggle:hover { background: var(--row-selected-hover); }
+.overview-activity .activity-empty { padding: 18px 22px; }
+
+button.activity-link {
+  border-radius: 0;
+  min-height: 0;
+  box-shadow: inset 0 -1px var(--hairline);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+button.activity-link:hover {
+  background: var(--row-selected-hover);
+}
+
+button.recent-transaction {
+  padding: 9px 22px;
+}
+
+button.attention-item {
+  padding: 14px 20px;
+}
+
+.activity-link .activity-row-name, .activity-link .activity-row-amount {
+  font-weight: 650;
+}
+
+.activity-link .activity-row-amount.gain {
+  color: var(--accent-color);
+}
+
+.activity-link .activity-row-status, .activity-link .attention-chevron {
+  color: var(--muted);
+}
+
+.activity-link .activity-row-status.ledger-waiting {
+  color: var(--waiting-text);
+}
+
+.activity-link .activity-row-status.ledger-dead {
+  color: var(--error-color);
+}
+
+.recent-transaction .recent-day {
+  min-width: 87px;
+}
+
+.recent-transaction .recent-description.horizontal .recent-network {
+  min-width: 126px;
+}
+
+.recent-transaction .recent-description.horizontal .activity-row-status {
+  min-width: 88px;
+}
+
+.recent-transaction .recent-number {
+  min-width: 100px;
+}
+
+.recent-transaction .recent-unit {
+  min-width: 21px;
+}

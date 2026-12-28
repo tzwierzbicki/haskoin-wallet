@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 hw-client = { path = "../hw-client" }
 adw.workspace = true
-gtk.workspace = true
+gtk = { workspace = true, features = ["gio_v2_80"] }
 qrcode.workspace = true
 quick-xml = "0.41"
 futures-channel = "0.3"

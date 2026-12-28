@@ -13,19 +13,17 @@ use gtk::Orientation::{Horizontal, Vertical};
 use hw_client::{Month, Network, Summary};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
-use plot::history;
-
-/// Fill just the chart and balance lines when the slow read completes.
+/// Fill just the chart when the slow read completes.
 /// Replacing the page would discard the scroll position and keyboard focus.
 pub struct Charts {
     pub(super) unit: Unit,
     selected: Rc<RefCell<String>>,
     pub(super) panel: adw::Bin,
-    histories: Vec<(Network, adw::Bin)>,
+    networks: Vec<Network>,
 }
 
 impl Charts {
-    pub fn new(unit: Unit, selected: Rc<RefCell<String>>) -> Self {
+    pub fn new(unit: Unit, selected: Rc<RefCell<String>>, networks: &[Network]) -> Self {
         let panel = adw::Bin::new();
         panel.set_hexpand(true);
         panel.add_css_class("monthly");
@@ -34,16 +32,8 @@ impl Charts {
             unit,
             selected,
             panel,
-            histories: Vec::new(),
+            networks: networks.to_vec(),
         }
-    }
-
-    pub(super) fn history(&mut self, network: &Network) -> adw::Bin {
-        let slot = adw::Bin::new();
-        slot.set_hexpand(true);
-        slot.set_halign(gtk::Align::End);
-        self.histories.push((network.clone(), slot.clone()));
-        slot
     }
 
     pub fn show(&self, result: &Figures) {
@@ -58,16 +48,7 @@ impl Charts {
                 return;
             }
         };
-        for (network, slot) in &self.histories {
-            if let Some(summary) = data
-                .get(&network.network)
-                .filter(|s| !s.balances.is_empty())
-            {
-                slot.set_child(Some(&history(summary)));
-            }
-        }
-        let networks = self.histories.iter().map(|(network, _)| network);
-        if let Some(chart) = view(networks, data, self.unit, &self.selected) {
+        if let Some(chart) = view(&self.networks, data, self.unit, &self.selected) {
             self.panel.set_child(Some(&chart));
         } else {
             self.panel
@@ -83,14 +64,14 @@ fn month_name(month: &Month) -> &'static str {
     MONTHS.get(usize::from(month.month)).copied().unwrap_or("—")
 }
 
-fn view<'a>(
-    networks: impl IntoIterator<Item = &'a Network>,
+fn view(
+    networks: &[Network],
     data: &BTreeMap<String, Summary>,
     unit: Unit,
     selected: &Rc<RefCell<String>>,
 ) -> Option<gtk::Box> {
     let networks: Vec<_> = networks
-        .into_iter()
+        .iter()
         .filter(|n| n.synced)
         .map(|n| n.network.as_str())
         .collect();
@@ -190,13 +171,13 @@ fn page(network: &str, summary: &Summary, unit: Unit) -> gtk::Box {
         network_name(network),
         unit_name(network, unit)
     );
-    let rows = months.clone();
+    let figures = summary.clone();
     let note = coverage(summary, network, unit);
     page.append(&key);
     page.append(&plot::bars(months, network, unit));
     page.append(&wrapped(&note, "subtle"));
     button.connect_clicked(move |button| {
-        figures::dialog(&title, &rows, unit, &note).present(Some(button));
+        figures::dialog(&title, &figures, unit, &note).present(Some(button));
     });
     key.append(&button);
     if months.iter().any(|m| m.figures.is_none()) {

@@ -32,6 +32,7 @@ first.
   set -eu
   test_home=$(mktemp -d)
   export HOME="$test_home"
+  export XDG_STATE_HOME="$HOME/.local/state"
   mkdir -m 700 "$HOME/.hw"
   printf '%s\n' 'host-btc = "offline"' 'host-bch = "offline"' \
     'default-type = "bip84"' > "$HOME/.hw/config.toml"
@@ -95,9 +96,15 @@ network, date in UTC, status and signed amount. Select a row to open its
 details in the full ledger. You can also focus a link with Tab and press
 Enter. Alt+Left returns to the overview.
 
-**Needs attention** lists pending payments separately. Open a payment to
-check its status. An online payment may already have reached the network.
-The links only open details.
+**Needs attention** appears when there are pending payments or recent
+transactions without tags. Select its heading to collapse the panel and
+give recent transactions the full width. Select it again to reopen it.
+In a narrow window the heading sits below the recent transactions.
+The app remembers your choice across portfolios and restarts.
+
+Collapsing the panel hides both kinds of reminder. You can still open
+a pending payment in its network ledger to check its status. An online
+payment may already have reached the network. The links only open details.
 
 The untagged count covers the recent rows shown for that network. Open
 the link to see **all** untagged rows in that ledger, starting at the
@@ -116,8 +123,9 @@ oldest to newest.
   last block date known to this portfolio on that network. A dash means
   history is unavailable. A quiet month has zero incoming and outgoing
   amounts and retains its closing balance.
-- The chart and the small balance line use confirmed transactions. The
-  line holds each daily balance until the next change or the last sync.
+- The chart and the balance line in **View figures** use confirmed
+  transactions. The line holds each daily balance until the next change
+  or the last sync.
   The chart lists the number and signed amount of any unconfirmed
   transactions separately. They can explain a difference from the total.
 - Outgoing includes fees. For a transfer of 40,000 sat with a 1,000 sat
@@ -135,13 +143,16 @@ After a sync in the terminal, select **Refresh** to read the new figures.
 Bitcoin icons are orange and Bitcoin Cash icons are green. A solid
 circle marks mainnet. An outline marks testnet or regtest.
 
-The overview separates **Spendable** and **Unspendable** from the
-confirmation figures. A change output can be spendable before it confirms.
-A confirmed coin can still be locked. **Not synced** means the wallet
-has no balance information for that network.
+The overview shows **Total**, **Spendable** and **Unspendable** for each
+network. A nonzero unconfirmed amount appears under the network name.
+Select the arrow beside the name for the confirmation figures and the
+reasons coins are unavailable. A change output can be spendable before it
+confirms. A confirmed coin can still be locked. **Not synced** means the
+wallet has no balance information for that network.
 
 - Select **Coins** to see all unspent outputs on a synced network.
-  Select **Unspendable** or a reason below it to start with matching coins.
+  Select a nonzero **Unspendable** amount or a reason in the expanded
+  details to start with matching coins.
 - Use **Availability** to change the filter. Ctrl+F searches addresses,
   tags, labels, paths, short or full coin IDs and pending payment hashes.
   The footer totals the matching coins. **Clear** restores the whole list.

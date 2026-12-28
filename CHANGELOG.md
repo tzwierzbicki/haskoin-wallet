@@ -273,6 +273,10 @@ Using `hw`:
   report down to one wallet or to one portfolio. `--holder` names the holder,
   and `--price` with `--currency` adds values at prices you give. The file
   carries its fonts.
+- **Desktop overview.** Compare each network's balances in one table and
+  expand a row to see why coins are unavailable. The
+  [recent transactions](gui/README.md#open-a-transaction-from-the-overview)
+  appear above the chart. Collapse **Needs attention** to give them more room.
 - **Desktop sync.** [Sync all wallets](gui/README.md#sync-all-wallets)
   runs in the background while you browse. The bottom bar shows progress
   and the result. The app asks before extending an address scan and

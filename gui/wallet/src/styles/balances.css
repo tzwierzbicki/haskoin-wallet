@@ -1,0 +1,45 @@
+.balance-head {
+  padding: 5px 24px 9px;
+  box-shadow: inset 0 -1px var(--hairline);
+}
+.balance-head label:first-child { padding-left: 38px; }
+.balance-summary {
+  padding: 12px 24px;
+  box-shadow: inset 0 -1px var(--hairline);
+}
+.balance-summary.vertical { padding: 10px 24px 12px; }
+.balance-summary.vertical .balance-figures { padding-left: 38px; }
+.balance-summary.horizontal .balance-figure { min-width: 140px; }
+.balance-summary.horizontal .balance-actions { margin-left: 24px; }
+.balance-currency { min-width: 26px; }
+.balance-total, .balance-amount { font-size: 1.19em; font-variant-numeric: tabular-nums; }
+.balance-total { font-weight: 700; }
+.balance-amount { font-weight: 450; }
+.balance-detail-amount { font-variant-numeric: tabular-nums; }
+.balance-more {
+  border-radius: 5px;
+  padding: 0;
+  min-width: 28px;
+  min-height: 26px;
+  color: var(--muted);
+}
+.balance-actions button, .balance-value-link, .balance-detail-link {
+  background: transparent;
+  padding: 0;
+  min-height: 0;
+  min-width: 0;
+  color: var(--accent-color);
+  font-weight: 550;
+}
+.balance-value-link .balance-amount, .balance-detail-link .balance-detail-amount { color: var(--ink); }
+.balance-actions button:hover, .balance-value-link:hover, .balance-detail-link:hover {
+  background: alpha(var(--accent-color), 0.08);
+}
+.balance-details {
+  padding: 16px 24px 19px 62px;
+  box-shadow: inset 0 -1px var(--hairline);
+  background: var(--panel);
+}
+.balance-details.vertical { padding-top: 12px; padding-bottom: 14px; }
+.balance-detail-link > box > label { color: var(--accent-color); }
+.balance-hint { padding: 0 24px 12px 62px; }

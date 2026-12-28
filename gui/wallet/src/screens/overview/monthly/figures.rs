@@ -1,6 +1,6 @@
 //! Show exact amounts in newest-first order, including quiet months.
 
-use super::{Month, Unit, label, month_name};
+use super::{Month, Summary, Unit, label, month_name, plot};
 use crate::format::amount;
 use adw::prelude::*;
 
@@ -12,11 +12,12 @@ const HEADINGS: [&str; 5] = [
     "Closing balance",
 ];
 
-pub(super) fn dialog(title: &str, months: &[Month], unit: Unit, note: &str) -> adw::Dialog {
+pub(super) fn dialog(title: &str, summary: &Summary, unit: Unit, note: &str) -> adw::Dialog {
     let view = adw::ToolbarView::new();
     let bar = adw::HeaderBar::new();
     bar.set_title_widget(Some(&label(title, "heading")));
     view.add_top_bar(&bar);
+    let months = &summary.months;
     let table = table(months, unit);
     table.attach(
         &label(note.trim_start_matches("* "), "subtle"),
@@ -25,6 +26,11 @@ pub(super) fn dialog(title: &str, months: &[Month], unit: Unit, note: &str) -> a
         6,
         1,
     );
+    if !summary.balances.is_empty() {
+        let row = months.len() as i32 + 3;
+        table.attach(&label("Confirmed balance", "subtle"), 0, row, 2, 1);
+        table.attach(&plot::history(summary), 2, row, 4, 1);
+    }
     let scroll = gtk::ScrolledWindow::builder()
         .focusable(true)
         .propagate_natural_height(true)

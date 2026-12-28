@@ -83,6 +83,8 @@ fn view_figures_opens_the_selected_bitcoin_cash_months() {
         &Rc::default(),
     )
     .unwrap();
+    // The balance history belongs in the figures dialog only.
+    assert!(widgets::<gtk::DrawingArea>(&panel).is_empty());
     let window = adw::Window::builder()
         .content(&panel)
         .default_width(640)
@@ -96,6 +98,7 @@ fn view_figures_opens_the_selected_bitcoin_cash_months() {
         .unwrap();
     button.emit_clicked();
     let dialog = window.visible_dialog().unwrap();
+    assert_eq!(widgets::<gtk::DrawingArea>(&dialog).len(), 1);
     assert_eq!(
         dialog.title().as_str(),
         "Monthly activity · Bitcoin Cash (bch)"
@@ -128,7 +131,7 @@ fn the_chart_names_the_partial_month_and_the_unconfirmed_amount_left_out() {
 fn the_balance_tooltip_shows_the_first_change_and_the_last_sync_day() {
     init();
     let summary = statement(support::UNSYNCED_ACTIVITY, 0);
-    let line = history(&summary);
+    let line = plot::history(&summary);
     assert_eq!(
         line.tooltip_text().as_deref(),
         Some("Confirmed balance · 2023-11-14 to 2024-01-02")

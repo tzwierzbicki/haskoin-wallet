@@ -38,6 +38,7 @@ struct App {
     page: adw::Bin,
     register: RefCell<Option<Register>>,
     chart_network: Rc<RefCell<String>>,
+    attention: Rc<overview::Attention>,
     identity: adw::Bin,
     refresh: gio::SimpleAction,
     sync: gio::SimpleAction,
@@ -76,6 +77,7 @@ pub(crate) fn setup(window: &adw::ApplicationWindow, client: Client) {
         page,
         register: RefCell::default(),
         chart_network: Rc::default(),
+        attention: overview::Attention::load(glib::user_state_dir().join("haskoin-wallet")),
         split,
         identity: adw::Bin::new(),
         refresh: gio::SimpleAction::new("refresh", None),
@@ -487,9 +489,15 @@ impl App {
                 widget
             }
             Page::Overview(balances, activity) => {
-                let mut charts = overview::Charts::new(unit, self.chart_network.clone());
-                let page =
-                    overview::view(&snapshot.overview, balances, activity.as_ref(), &mut charts);
+                let networks = state.active().map_or(&[][..], |p| &p.networks[..]);
+                let charts = overview::Charts::new(unit, self.chart_network.clone(), networks);
+                let page = overview::view(
+                    &snapshot.overview,
+                    balances,
+                    activity.as_ref(),
+                    &charts,
+                    &self.attention,
+                );
                 if let Some(result) = state.monthly.get() {
                     charts.show(result);
                 }

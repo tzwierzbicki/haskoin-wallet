@@ -94,22 +94,13 @@ overlay-split-view > .sidebar-pane.end:dir(ltr) {
 }
 .navigation .current .nav-label { font-weight: 700; }
 .navigation .subtle { font-size: 0.9em; }
-.page-heading, .portfolio-row, .balance-panel, .list-title, .notice {
+.page-heading, .portfolio-row, .list-title, .notice {
   padding: 18px 26px;
   box-shadow: inset 0 -1px var(--hairline);
   background: var(--paper);
 }
-.balance-panel + .balance-panel { border-left: 1px solid var(--hairline); }
-.balance-panel .total { font-size: 2.05em; font-weight: 700; }
-.balance-panel .unknown { font-size: 1.52em; font-weight: 650; color: var(--waiting-text); }
-.balance-panel progressbar trough { background: var(--band); }
-.balance-panel progressbar progress { background: var(--bar-in); }
-.balance-panel progressbar trough, .balance-panel progressbar progress { min-height: 5px; }
-.balance-panel .balance-row { padding: 9px 0; }
-.balance-panel .balance-row:first-child { box-shadow: inset 0 -1px var(--hairline); }
-.balance-panel .spendable, .balance-panel .figure { font-weight: 650; }
-.balance-panel .spendable { color: var(--accent-color); }
-.balance-panel, .navigation { font-variant-numeric: tabular-nums; }
+.overview-heading { padding: 13px 24px 8px; }
+.navigation { font-variant-numeric: tabular-nums; }
 .transactions { color: var(--accent-color); background: transparent; box-shadow: inset 0 0 0 1px var(--outline); }
 .transactions:hover { background: var(--row-selected); }
 .subtle { color: var(--muted); font-weight: 400; }
@@ -117,54 +108,16 @@ overlay-split-view > .sidebar-pane.end:dir(ltr) {
 .portfolio-row { padding: 14px 26px; }
 .active-badge { background: var(--row-selected); color: var(--accent-color); border-radius: 4px; padding: 3px 8px; font-size: 0.9em; font-weight: 650; }
 
-.balance-panel button.balance-row {
-  border-radius: 0;
-  color: var(--accent-color);
-  min-height: 0;
-}
-.balance-panel button.balance-row:hover { background: var(--row-selected-hover); }
-.balance-panel button.lock-reason {
-  background: var(--panel);
-  padding: 7px 0 7px 18px;
-  box-shadow: inset 3px 0 var(--outline);
-}
-.balance-panel .lock-amount { color: var(--ink); }
-.balance-panel .chain-balances {
-  padding-top: 12px;
-  box-shadow: inset 0 1px var(--hairline);
-  font-size: 0.95em;
-}
-
-.overview-activity { font-variant-numeric: tabular-nums; }
-.overview-activity.horizontal .attention { border-right: 1px solid var(--hairline); }
-.overview-activity .list-title { padding: 13px 22px; }
-.overview-activity .activity-empty { padding: 18px 22px; }
-.overview-activity button.activity-row {
-  border-radius: 0;
-  padding: 8px 22px;
-  box-shadow: inset 0 -1px var(--hairline);
-}
-.overview-activity button.activity-row:hover { background: var(--row-selected-hover); }
-.activity-row .activity-name, .activity-row .activity-amount { font-weight: 600; }
-.activity-row .activity-detail { font-size: 0.88em; }
-.activity-row .gain { color: var(--accent-color); }
-.activity-row .activity-detail.ledger-waiting { color: var(--waiting-text); }
-.activity-row .activity-detail.ledger-dead { color: var(--error-color); }
-.activity-row image { color: var(--muted); }
-
-.overview-activity.horizontal .monthly + .attention {
-  border-left: 1px solid var(--hairline);
-  border-right: none;
-}
+.monthly { font-variant-numeric: tabular-nums; }
 .monthly-header {
-  padding: 7px 22px;
+  padding: 5px 22px;
   min-height: 34px;
   background: var(--panel);
   box-shadow: inset 0 -1px var(--hairline);
 }
 .monthly-header .heading { font-size: 1.18em; }
 .monthly-header toggle { min-width: 4em; }
-.monthly-page { padding: 8px 22px 16px; }
+.monthly-page { padding: 6px 22px 8px; }
 .monthly-key { min-width: 11px; min-height: 11px; border-radius: 2px; }
 .monthly .bar-in { background-color: var(--bar-in); }
 .monthly .bar-out { background-color: var(--bar-out); }

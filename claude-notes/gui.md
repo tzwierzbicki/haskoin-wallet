@@ -79,6 +79,8 @@ three prototypes use invented data and never run `hw`.
 
 ## Layout
 
+- Check amount alignment with unequal totals in satoshis. A `GtkSizeGroup`
+  shares widths. The amount must also expand and align to the end.
 - To check a wallet name in the footer, wait for layout and check both
   `label.is_mapped()` and `!label.layout().is_ellipsized()`. The label's
   text still includes the portfolio when only the wallet number fits.

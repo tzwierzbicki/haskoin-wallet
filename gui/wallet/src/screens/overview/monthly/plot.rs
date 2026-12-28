@@ -10,7 +10,7 @@ use crate::{
 };
 use hw_client::{Month, Summary};
 
-const PLOT_HEIGHT: i32 = 146;
+const PLOT_HEIGHT: i32 = 120;
 // Reserve space for the top tick label, which is centered on its line.
 const HALF_TICK_LABEL: i32 = 8;
 
@@ -169,7 +169,7 @@ fn bar(value: u64, scale: u128, series: &str) -> gtk::Box {
 
 /// Hold each end-of-day balance until the next change or the last sync.
 /// Calendar days are equally spaced, including across daylight saving changes.
-pub(in crate::screens::overview) fn history(summary: &Summary) -> gtk::DrawingArea {
+pub(super) fn history(summary: &Summary) -> gtk::DrawingArea {
     let points = &summary.balances;
     let area = gtk::DrawingArea::builder()
         .content_width(142)
