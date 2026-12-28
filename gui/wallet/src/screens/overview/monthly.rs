@@ -50,11 +50,10 @@ impl Charts {
         let data = match result {
             Ok(data) => data,
             Err(reason) => {
-                let warning = label(
+                let warning = wrapped(
                     &format!("Monthly activity unavailable. {reason} Select Refresh to try again."),
                     "notice",
                 );
-                warning.set_wrap(true);
                 self.panel.set_child(Some(&warning));
                 return;
             }

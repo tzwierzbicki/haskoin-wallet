@@ -11,7 +11,7 @@ use hw_client::Client;
 
 use crate::{
     format::Unit,
-    screens::{self, ledger, overview, reports},
+    screens::{self, failure, ledger, overview, reports},
     state::{
         Effect, Message, Page, State, Target,
         activity::Link,
@@ -57,8 +57,8 @@ pub fn open(application: &adw::Application) {
     let page = adw::Bin::new();
     let split = adw::OverlaySplitView::builder()
         .content(&page)
-        .min_sidebar_width(232.0)
-        .max_sidebar_width(232.0)
+        .min_sidebar_width(0.0)
+        .max_sidebar_width(0.0)
         .vexpand(true)
         .build();
     let app = Rc::new(App {
@@ -74,6 +74,16 @@ pub fn open(application: &adw::Application) {
         units: adw::ToggleGroup::new(),
         status: screens::flexible("Read only  ·  Local wallet data", "caption"),
     });
+    app.error.set_button_label(Some("Details"));
+    app.error.connect_button_clicked(glib::clone!(
+        #[weak]
+        app,
+        move |banner| {
+            if let Some(error) = &app.state.borrow().error {
+                failure::show_details(banner, error);
+            }
+        }
+    ));
     app.actions(&window);
     application.set_accels_for_action("win.refresh", &["F5", "<Control>r"]);
     application.set_accels_for_action("win.navigation", &["F9"]);
@@ -195,6 +205,11 @@ impl App {
             .action_name("win.navigation")
             .tooltip_text("Toggle navigation (F9)")
             .build();
+        self.split
+            .bind_property("sidebar", &toggle, "visible")
+            .transform_to(|_, sidebar: Option<gtk::Widget>| Some(sidebar.is_some()))
+            .sync_create()
+            .build();
         bar.pack_start(&toggle);
         bar.pack_start(&screens::brand());
         bar.pack_start(&self.identity);
@@ -209,6 +224,20 @@ impl App {
                     .build(),
             )
             .build();
+        // While navigation is absent, give focus back to Refresh after
+        // a failed read. GTK otherwise tries to focus the new text with
+        // no focus widget when the selectable explanation is mapped.
+        self.refresh.connect_enabled_notify(glib::clone!(
+            #[weak]
+            refresh,
+            #[weak(rename_to = split)]
+            self.split,
+            move |action| {
+                if action.is_enabled() && split.sidebar().is_none() {
+                    refresh.grab_focus();
+                }
+            }
+        ));
         bar.pack_end(&refresh);
         bar.pack_end(&self.spinner);
         for (size, compact) in [(940, false), (720, true)] {
@@ -275,7 +304,7 @@ impl App {
                 glib::spawn_future_local(async move {
                     let result = gio::spawn_blocking(move || request.run(&Client::new("hw")))
                         .await
-                        .unwrap_or_else(|_| Err("The wallet reader stopped.".to_owned()));
+                        .unwrap_or_else(|_| Err("The wallet reader stopped.".into()));
                     if let Some(app) = weak.upgrade() {
                         app.dispatch(Message::Loaded(result));
                     }
@@ -291,8 +320,9 @@ impl App {
             sidebar.set_sensitive(!state.busy);
         }
         if let Some(error) = &state.error {
+            let title = failure::title(error, "Could not read the wallet");
             self.error
-                .set_title(&format!("{error} Showing the previous data."));
+                .set_title(&format!("{title}. Showing the previous data."));
         }
         self.error
             .set_revealed(state.error.is_some() && state.snapshot.is_some());
@@ -321,16 +351,16 @@ impl App {
     fn render(&self) {
         let state = self.state.borrow();
         let Some(snapshot) = &state.snapshot else {
-            let reason = state.error.as_deref().unwrap_or_default();
-            self.page.set_child(Some(&screens::status(
-                "Could not read the wallet",
-                &format!(
-                    "{reason}\nCheck that hw is installed and configured, then select Refresh."
-                ),
-                "dialog-warning-symbolic",
-            )));
+            if let Some(error) = &state.error {
+                self.page
+                    .set_child(Some(&failure::page(error, "Could not read the wallet")));
+            }
             return;
         };
+        if self.split.sidebar().is_none() {
+            self.split.set_max_sidebar_width(232.0);
+            self.split.set_min_sidebar_width(232.0);
+        }
         let unit = state.display_unit();
         self.identity
             .set_child(state.active().map(screens::identity).as_ref());

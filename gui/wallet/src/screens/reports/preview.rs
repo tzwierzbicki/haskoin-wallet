@@ -2,6 +2,7 @@
 //! still let the user save a successfully generated report.
 
 use super::{Request, file::Artifact, label, sheet, wrapped};
+use crate::{screens::failure, state::Problem};
 use adw::prelude::*;
 use gtk::{
     Orientation::{Horizontal, Vertical},
@@ -58,7 +59,7 @@ pub(super) fn open(parent: &gtk::Button, request: Request) {
         let result = gio::spawn_blocking(move || {
             let file = Artifact::generate(&Client::new("hw"), &request.report, &request.filter)?;
             let preview = Preview::read(&file, &request.report);
-            Ok::<_, String>((Arc::new(file), preview))
+            Ok::<_, Problem>((Arc::new(file), preview))
         })
         .await
         .unwrap_or_else(|_| Err("The report writer stopped.".into()));
@@ -66,7 +67,10 @@ pub(super) fn open(parent: &gtk::Button, request: Request) {
             return;
         };
         match result {
-            Err(error) => content.set_child(Some(&notice(&error))),
+            Err(error) => content.set_child(Some(&failure::page(
+                &error,
+                "Could not generate the report",
+            ))),
             Ok((file, preview)) => {
                 content.set_child(Some(&preview.view(&file)));
                 connect_save(&save, &dialog, message, file);

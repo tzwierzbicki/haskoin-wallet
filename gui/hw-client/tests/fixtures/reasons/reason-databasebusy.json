@@ -1,0 +1,5 @@
+{
+  "error": "The database is in use by another hw command; try again when it has finished",
+  "reason": "databasebusy",
+  "type": "error"
+}

@@ -157,8 +157,8 @@ pub fn pending_removed_during_read() -> FakeHw {
         r#"
 case "$*" in
   '{ACTIVE_ARGS}') echo '{ACTIVE}';;
-  'showconfig --unit --portfolio --json')
-    echo '{{"type":"showconfig","settings":[{{"key":"unit","value":"sat"}}],"activeportfolio":{{"wallet":1,"portfolio":2}}}}';;
+  'showconfig --unit --portfolio --host --json')
+    echo '{{"type":"showconfig","settings":[{{"key":"unit","value":"sat"}},{{"key":"host-btc","value":"offline"}}],"activeportfolio":{{"wallet":1,"portfolio":2}}}}';;
   'portfolios --json')
     echo '{{"type":"portfolios","portfolios":[{{
       "wallet":1,"portfolio":2,"name":"portfolio2","description":"Test","active":true,

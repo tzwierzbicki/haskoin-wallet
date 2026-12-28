@@ -17,6 +17,10 @@ three prototypes use invented data and never run `hw`.
   The flag alone left focus outside the table after closing details too.
 - The GTK checks run separately on a private display. See the Development
   section of `gui/README.md`. The copy tests write to the display clipboard.
+- A startup failure with the sidebar hidden can trigger a GTK critical in
+  `gtk_widget_is_ancestor` when the selectable explanation appears. Return
+  focus to Refresh as it becomes enabled. Check repeated failures with
+  `G_DEBUG=fatal-warnings` on a private display, then refresh into a wallet.
 - A startup abort in `g_variant_new_signature` can come from an exported
   window action. Check its parameter type with `Variant::is_signature`.
   GVariant accepts `Option<String>` (`ms`), but D-Bus rejects it when

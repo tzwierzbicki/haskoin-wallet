@@ -1,0 +1,6 @@
+{
+  "error": "The store at http://127.0.0.1:1/btc/ serves \"btc\", not bch. Check the key host-bch of the configuration file",
+  "network": "bch",
+  "reason": "wrongnetwork",
+  "type": "error"
+}

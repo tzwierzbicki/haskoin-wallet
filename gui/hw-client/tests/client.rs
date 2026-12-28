@@ -10,6 +10,8 @@ mod directory;
 mod holdings;
 #[path = "client/monthly.rs"]
 mod monthly;
+#[path = "client/reasons.rs"]
+mod reasons;
 #[path = "client/report.rs"]
 mod report;
 #[path = "support/report.rs"]
@@ -22,14 +24,14 @@ use hw_client::{Client, Error};
 use std::io;
 use support::{ACTIVE, ACTIVE_ARGS, FakeHw};
 
-const CONFIG_ARGS: &str = "showconfig --unit --portfolio --json";
+const CONFIG_ARGS: &str = "showconfig --unit --portfolio --host --json";
 const PORTFOLIOS_ARGS: &str = "portfolios --json";
 const TXS_ARGS: &str = "txs --network btc --json";
 const PENDING_ARGS: &str = "pendingtxs --network btc --json";
 
 const CONFIG: &str = r#"{
   "type":"showconfig",
-  "settings":[{"key":"unit","value":"sat"}],
+  "settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"local"},{"key":"host-bch","value":"offline"}],
   "activeportfolio":{"wallet":1,"portfolio":2}
 }"#;
 
@@ -38,7 +40,7 @@ fn a_wallet_with_no_portfolios_still_reports_its_unit() {
     let fake = FakeHw::serving(&[
         (
             CONFIG_ARGS,
-            r#"{"type":"showconfig","settings":[{"key":"unit","value":"bit"}],"activeportfolio":null}"#,
+            r#"{"type":"showconfig","settings":[{"key":"unit","value":"bit"},{"key":"host-btc","value":"offline"}],"activeportfolio":null}"#,
             0,
         ),
         (
@@ -50,7 +52,71 @@ fn a_wallet_with_no_portfolios_still_reports_its_unit() {
 
     let overview = fake.client().overview().unwrap();
     assert_eq!(overview.unit, "bit");
+    assert_eq!(
+        overview.offline_networks.into_iter().collect::<Vec<_>>(),
+        ["btc"]
+    );
     assert!(overview.portfolios.is_empty());
+}
+
+// Offline host settings must be preserved without retaining any server URL.
+#[test]
+fn the_overview_keeps_only_offline_network_names_from_host_settings() {
+    let config = r#"{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"},{"key":"host-bch","value":"https://synthetic.example/server"},{"key":"host-btcreg","value":"local"}],"activeportfolio":null}"#;
+    let fake = FakeHw::serving(&[
+        (CONFIG_ARGS, config, 0),
+        (
+            PORTFOLIOS_ARGS,
+            r#"{"type":"portfolios","portfolios":[]}"#,
+            0,
+        ),
+    ]);
+    let overview = fake.client().overview().unwrap();
+    assert_eq!(
+        overview
+            .offline_networks
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        ["btc"]
+    );
+    assert!(!format!("{overview:?}").contains("synthetic.example"));
+}
+
+// Host rows must be present, uniquely named and typed strings.
+#[test]
+fn missing_duplicate_or_malformed_host_settings_are_rejected() {
+    for settings in [
+        r#"[{"key":"unit","value":"sat"}]"#,
+        r#"[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"},{"key":"host-btc","value":"local"}]"#,
+        r#"[{"key":"unit","value":"sat"},{"key":"host-btc","value":false}]"#,
+        r#"[{"key":"unit","value":"sat"},{"key":"host-btc","value":""}]"#,
+        r#"[{"key":"unit","value":"sat"},{"key":"host-invalid network","value":"offline"}]"#,
+    ] {
+        let config =
+            format!(r#"{{"type":"showconfig","settings":{settings},"activeportfolio":null}}"#);
+        let fake = FakeHw::serving(&[(CONFIG_ARGS, &config, 0)]);
+        assert!(matches!(
+            fake.client().overview(),
+            Err(Error::InvalidResponse {
+                command: "showconfig"
+            })
+        ));
+    }
+}
+
+// A visible network must have host information before the overview can name its mode.
+#[test]
+fn a_shown_network_without_its_host_setting_is_rejected() {
+    let config = r#"{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"}],"activeportfolio":{"wallet":1,"portfolio":2}}"#;
+    let portfolios = r#"{"type":"portfolios","portfolios":[{"wallet":1,"portfolio":2,"name":"portfolio2","description":"Test","active":true,"networks":[{"network":"bch","synced":false,"addresses":0,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}]}"#;
+    let fake = FakeHw::serving(&[(CONFIG_ARGS, config, 0), (PORTFOLIOS_ARGS, portfolios, 0)]);
+    assert!(matches!(
+        fake.client().overview(),
+        Err(Error::InvalidResponse {
+            command: "showconfig"
+        })
+    ));
 }
 
 #[test]
@@ -287,6 +353,6 @@ fn a_history_command_error_is_distinct_from_an_invalid_listing() {
     ]);
     assert!(matches!(
         fake.client().transactions(1, 2, "btc"),
-        Err(Error::Command { command: "txs" })
+        Err(Error::Command { command: "txs", .. })
     ));
 }

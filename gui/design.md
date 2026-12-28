@@ -53,10 +53,16 @@ operation, before making any change.
 
 The client starts commands directly with separate arguments and closed
 standard input. It checks the exit status, response type, required fields
-and requested scope. Errors shown in the UI exclude raw process output.
-A command can fail before it writes JSON. A future sync can exit with a
-partial result that still contains useful data, so it needs its own
-handling. The current reader accepts only complete successful reads.
+and requested scope. On exit 1, the [failure decoder](hw-client/src/failure.rs)
+reads the [reason](../docs/scripts.md#the-reason-of-a-failure) in an error
+reply. Only a recognized reason selects a recovery action. The screen
+shows the validated explanation as plain text, even for an unknown or
+absent reason. Diagnostics omit the explanation and raw process output.
+If the command fails before writing JSON, the app gives a process error.
+
+The current reader accepts only complete successful reads. Sync and
+recovery need separate handling for partial results on exit 1. Decode
+individual failures with `FailedNetwork` and preserve successful networks.
 
 ## Application structure
 
@@ -99,8 +105,11 @@ any worker still reading it.
 
 ## Current read path
 
-Read the unit and active portfolio with `showconfig --unit --portfolio`,
-then read `portfolios`. Treat an empty wallet, a network that has never
+Read the unit, active portfolio and server settings with
+`showconfig --unit --portfolio --host`, then read `portfolios`. Retain
+only the names of offline networks from the server settings. If a network
+becomes hidden during a listing, reload the overview once.
+Treat an empty wallet, a network that has never
 synced and a known zero balance as distinct states. A user can open the
 ledger or coin list for a synced network of the active portfolio. Issued
 addresses are also available before the first sync.

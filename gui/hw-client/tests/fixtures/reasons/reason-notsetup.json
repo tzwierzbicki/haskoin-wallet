@@ -1,0 +1,5 @@
+{
+  "error": "hw is not set up yet: there is no configuration file at /home/example/.hw/config.toml. Run hw without a command to set it up.",
+  "reason": "notsetup",
+  "type": "error"
+}

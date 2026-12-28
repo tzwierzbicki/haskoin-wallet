@@ -1,3 +1,4 @@
+pub mod failure;
 pub mod ledger;
 pub mod overview;
 pub mod reports;

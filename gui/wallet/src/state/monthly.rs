@@ -32,7 +32,7 @@ impl Request {
         let networks: Vec<_> = self.networks.iter().map(String::as_str).collect();
         client
             .monthly(self.wallet, self.portfolio, &networks)
-            .map_err(|error| error.to_string())
+            .map_err(|error| super::Problem::from(error).detail())
     }
 }
 
@@ -53,6 +53,7 @@ mod tests {
             let previous = Rc::downgrade(&state.monthly);
             let snapshot = Snapshot {
                 overview: Overview {
+                    offline_networks: Default::default(),
                     unit: "btc".into(),
                     portfolios: vec![directory_portfolio()],
                 },

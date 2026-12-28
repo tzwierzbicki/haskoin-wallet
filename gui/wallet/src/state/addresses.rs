@@ -1,15 +1,11 @@
 //! Publish both address chains together. A sync or another terminal can
 //! change the wallet between the portfolio read and either listing.
 
-use super::{Client, Network, Page, Scope};
+use super::{Client, Network, Page, Problem, Scope};
 
 impl Scope {
-    pub(super) fn addresses(&self, client: &Client, network: &Network) -> Result<Page, String> {
-        let read = |change| {
-            client
-                .addresses(self.wallet, self.portfolio, &self.network, change)
-                .map_err(|e| e.to_string())
-        };
+    pub(super) fn addresses(&self, client: &Client, network: &Network) -> Result<Page, Problem> {
+        let read = |change| client.addresses(self.wallet, self.portfolio, &self.network, change);
         let mut rows = read(false)?;
         rows.extend(read(true)?);
 
@@ -78,7 +74,11 @@ mod tests {
         let mut network = funded_network();
         network.synced = false;
         assert_eq!(
-            scope.read(&fake.client(), &network).err().as_deref(),
+            scope
+                .read(&fake.client(), &network)
+                .err()
+                .map(|e| e.detail())
+                .as_deref(),
             Some("The network sync status changed. Refresh to read the addresses again.")
         );
     }
@@ -96,6 +96,7 @@ mod tests {
             scope
                 .read(&fake.client(), &funded_network())
                 .err()
+                .map(|e| e.detail())
                 .as_deref(),
             Some("The address balances and portfolio disagree. Refresh to read them again.")
         );

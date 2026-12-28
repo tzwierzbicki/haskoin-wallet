@@ -16,7 +16,7 @@ with `cargo build --locked -p hw-gui`. Building and testing the Rust code
 requires no Haskell toolchain.
 
 The app starts `hw` from `PATH` with the environment it inherits. Use a
-compatible build of `hw` and an already configured, isolated test home.
+compatible build of `hw` and an isolated test home.
 Use only synthetic portfolios during development. The GUI reads local
 data through the usual CLI commands. Normal startup work in `hw` still
 applies, including database initialization and automatic maintenance.
@@ -37,6 +37,22 @@ first.
   ./target/debug/hw-gui
 )
 ```
+
+## Start or refresh the wallet
+
+If setup is missing, run `hw` without a command in a terminal in the same
+home. Complete [setup](../docs/configuration.md#the-setup), then select
+**Refresh**. If the configuration is invalid, correct the file named by
+`hw` and refresh. **No portfolios yet** means the read succeeded.
+
+If the database is busy, wait for the other command to finish and retry.
+For an incompatible or damaged database, read the explanation from `hw`.
+The app never attempts a repair. If a refresh fails, the last successful
+view stays open. Select **Details** in the warning to read the explanation.
+
+**Offline** means the network has no server configured. You can still
+inspect local data, including addresses issued before the first sync.
+To sync that network, configure its server in `hw` first.
 
 ## Open a transaction from the overview
 
@@ -194,6 +210,10 @@ PDF or choose a spreadsheet tab. The preview shows up to ten data rows per
 tab and up to 128 KiB of a journal. **Save As** copies the complete file
 to a new local path. It never replaces an existing file. Cancel the chooser
 to keep reviewing, or close the preview to discard the temporary copy.
+
+If `hw` refuses a statement because it could miss transactions, the preview
+shows why and **Save As** stays disabled. Run `hw sync` in a terminal, then
+preview the statement again.
 
 PDF previews use `pdfinfo` and `pdftoppm` from Poppler (`poppler-utils` on
 Ubuntu). Spreadsheet previews use `unzip`. If a viewer is missing, you

@@ -1,0 +1,28 @@
+{
+  "contactsheld": [],
+  "notserved": [],
+  "notsynced": [
+    {
+      "error": "The store at http://127.0.0.1:1/btc/ is on another chain of btc than the wallet synced with: it does not have the block 0000000000000000000000000000000000000000000000000000000000000000 at height 799902, which is too deep for a reorganization to replace. hw did not sync btc with it. If the chain of this store is the right one, as after a test network was reset or when the server of the last sync was wrong, follow it with:\n  hw sync --network btc --new-chain",
+      "network": "btc",
+      "reason": "otherchain"
+    }
+  ],
+  "syncres": [],
+  "type": "sync",
+  "wallets": [
+    {
+      "description": "",
+      "fingerprint": "bc560f95",
+      "portfolios": [
+        {
+          "active": true,
+          "created": "2023-11-14T22:13:20Z",
+          "description": "",
+          "portfolio": 0
+        }
+      ],
+      "wallet": 0
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 //! Keep one private original for the lifetime of the preview. Repeating
 //! the command at save time could change the balances or statement date.
 
+use crate::state::Problem;
 use gtk::glib;
 use hw_client::{Client, Report, ReportFilter};
 use std::{
@@ -30,15 +31,13 @@ impl Artifact {
         client: &Client,
         report: &Report,
         filter: &ReportFilter,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Problem> {
         let dir = glib::mkdtemp(std::env::temp_dir().join("hw-report-XXXXXX"))
             .ok_or("Could not create a private directory for the report.")?;
         let file = Self {
             path: dir.join(report.filename()),
         };
-        client
-            .export(report, filter, &file.path)
-            .map_err(|e| e.to_string())?;
+        client.export(report, filter, &file.path)?;
         Ok(file)
     }
 
@@ -123,6 +122,25 @@ mod tests {
     use super::*;
     use crate::test_support::report_writer;
     use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn an_incomplete_statement_returns_the_sync_reason_instead_of_a_savable_file() {
+        let fake = crate::test_support::refusal(include_str!(
+            "../../../../hw-client/tests/fixtures/reasons/reason-syncfirst.json"
+        ));
+        let report = Report::Balances {
+            portfolio: hw_client::PortfolioRef {
+                wallet: 0,
+                portfolio: 1,
+            },
+            date: None,
+            holder: String::new(),
+        };
+        let refusal = Artifact::generate(&fake.client(), &report, &ReportFilter::All)
+            .err()
+            .expect("a refused statement has no preview file");
+        assert_eq!(refusal.reason(), Some(hw_client::Reason::SyncFirst));
+    }
 
     #[test]
     fn closing_without_saving_removes_the_private_original() {

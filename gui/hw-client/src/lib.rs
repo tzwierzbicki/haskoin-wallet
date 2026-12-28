@@ -7,12 +7,14 @@
 mod activity;
 mod addresses;
 mod directory;
+mod failure;
 mod holdings;
 mod monthly;
 mod report;
 mod transaction;
 mod wire;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
@@ -20,6 +22,7 @@ use std::process::{Command, Stdio};
 
 pub use addresses::{Address, AddressBalance};
 pub use directory::{ContactEntry, ContactHolder, TagUsage};
+pub use failure::{CommandFailure, FailedNetwork, Reason};
 pub use holdings::{Coin, CoinBalance, CoinLock};
 pub use monthly::{BalancePoint, Day, Month, MonthFigures, ParseDayError, Summary, Unconfirmed};
 pub use report::{Report, ReportFilter};
@@ -27,11 +30,10 @@ pub use transaction::{
     BlockRef, CoinHold, Contact, NonstandardInput, NonstandardOutput, OtherPortfolio, OutPoint,
     OwnInput, OwnOutput, PastGap, Pending, Rival, Spender, Tag, Transaction,
 };
+use wire::Reply;
 pub use wire::{Balance, Network, Portfolio, PortfolioRef};
-use wire::{Failure, Reply};
 
-/// A wallet read that could not be completed. Its details are safe to display.
-#[derive(Debug)]
+/// A wallet command that could not be completed. Display and Debug omit subprocess output.
 pub enum Error {
     /// The process could not be started or its output could not be collected.
     Process {
@@ -39,7 +41,10 @@ pub enum Error {
         kind: io::ErrorKind,
     },
     /// `hw` reported a command error.
-    Command { command: &'static str },
+    Command {
+        command: &'static str,
+        failure: CommandFailure,
+    },
     /// `hw` exited unsuccessfully without a command error.
     Exit {
         command: &'static str,
@@ -57,11 +62,66 @@ pub enum Error {
     PendingChanged,
 }
 
+impl Error {
+    /// The reason when `hw` gave one this client recognizes.
+    pub fn reason(&self) -> Option<Reason> {
+        match self {
+            Self::Command { failure, .. } => failure.reason(),
+            _ => None,
+        }
+    }
+
+    /// The `hw` sentence. Treat it as untrusted plain text and keep it out of logs.
+    pub fn message(&self) -> Option<&str> {
+        match self {
+            Self::Command { failure, .. } => Some(failure.message()),
+            _ => None,
+        }
+    }
+
+    /// The network of the failing store, when provided by `hw`.
+    pub fn network(&self) -> Option<&str> {
+        match self {
+            Self::Command { failure, .. } => failure.network(),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Debug for Error {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Process { command, kind } => out
+                .debug_struct("Process")
+                .field("command", command)
+                .field("kind", kind)
+                .finish(),
+            Self::Command { command, .. } => out
+                .debug_struct("Command")
+                .field("command", command)
+                .finish(),
+            Self::Exit { command, code } => out
+                .debug_struct("Exit")
+                .field("command", command)
+                .field("code", code)
+                .finish(),
+            Self::InvalidResponse { command } => out
+                .debug_struct("InvalidResponse")
+                .field("command", command)
+                .finish(),
+            Self::InvalidNetwork => out.write_str("InvalidNetwork"),
+            Self::InvalidReport => out.write_str("InvalidReport"),
+            Self::ActivePortfolioChanged => out.write_str("ActivePortfolioChanged"),
+            Self::PendingChanged => out.write_str("PendingChanged"),
+        }
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Process { command, kind } => write!(out, "Could not run hw {command} ({kind})."),
-            Self::Command { command } => write!(out, "hw {command} reported an error."),
+            Self::Command { command, .. } => write!(out, "hw {command} reported an error."),
             Self::Exit {
                 command,
                 code: Some(code),
@@ -89,6 +149,8 @@ impl std::error::Error for Error {}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Overview {
     pub unit: String,
+    /// Shown networks configured without a server. Local reads still work.
+    pub offline_networks: BTreeSet<String>,
     pub portfolios: Vec<Portfolio>,
 }
 
@@ -118,7 +180,7 @@ impl Client {
         let Reply::ShowConfig {
             settings,
             activeportfolio,
-        } = self.run("showconfig", &["--unit", "--portfolio"])?
+        } = self.run("showconfig", &["--unit", "--portfolio", "--host"])?
         else {
             return Err(Error::InvalidResponse {
                 command: "showconfig",
@@ -133,6 +195,25 @@ impl Client {
             .ok_or(Error::InvalidResponse {
                 command: "showconfig",
             })?;
+        let mut hosts = BTreeMap::new();
+        for setting in &settings {
+            if let Some(network) = setting.key.strip_prefix("host-") {
+                let value = setting.value.as_str().filter(|value| !value.is_empty());
+                if !valid_network(network)
+                    || value.is_none()
+                    || hosts.insert(network, value == Some("offline")).is_some()
+                {
+                    return Err(Error::InvalidResponse {
+                        command: "showconfig",
+                    });
+                }
+            }
+        }
+        if hosts.is_empty() {
+            return Err(Error::InvalidResponse {
+                command: "showconfig",
+            });
+        }
 
         let Reply::Portfolios { portfolios } = self.run("portfolios", &[])? else {
             return Err(Error::InvalidResponse {
@@ -143,9 +224,23 @@ impl Client {
         if active.next().map(PortfolioRef::from) != activeportfolio || active.next().is_some() {
             return Err(Error::ActivePortfolioChanged);
         }
+        if portfolios
+            .iter()
+            .flat_map(|p| &p.networks)
+            .any(|n| !hosts.contains_key(n.network.as_str()))
+        {
+            return Err(Error::InvalidResponse {
+                command: "showconfig",
+            });
+        }
 
         Ok(Overview {
             unit: unit.to_owned(),
+            offline_networks: hosts
+                .into_iter()
+                .filter(|(_, offline)| *offline)
+                .map(|(name, _)| name.to_owned())
+                .collect(),
             portfolios,
         })
     }
@@ -189,19 +284,15 @@ impl Client {
                 kind: error.kind(),
             })?;
 
-        let reply = serde_json::from_slice(&output.stdout);
-        if reply.is_err()
-            && serde_json::from_slice::<Failure>(&output.stdout)
-                .is_ok_and(|failure| failure.kind == "error")
+        let code = output.status.code();
+        if code == Some(1)
+            && let Some(failure) = CommandFailure::decode(&output.stdout)
         {
-            return Err(Error::Command { command });
+            return Err(Error::Command { command, failure });
         }
         if !output.status.success() {
-            return Err(Error::Exit {
-                command,
-                code: output.status.code(),
-            });
+            return Err(Error::Exit { command, code });
         }
-        reply.map_err(|_| Error::InvalidResponse { command })
+        serde_json::from_slice(&output.stdout).map_err(|_| Error::InvalidResponse { command })
     }
 }

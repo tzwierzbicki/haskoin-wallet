@@ -1,0 +1,5 @@
+{
+  "error": "The network btctest4 is hidden. hw shows btc and bch. To show btctest4 too, run this command, with the address of its haskoin-store for URL, local for the indexer of hw, or offline to work on it without a server:\n  hw setconfig --host btctest4=URL",
+  "reason": "hiddennetwork",
+  "type": "error"
+}

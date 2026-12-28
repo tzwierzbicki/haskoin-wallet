@@ -1,0 +1,5 @@
+{
+  "error": "Cancelled: the input ended before the answer. In a script, --yes answers this question.",
+  "reason": "cancelled",
+  "type": "error"
+}

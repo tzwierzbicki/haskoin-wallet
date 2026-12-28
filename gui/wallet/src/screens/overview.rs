@@ -8,7 +8,7 @@ use gtk::Orientation::{Horizontal, Vertical};
 use hw_client::{CoinBalance, Network, Overview, Portfolio};
 use std::collections::BTreeMap;
 
-use super::{flexible, label, network_icon, status};
+use super::{flexible, label, network_icon, status, wrapped};
 use crate::{
     format::{Unit, amount, network_name, unit_name},
     state::{Page, State, activity::Activity},
@@ -169,6 +169,7 @@ pub fn view(
                         network,
                         balances.get(&network.network),
                         unit,
+                        data.offline_networks.contains(&network.network),
                         history,
                     ));
                 }
@@ -183,11 +184,10 @@ pub fn view(
                     }
                     Err(reason) => {
                         body.append(&charts.panel);
-                        let warning = label(
+                        let warning = wrapped(
                             &format!("Activity unavailable. {reason} Select Refresh to try again."),
                             "notice",
                         );
-                        warning.set_wrap(true);
                         body.append(&warning);
                     }
                 }
@@ -227,6 +227,7 @@ fn panel(
     n: &Network,
     breakdown: Option<&CoinBalance>,
     unit: Unit,
+    offline: bool,
     history: Option<adw::Bin>,
 ) -> gtk::Box {
     let card = gtk::Box::new(Vertical, 14);
@@ -242,6 +243,9 @@ fn panel(
     name.set_hexpand(true);
     name.set_wrap(true);
     heading.append(&name);
+    if offline {
+        heading.append(&label("Offline", "subtle"));
+    }
     title.append(&heading);
     card.append(&title);
 
@@ -252,7 +256,11 @@ fn panel(
     if !n.synced {
         card.append(&label("Not synced", "unknown"));
         let hint = label(
-            "Run a sync in hw, then refresh to see the balance and transactions.",
+            if offline {
+                "This network is offline. Configure a server in hw before syncing. Existing addresses are available."
+            } else {
+                "Run a sync in hw, then refresh to see the balance and transactions."
+            },
             "subtle",
         );
         hint.set_wrap(true);
@@ -407,7 +415,7 @@ mod tests {
         btc.balance.spendable = 0;
         btc.balance.confirmed = 0;
         btc.balance.coins = 0;
-        let card = panel(&btc, None, Unit::Sat, None);
+        let card = panel(&btc, None, Unit::Sat, false, None);
         let text = labels(&card);
         assert!(
             text.windows(3)
@@ -434,7 +442,7 @@ mod tests {
     fn a_network_that_never_synced_offers_only_addresses_and_no_amounts() {
         let mut btc = network();
         btc.synced = false;
-        let card = panel(&btc, None, Unit::Sat, None);
+        let card = panel(&btc, None, Unit::Sat, false, None);
         let text = labels(&card);
         assert!(text.iter().any(|label| label == "Not synced"));
         assert!(!text.iter().any(|label| label.ends_with("sat")));
@@ -444,11 +452,60 @@ mod tests {
         assert_eq!(buttons[0].action_target_value().unwrap().str(), Some("btc"));
     }
 
+    // Offline setup must not direct the user to sync without a server.
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn an_offline_unsynced_network_explains_setup_and_keeps_addresses_available() {
+        let mut btc = network();
+        btc.synced = false;
+        let card = panel(&btc, None, Unit::Sat, true, None);
+        let text = labels(&card);
+        assert!(text.iter().any(|label| label == "Offline"));
+        assert!(text.iter().any(|label| label == "Not synced"));
+        assert!(text.iter().any(|label| label == "This network is offline. Configure a server in hw before syncing. Existing addresses are available."));
+        assert!(!text.iter().any(|label| label.starts_with("Run a sync")));
+        assert!(!text.iter().any(|label| label.ends_with("sat")));
+        let buttons = widgets::<gtk::Button>(&card);
+        assert_eq!(buttons.len(), 1);
+        assert_eq!(buttons[0].action_name().as_deref(), Some("win.addresses"));
+    }
+
+    // An offline server setting does not prevent reading saved balances or listings.
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn an_offline_synced_network_keeps_local_balances_and_all_listing_links() {
+        let balances = support::balances();
+        let card = panel(
+            &funded_network(),
+            balances.get("btc"),
+            Unit::Sat,
+            true,
+            None,
+        );
+        let text = labels(&card);
+        assert!(text.iter().any(|label| label == "Offline"));
+        assert!(text.iter().any(|label| label == "7 000"));
+        let buttons = widgets::<gtk::Button>(&card);
+        for action in ["win.network", "win.coins", "win.addresses"] {
+            assert!(
+                buttons
+                    .iter()
+                    .any(|button| button.action_name().as_deref() == Some(action))
+            );
+        }
+    }
+
     #[gtk::test]
     #[ignore = "requires an isolated display"]
     fn each_unspendable_amount_opens_only_the_coins_it_describes() {
         let balances = support::balances();
-        let card = panel(&funded_network(), balances.get("btc"), Unit::Sat, None);
+        let card = panel(
+            &funded_network(),
+            balances.get("btc"),
+            Unit::Sat,
+            false,
+            None,
+        );
         let buttons = widgets::<gtk::Button>(&card);
         // Pending payments and tag locks hold 50,000 + 2,000 = 52,000 sat.
         for (caption, amount, reason) in [

@@ -1,0 +1,5 @@
+{
+  "error": "The database is at version 6, newer than the version 5 of this hw",
+  "reason": "databaseincompatible",
+  "type": "error"
+}

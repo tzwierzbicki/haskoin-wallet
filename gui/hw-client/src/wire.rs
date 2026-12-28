@@ -1,4 +1,4 @@
-use serde::{Deserialize, Deserializer, de::IgnoredAny};
+use serde::{Deserialize, Deserializer};
 
 use crate::directory::{ContactGroup, TagUsage};
 use crate::{Address, AddressBalance, Coin, CoinBalance, Transaction};
@@ -133,14 +133,6 @@ pub(crate) struct History {
     #[serde(rename = "type")]
     pub kind: String,
     pub groups: Vec<Group>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Failure {
-    #[serde(rename = "type")]
-    pub kind: String,
-    #[serde(rename = "error")]
-    _error: IgnoredAny,
 }
 
 #[derive(Deserialize)]

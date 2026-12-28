@@ -1,0 +1,28 @@
+{
+  "contactsheld": [],
+  "notserved": [],
+  "notsynced": [
+    {
+      "error": "The store at http://127.0.0.1:1/btc/ has reached block 799901 of btc only, and the wallet synced as far as block 800002. A store that is new or still reads the chain is that far behind, and so is another server than the one of the last sync. hw did not sync btc with it. If the chain of this store is the right one, as after a test network was reset or when the server of the last sync was wrong, follow it with:\n  hw sync --network btc --new-chain",
+      "network": "btc",
+      "reason": "servernotready"
+    }
+  ],
+  "syncres": [],
+  "type": "sync",
+  "wallets": [
+    {
+      "description": "",
+      "fingerprint": "bc560f95",
+      "portfolios": [
+        {
+          "active": true,
+          "created": "2023-11-14T22:13:20Z",
+          "description": "",
+          "portfolio": 0
+        }
+      ],
+      "wallet": 0
+    }
+  ]
+}

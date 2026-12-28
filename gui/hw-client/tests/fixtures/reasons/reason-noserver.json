@@ -1,0 +1,5 @@
+{
+  "error": "None of the networks btc and bch has a server to ask about its chain. To set one, give the address of a haskoin-store of the network:\n  hw setconfig --host NETWORK=URL",
+  "reason": "noserver",
+  "type": "error"
+}

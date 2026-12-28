@@ -1,0 +1,5 @@
+{
+  "error": "The addresses of portfolio1 on btc were never synced: the statement could miss their transactions. Run hw sync first",
+  "reason": "syncfirst",
+  "type": "error"
+}

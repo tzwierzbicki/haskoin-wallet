@@ -223,3 +223,39 @@ pub fn report_writer() -> support::FakeHw {
         printf '{"type":"file","file":"%s"}' "$2""#,
     )
 }
+
+/// One failing command, including the exit status of a JSON refusal.
+pub fn refusal(reply: &str) -> support::FakeHw {
+    support::FakeHw::new(&format!("cat <<'REPLY'\n{reply}\nREPLY\nexit 1"))
+}
+
+pub fn startup_problem(reply: &str) -> crate::state::Problem {
+    crate::state::Request::Overview
+        .run(&refusal(reply).client())
+        .err()
+        .expect("startup should have failed")
+}
+
+/// The terminal hides BTC just as the address listing starts. A second
+/// attempt at that listing would fail even after reading the new settings.
+pub fn network_hidden_during_read() -> support::FakeHw {
+    support::FakeHw::new(
+        r#"
+net=btc
+if test -f "$0.hidden"; then net=bch; fi
+case "$*" in
+  'showconfig --portfolio --json')
+    echo '{"type":"showconfig","settings":[],"activeportfolio":{"wallet":1,"portfolio":2}}';;
+  'showconfig --unit --portfolio --host --json')
+    printf '{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-%s","value":"offline"}],"activeportfolio":{"wallet":1,"portfolio":2}}' "$net";;
+  'portfolios --json')
+    printf '{"type":"portfolios","portfolios":[{"wallet":1,"portfolio":2,"name":"portfolio2","description":"","active":true,"networks":[{"network":"%s","synced":false,"addresses":0,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}]}' "$net";;
+  'addresses --network btc --json')
+    if test -f "$0.hidden"; then exit 91; fi
+    touch "$0.hidden"
+    echo '{"type":"error","reason":"hiddennetwork","error":"The network btc is hidden."}'
+    exit 1;;
+  *) exit 91;;
+esac"#,
+    )
+}

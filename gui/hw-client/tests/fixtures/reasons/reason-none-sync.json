@@ -1,0 +1,51 @@
+{
+  "contactsheld": [],
+  "notserved": [],
+  "notsynced": [
+    {
+      "error": "There is no haskoin-store at http://127.0.0.1:1/bch/: the server answered its health check with 404 Not Found. Check the key host-bch of the configuration file. To leave bch without a server:\n  hw setconfig --host bch=offline",
+      "network": "bch"
+    }
+  ],
+  "syncres": [
+    {
+      "balance": {
+        "coins": 1,
+        "confirmed": 50000,
+        "spendable": 50000,
+        "total": 50000,
+        "unconfirmed": 0
+      },
+      "bestblock": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bestheight": 800002,
+      "coinupdates": 1,
+      "conflicted": 0,
+      "discovered": 0,
+      "locksmoved": [],
+      "network": "btc",
+      "notlisted": [],
+      "notpublished": [],
+      "portfolio": 0,
+      "rebroadcast": 0,
+      "tokencoins": [],
+      "txupdates": 1,
+      "wallet": 0
+    }
+  ],
+  "type": "sync",
+  "wallets": [
+    {
+      "description": "",
+      "fingerprint": "bc560f95",
+      "portfolios": [
+        {
+          "active": true,
+          "created": "2023-11-14T22:13:20Z",
+          "description": "",
+          "portfolio": 0
+        }
+      ],
+      "wallet": 0
+    }
+  ]
+}

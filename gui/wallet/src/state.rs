@@ -6,6 +6,9 @@ mod addresses;
 pub mod coins;
 pub mod directory;
 pub mod monthly;
+mod problem;
+
+pub use problem::Problem;
 
 use crate::format::Unit;
 use activity::{Activity, Link, Selection};
@@ -23,7 +26,7 @@ pub struct State {
     pub monthly: monthly::Cache,
     pub unit: Option<Unit>,
     pub busy: bool,
-    pub error: Option<String>,
+    pub error: Option<Problem>,
 }
 
 pub struct Snapshot {
@@ -58,7 +61,7 @@ pub enum Message {
     Inspect(Link),
     Overview,
     Unit(Unit),
-    Loaded(Result<Snapshot, String>),
+    Loaded(Result<Snapshot, Problem>),
 }
 
 pub enum Effect {
@@ -133,6 +136,14 @@ impl State {
                         }
                     }
                     Err(error) => {
+                        if self.snapshot.is_some()
+                            && matches!(
+                                error.reason(),
+                                Some(hw_client::Reason::Cancelled | hw_client::Reason::Declined)
+                            )
+                        {
+                            return Effect::None;
+                        }
                         self.error = Some(error);
                         if self.snapshot.is_some() {
                             return Effect::None;
@@ -206,13 +217,13 @@ impl State {
 const CHANGED: &str = "The balances and coin totals disagree. Refresh to read them again.";
 
 impl Request {
-    pub fn run(self, client: &Client) -> Result<Snapshot, String> {
-        let overview = client.overview().map_err(|e| e.to_string())?;
+    pub fn run(self, client: &Client) -> Result<Snapshot, Problem> {
+        let overview = client.overview()?;
         let active = overview.portfolios.iter().find(|p| p.active);
         // Return to the overview if the terminal switched portfolios or hid
         // this network between the click and the read.
         let page = if let Self::Reports = self {
-            Page::Reports(client.tags().map_err(|e| e.to_string())?.into())
+            Page::Reports(client.tags()?.into())
         } else if let Self::Directory(dir) = self {
             dir.read(client)?
         } else if let Self::Network(scope) = self
@@ -222,15 +233,22 @@ impl Request {
                 n.network == scope.network && (n.synced || matches!(scope.tab, Tab::Addresses))
             })
         {
-            scope.read(client, network)?
+            match scope.read(client, network) {
+                // A terminal may have hidden the network after the portfolio
+                // read. Reload the overview once, without reissuing the listing.
+                Err(problem) if problem.reason() == Some(hw_client::Reason::HiddenNetwork) => {
+                    return Self::Overview.run(client);
+                }
+                result => result?,
+            }
         } else {
             let balances = breakdown(client, active)?;
             let activity = match active.map(|p| Activity::read(client, p)) {
                 None => Ok(Activity::default()),
                 Some(Err(e @ (Error::ActivePortfolioChanged | Error::PendingChanged))) => {
-                    return Err(e.to_string());
+                    return Err(e.into());
                 }
-                Some(result) => result.map_err(|e| e.to_string()),
+                Some(result) => result.map_err(|e| Problem::from(e).detail()),
             };
             Page::Overview(balances, activity)
         };
@@ -241,13 +259,11 @@ impl Request {
 fn breakdown(
     client: &Client,
     active: Option<&Portfolio>,
-) -> Result<BTreeMap<String, CoinBalance>, String> {
+) -> Result<BTreeMap<String, CoinBalance>, Problem> {
     let Some(p) = active.filter(|p| p.networks.iter().any(|n| n.synced)) else {
         return Ok(BTreeMap::new());
     };
-    let balances = client
-        .balances(p.wallet, p.portfolio)
-        .map_err(|e| e.to_string())?;
+    let balances = client.balances(p.wallet, p.portfolio)?;
     if p.networks
         .iter()
         .filter(|n| n.synced)
@@ -259,22 +275,18 @@ fn breakdown(
 }
 
 impl Scope {
-    fn read(self, client: &Client, network: &Network) -> Result<Page, String> {
+    fn read(self, client: &Client, network: &Network) -> Result<Page, Problem> {
         if let Tab::Addresses = self.tab {
             return self.addresses(client, network);
         }
         if let Tab::Coins(filter) = self.tab {
-            let coins = client
-                .coins(self.wallet, self.portfolio, &self.network)
-                .map_err(|e| e.to_string())?;
+            let coins = client.coins(self.wallet, self.portfolio, &self.network)?;
             if !coins::complete(network, &coins) {
                 return Err(CHANGED.into());
             }
             return Ok(Page::Coins(network.clone(), coins.into(), filter));
         }
-        let rows = client
-            .transactions(self.wallet, self.portfolio, &self.network)
-            .map_err(|e| e.to_string())?;
+        let rows = client.transactions(self.wallet, self.portfolio, &self.network)?;
         let target = match self.tab {
             Tab::Related(filter) => Some(Target::Filter(filter)),
             Tab::Pending(hash) => Some(Target::Inspect(Selection {
@@ -308,11 +320,58 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hiding_a_network_during_a_listing_reloads_the_overview_with_the_visible_networks() {
+        let fake = crate::test_support::network_hidden_during_read();
+        let snapshot = Request::Network(Scope {
+            wallet: 1,
+            portfolio: 2,
+            network: "btc".into(),
+            tab: Tab::Addresses,
+        })
+        .run(&fake.client())
+        .unwrap();
+        assert!(matches!(snapshot.page, Page::Overview(..)));
+        let networks = &snapshot.overview.portfolios[0].networks;
+        assert_eq!(networks.len(), 1);
+        assert_eq!(networks[0].network, "bch");
+    }
+
+    #[test]
+    fn cancelling_or_declining_keeps_the_last_view_without_a_warning() {
+        let mut state = State::default();
+        state.update(Message::Loaded(Ok(Snapshot {
+            overview: Overview {
+                offline_networks: Default::default(),
+                unit: "sat".into(),
+                portfolios: vec![],
+            },
+            page: Page::Tags(Default::default()),
+        })));
+        for reply in [
+            include_str!("../../hw-client/tests/fixtures/reasons/reason-cancelled.json"),
+            include_str!("../../hw-client/tests/fixtures/reasons/reason-declined.json"),
+        ] {
+            state.update(Message::Refresh);
+            let error = crate::test_support::startup_problem(reply);
+            assert!(matches!(
+                state.update(Message::Loaded(Err(error))),
+                Effect::None
+            ));
+            assert!(!state.busy);
+            assert!(state.error.is_none());
+            assert!(matches!(
+                state.snapshot.as_ref().unwrap().page,
+                Page::Tags(_)
+            ));
+        }
+    }
+
+    #[test]
     fn a_change_in_pending_payments_invalidates_the_whole_overview() {
         let fake = crate::test_support::support::pending_removed_during_read();
         let result = Request::Overview.run(&fake.client());
         assert_eq!(
-            result.err().as_deref(),
+            result.err().map(|e| e.detail()).as_deref(),
             Some("Pending payments changed. Refresh to read them again.")
         );
     }
@@ -323,6 +382,7 @@ mod tests {
         state.update(Message::Refresh);
         state.update(Message::Loaded(Ok(Snapshot {
             overview: Overview {
+                offline_networks: Default::default(),
                 unit: "bit".into(),
                 portfolios: vec![],
             },
@@ -332,7 +392,10 @@ mod tests {
         assert!(matches!(state.update(Message::Refresh), Effect::None));
         let effect = state.update(Message::Loaded(Err("Read failed".into())));
         assert!(matches!(effect, Effect::None));
-        assert_eq!(state.error.as_deref(), Some("Read failed"));
+        assert_eq!(
+            state.error.as_ref().map(Problem::detail).as_deref(),
+            Some("Read failed")
+        );
         assert!(!state.busy);
         assert_eq!(state.display_unit(), Unit::Bit);
         assert!(state.snapshot.unwrap().overview.portfolios.is_empty());

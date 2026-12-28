@@ -1,0 +1,5 @@
+{
+  "error": "The configuration file /home/example/.hw/config.toml could not be read, at line 1: the key \"gap\" must be a whole number from 1 to 1000",
+  "reason": "invalidconfig",
+  "type": "error"
+}

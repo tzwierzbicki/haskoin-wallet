@@ -1,0 +1,4 @@
+{
+  "error": "--new-chain goes with --network: it follows the new chain of the store of one network",
+  "type": "error"
+}
