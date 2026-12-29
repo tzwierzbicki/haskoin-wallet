@@ -250,8 +250,11 @@ see the full list, including any tags grouped under a count such as **+2**.
   tag use or choose **Held by a wallet** to see contacts whose addresses
   also belong to a wallet. The inspector shows the full address for Copy
   and, when applicable, the wallet, portfolio and path that hold it.
-- In **Tags**, search by name or colour. You can filter for tags that
-  lock coins or for unused tags. Counts of tagged addresses, contacts
+- In **Tags**, search by name or colour. A padlock beside a tag name means
+  the tag locks coins on addresses. The same icon appears when you add a
+  tag to an address. Hover over the tag to see **Locks coins**.
+  You can filter for tags that lock coins or for unused tags.
+  Counts of tagged addresses, contacts
   and transactions cover **all wallets and portfolios**.
 
 Under **Matching activity**, choose a synced network of the selected

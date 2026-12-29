@@ -38,14 +38,20 @@ fn circle(color: Option<&str>, size: f32, padding: f32) -> Option<gtk::gdk::Pain
     snapshot.to_paintable(Some(&gtk::graphene::Size::new(side, side)))
 }
 
-// Keep the dot centred with the chip's controls regardless of the font's bullet baseline.
+// Centre the dot with the controls independently of the font's bullet baseline.
+fn marker_image() -> gtk::Image {
+    gtk::Image::builder()
+        .pixel_size(10)
+        .valign(gtk::Align::Center)
+        .build()
+}
+
 pub(in crate::screens) fn chip(tag: &Tag) -> gtk::Box {
     let chip = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     chip.add_css_class("inspector-tag");
     if let Some(dot) = circle(tag.color.as_deref(), 10., 0.) {
-        let marker = gtk::Image::from_paintable(Some(&dot));
-        marker.set_pixel_size(10);
-        marker.set_valign(gtk::Align::Center);
+        let marker = marker_image();
+        marker.set_paintable(Some(&dot));
         chip.append(&marker);
     }
     chip.append(&crate::screens::wrapped(&tag.name, "tag-name"));
@@ -145,10 +151,61 @@ pub(in crate::screens) fn factory(
     factory
 }
 
-pub(super) fn directory(label: &gtk::Label, tag: &TagUsage) {
-    let text = name(&tag.name, tag.color.as_deref());
-    label.set_markup(&text);
-    label.set_tooltip_markup(Some(&text));
+pub(in crate::screens) fn lock_icon(visible: bool) -> gtk::Image {
+    let lock = gtk::Image::builder()
+        .icon_name("changes-prevent-symbolic")
+        .pixel_size(13)
+        .valign(gtk::Align::Center)
+        .tooltip_text("Locks coins")
+        .visible(visible)
+        .build();
+    lock.update_property(&[gtk::accessible::Property::Label("Locks coins")]);
+    lock
+}
+
+// Only the name can shrink. Even a long tag keeps the lock next to its text.
+pub(in crate::screens) fn name_row(class: &str, max_chars: Option<i32>) -> gtk::Box {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let label = if let Some(max_chars) = max_chars {
+        gtk::Label::builder()
+            .css_classes([class])
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .max_width_chars(max_chars)
+            .xalign(0.)
+            .build()
+    } else {
+        crate::screens::wrapped("", class)
+    };
+    row.append(&marker_image());
+    row.append(&label);
+    row.append(&lock_icon(false));
+    row
+}
+
+pub(in crate::screens) fn bind_name(row: &gtk::Box, tag: &TagUsage, address_lock: bool) {
+    let dot = row
+        .first_child()
+        .and_downcast::<gtk::Image>()
+        .expect("tag colour");
+    let label = dot
+        .next_sibling()
+        .and_downcast::<gtk::Label>()
+        .expect("tag name");
+    let lock = row.last_child().expect("tag lock");
+    let color = tag.color.as_deref();
+    let marker = circle(color, 10., 0.);
+    dot.set_paintable(marker.as_ref());
+    dot.set_visible(marker.is_some());
+    label.set_text(&tag.name);
+    let locked = address_lock && tag.locks_coins;
+    lock.set_visible(locked);
+    let text = name(&tag.name, color);
+    let tooltip = if locked {
+        format!("{text} · Locks coins")
+    } else {
+        text
+    };
+    row.set_tooltip_markup(Some(&tooltip));
 }
 
 pub(super) fn list(label: &gtk::Label, tags: &[Tag]) {
@@ -212,12 +269,38 @@ mod tests {
         let mut rows = tags();
         rows[0].color = Some("green".into());
         rows[0].name = "sales <R&D>".into();
-        let cell = gtk::Label::new(None);
-        directory(&cell, &rows[0]);
-        assert_eq!(cell.text(), "● sales <R&D>");
-        assert!(cell.label().contains("#23955d"));
-        directory(&cell, &rows[1]);
+        let row = name_row("heading", Some(-1));
+        let dot = row.first_child().and_downcast::<gtk::Image>().unwrap();
+        let cell = dot.next_sibling().and_downcast::<gtk::Label>().unwrap();
+        bind_name(&row, &rows[0], true);
+        assert!(dot.is_visible() && dot.paintable().is_some());
+        assert_eq!(cell.text(), "sales <R&D>");
+        assert_eq!(row.tooltip_text().as_deref(), Some("● sales <R&D>"));
+        assert!(row.tooltip_markup().unwrap().contains("#23955d"));
+        bind_name(&row, &rows[1], true);
+        assert!(!dot.is_visible());
         assert_eq!(cell.label(), "utilities");
+    }
+
+    // Reusing a locking tag's row for an ordinary tag should clear its icon and warning.
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn a_reused_tag_row_only_shows_the_current_lock() {
+        let mut tags = tags();
+        tags[0].locks_coins = true;
+        tags[0].color = Some("red".into());
+        let row = name_row("heading", Some(-1));
+        bind_name(&row, &tags[0], true);
+        let lock = row.last_child().and_downcast::<gtk::Image>().unwrap();
+        assert_eq!(
+            lock.icon_name().as_deref(),
+            Some("changes-prevent-symbolic")
+        );
+        assert!(lock.is_visible());
+        assert_eq!(row.tooltip_text().as_deref(), Some("● sales · Locks coins"));
+        bind_name(&row, &tags[1], true);
+        assert!(!lock.is_visible());
+        assert_eq!(row.tooltip_text().as_deref(), Some("utilities"));
     }
 
     #[gtk::test]

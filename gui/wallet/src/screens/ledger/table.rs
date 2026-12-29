@@ -295,33 +295,44 @@ pub(super) fn column<T: 'static>(
     numeric: bool,
     bind: impl Fn(&gtk::Label, &T) + 'static,
 ) -> gtk::ColumnViewColumn {
-    let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(move |_, object| {
-        let item = object
-            .downcast_ref::<gtk::ListItem>()
-            .expect("ledger list item");
+    let setup = move || {
         let text = label("", class);
         text.set_ellipsize(gtk::pango::EllipsizeMode::End);
         text.set_xalign(if numeric { 1.0 } else { 0.0 });
         if class == "ledger-status" {
             text.set_halign(gtk::Align::Start);
         }
-        item.set_child(Some(&text));
+        text
+    };
+    widget_column(table, rows, title, width, setup, bind)
+}
+
+pub(super) fn widget_column<T: 'static, W: IsA<gtk::Widget>>(
+    table: &gtk::ColumnView,
+    rows: &Arc<[T]>,
+    title: &str,
+    width: Option<i32>,
+    setup: impl Fn() -> W + 'static,
+    bind: impl Fn(&W, &T) + 'static,
+) -> gtk::ColumnViewColumn {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(move |_, object| {
+        let item = object
+            .downcast_ref::<gtk::ListItem>()
+            .expect("ledger list item");
+        item.set_child(Some(&setup()));
     });
     let rows = rows.clone();
     factory.connect_bind(move |_, object| {
         let item = object
             .downcast_ref::<gtk::ListItem>()
             .expect("ledger list item");
-        let label = item
-            .child()
-            .and_downcast::<gtk::Label>()
-            .expect("ledger cell");
+        let cell = item.child().and_downcast::<W>().expect("ledger cell");
         let row = item
             .item()
             .and_downcast::<glib::BoxedAnyObject>()
             .expect("ledger row");
-        bind(&label, &rows[row.borrow::<Row>().index]);
+        bind(&cell, &rows[row.borrow::<Row>().index]);
     });
     let column = gtk::ColumnViewColumn::new(Some(title), Some(factory));
     if let Some(width) = width {

@@ -54,11 +54,8 @@ pub fn tag(t: &TagUsage, portfolio: Option<&Portfolio>) -> Details {
     let body = gtk::Box::new(Vertical, 0);
     let hero = section("");
     hero.add_css_class("ledger-inspector-hero");
-    let name = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    if let Some(dot) = super::super::tag::dot(t.color.as_deref()) {
-        name.append(&dot);
-    }
-    name.append(&wrapped(&t.name, "ledger-inspector-description"));
+    let name = super::super::tag::name_row("ledger-inspector-description", None);
+    super::super::tag::bind_name(&name, t, true);
     hero.append(&name);
     hero.append(&field("Colour", t.color.as_deref().unwrap_or("None")));
     hero.append(&field(

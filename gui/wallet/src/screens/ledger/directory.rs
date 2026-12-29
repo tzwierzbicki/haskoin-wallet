@@ -250,14 +250,13 @@ impl Entry for TagUsage {
 
     fn columns(table: &gtk::ColumnView, rows: &Arc<[Self]>) {
         use table::column;
-        column(
+        table::widget_column(
             table,
             rows,
             "Tag",
             None,
-            "heading",
-            false,
-            super::tag::directory,
+            || super::tag::name_row("heading", Some(-1)),
+            |row, tag| super::tag::bind_name(row, tag, true),
         );
         column(
             table,

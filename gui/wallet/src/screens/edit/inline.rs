@@ -336,12 +336,7 @@ impl Fields {
         let chip = tag::chip(tag);
         chip.add_css_class("editable-tag");
         let lock = self.is_address().then(|| {
-            let lock = gtk::Image::builder()
-                .icon_name("changes-prevent-symbolic")
-                .pixel_size(13)
-                .tooltip_text("Locks coins")
-                .visible(edits.locks.get(&tag.name) == Some(true))
-                .build();
+            let lock = tag::lock_icon(edits.locks.get(&tag.name) == Some(true));
             chip.append(&lock);
             lock
         });

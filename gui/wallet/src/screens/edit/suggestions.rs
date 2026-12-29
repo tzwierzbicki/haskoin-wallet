@@ -213,19 +213,24 @@ fn choices(
     submit: &gtk::Button,
 ) -> gtk::ListView {
     let render_directory = directory.clone();
-    let factory = tag::factory(None, 26, move |item| {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(|_, object| {
+        let item = object.downcast_ref::<gtk::ListItem>().expect("tag item");
+        item.set_child(Some(&tag::name_row("tag-name", Some(26))));
+    });
+    factory.connect_bind(move |_, object| {
+        let item = object.downcast_ref::<gtk::ListItem>().expect("tag item");
+        let row = item.child().and_downcast::<gtk::Box>().expect("tag row");
         let name = item
-            .downcast_ref::<gtk::StringObject>()
+            .item()
+            .and_downcast::<gtk::StringObject>()
             .expect("tag name")
             .string();
         let directory = render_directory.borrow();
-        let exact = directory.exact(&name.to_ascii_lowercase());
-        let markup = tag::name(&name, exact.and_then(|tag| tag.color.as_deref()));
-        if address && exact.is_some_and(|tag| tag.locks_coins) {
-            format!("Locks coins · {markup}")
-        } else {
-            markup
-        }
+        let tag = directory
+            .exact(&name.to_ascii_lowercase())
+            .expect("listed tag");
+        tag::bind_name(&row, tag, address);
     });
     let selection = gtk::NoSelection::new(Some(matches.clone()));
     let list = gtk::ListView::new(Some(selection), Some(factory));
@@ -333,6 +338,39 @@ mod tests {
         list.emit_by_name::<()>("activate", &[&0u32]);
         assert_eq!(editor.entry.text(), "sales");
         assert_eq!(clicks.get(), 1);
+    }
+
+    // Only address suggestions should show a lock after the name, with the explanation on hover.
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn a_locking_suggestion_keeps_the_tag_name_first_and_the_warning_in_its_tooltip() {
+        let mut directory = tags();
+        directory[0].locks_coins = true;
+        for address in [true, false] {
+            let editor = Suggestions::new(&[], address);
+            editor.populate(&directory);
+            let window = adw::Window::builder()
+                .content(&editor.body)
+                .default_width(320)
+                .build();
+            window.present();
+            gtk::test_widget_wait_for_draw(&window);
+            let name = widgets::<gtk::Label>(&editor.body)
+                .into_iter()
+                .find(|l| l.text() == "sales")
+                .unwrap();
+            let lock = name.next_sibling().and_downcast::<gtk::Image>().unwrap();
+            assert_eq!(lock.is_mapped(), address);
+            assert_eq!(
+                name.parent().unwrap().tooltip_text().as_deref(),
+                Some(if address {
+                    "sales · Locks coins"
+                } else {
+                    "sales"
+                })
+            );
+            window.close();
+        }
     }
 
     // Selecting a locking address tag should warn and wait for an explicit Add action.
