@@ -715,13 +715,13 @@ impl App {
                 self.register.replace(Some(Register::Coins(register)));
                 widget
             }
-            Page::Addresses(network, rows) => {
+            Page::Addresses(network, rows, locks) => {
                 let previous = match previous {
                     Some(Register::Addresses(old)) => Some(old),
                     _ => None,
                 };
                 let (widget, register) =
-                    ledger::addresses::view(network, unit, rows.clone(), previous);
+                    ledger::addresses::view(network, unit, rows.clone(), locks.clone(), previous);
                 self.register.replace(Some(Register::Addresses(register)));
                 widget
             }

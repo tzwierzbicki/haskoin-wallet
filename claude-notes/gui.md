@@ -87,11 +87,11 @@ three prototypes use invented data and never run `hw`.
 - An `AdwBreakpoint` of a window or `AdwBreakpointBin` applies one at a time:
   the narrower one must repeat every setter of the wider one, or the wider
   one's changes come back below it.
-- "GtkBox exceeds AdwBreakpointBin": match the address to `as_ptr()` before
-  folding columns. At 300 px high the list needed 336 px. The inspector fit.
-- Ledger column breakpoints belong on the table's bin in `ledger/table.rs`.
-  The inspector can fold or close at the same window width. Use the space
-  left for the table to decide which columns fit.
+- For "GtkBox exceeds AdwBreakpointBin", match `as_ptr()` and measure each
+  child. At 300 px high the list needed 336 px. At 640 px wide and 120 dpi
+  the toolbar needed 676 px until search could shrink to one character.
+- Put column breakpoints on the table's bin in `ledger/table.rs`. Folding or
+  closing the inspector changes the table width at the same window width.
 - If the first narrow layout closes details after following a link, wait
   for nonzero table width before opening them as in `Register::inspect`.
 - An inspector wider than the split view maximum needs horizontal policy

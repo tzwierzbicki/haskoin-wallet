@@ -210,13 +210,7 @@ fn tags(tags: &[Tag]) -> adw::WrapBox {
         .line_spacing(5)
         .build();
     for tag in tags {
-        let badge = gtk::Box::new(Horizontal, 5);
-        badge.add_css_class("inspector-tag");
-        if let Some(dot) = super::tag::dot(tag.color.as_deref()) {
-            badge.append(&dot);
-        }
-        badge.append(&wrapped(&tag.name, "tag-name"));
-        list.append(&badge);
+        list.append(&super::tag::chip(tag));
     }
     list
 }

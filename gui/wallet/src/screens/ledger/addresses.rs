@@ -2,7 +2,7 @@
 //! or copying an address never asks the wallet to issue another one.
 
 use super::{Row, Sheet, Tab, Toolbar, balance, filters, footer, format, inspector, layout, table};
-use crate::format::Unit;
+use crate::{format::Unit, state::TagLocks};
 use adw::prelude::*;
 use gtk::{
     Orientation::{Horizontal, Vertical},
@@ -36,6 +36,7 @@ pub fn view(
     holdings: &Network,
     unit: Unit,
     rows: Arc<[Address]>,
+    locks: TagLocks,
     previous: Option<Register>,
 ) -> (gtk::Widget, Register) {
     let previous = previous
@@ -78,7 +79,7 @@ pub fn view(
     }
     let table = columns(&rows, &selection, unit, holdings.synced, &chain);
     let currency = format::unit_name(&holdings.network, unit);
-    let edits = crate::screens::edit::Inline::new(&holdings.network);
+    let edits = crate::screens::edit::Inline::new(&holdings.network, locks);
     let inspector = inspector::listing(
         &selection,
         rows.clone(),

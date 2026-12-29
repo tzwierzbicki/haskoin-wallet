@@ -2,6 +2,27 @@
 //! change the wallet between the portfolio read and either listing.
 
 use super::{Client, Network, Page, PortfolioScope, Problem};
+use std::{collections::BTreeMap, sync::Arc};
+
+/// The address listing only supplies tag names and colours. A missing
+/// setting must never be interpreted as permission to remove a lock.
+#[derive(Clone, Default)]
+pub struct TagLocks(Arc<BTreeMap<String, bool>>);
+
+impl TagLocks {
+    pub fn read(client: &Client) -> Self {
+        let mut locks = BTreeMap::new();
+        for tag in client.tags().unwrap_or_default() {
+            let locked = locks.entry(tag.name.to_ascii_lowercase()).or_default();
+            *locked |= tag.locks_coins;
+        }
+        Self(Arc::new(locks))
+    }
+
+    pub fn get(&self, name: &str) -> Option<bool> {
+        self.0.get(&name.to_ascii_lowercase()).copied()
+    }
+}
 
 pub(super) fn read(
     client: &Client,
@@ -35,7 +56,12 @@ pub(super) fn read(
             "The address balances and portfolio disagree. Refresh to read them again.".into(),
         );
     }
-    Ok(Page::Addresses(network.clone(), rows.into()))
+    let locks = if rows.iter().any(|row| !row.tags.is_empty()) {
+        TagLocks::read(client)
+    } else {
+        TagLocks::default()
+    };
+    Ok(Page::Addresses(network.clone(), rows.into(), locks))
 }
 
 #[cfg(test)]
@@ -48,7 +74,7 @@ mod tests {
         let fake = support::addresses(support::RECEIVING, support::CHANGE);
         let scope = PortfolioScope::from(&directory_portfolio());
         // 2,000 + 50,000 sat receiving and 7,000 sat change, only change spendable.
-        let Page::Addresses(_, rows) = read(&fake.client(), scope, &funded_network()).unwrap()
+        let Page::Addresses(_, rows, _) = read(&fake.client(), scope, &funded_network()).unwrap()
         else {
             panic!("Expected an address listing");
         };

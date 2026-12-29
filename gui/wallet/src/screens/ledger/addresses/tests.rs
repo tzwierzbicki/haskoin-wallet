@@ -1,6 +1,62 @@
 use super::*;
 use crate::test_support::{funded_network, init, labels, support, widgets};
 
+// Cancelling a lock check or switching addresses should leave only the final request to save.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn pending_tag_removals_do_not_survive_cancellation_or_a_change_of_address() {
+    use crate::test_support::{edit::Wallet, sync::wait_for};
+    use std::{cell::RefCell, rc::Rc};
+
+    init();
+    let rows = support::address_rows(false);
+    let fake = support::FakeHw::serving(&[("tags --json", support::TAGS, 0)]);
+    let (page, register) = view(
+        &funded_network(),
+        Unit::Sat,
+        rows.into(),
+        TagLocks::read(&fake.client()),
+        None,
+    );
+    let writes = Rc::new(RefCell::new(Vec::new()));
+    register.edits.connect(fake.client(), {
+        let writes = writes.clone();
+        move |edit| writes.borrow_mut().push(edit)
+    });
+    register.edits.set_enabled(true);
+    let window = adw::Window::builder()
+        .content(&page)
+        .default_width(1160)
+        .default_height(650)
+        .build();
+    window.present();
+    let pane = register.sheet.panes.sidebar().unwrap();
+    register.sheet.selection.set_selected(2);
+    let first = Wallet::icon(&pane, "Remove tag sales");
+    wait_for(|| first.is_mapped()).await;
+    first.emit_clicked();
+    assert!(register.edits.cancel());
+    assert!(first.is_sensitive());
+    first.emit_clicked();
+    register.sheet.selection.set_selected(3);
+    let second = Wallet::icon(&pane, "Remove tag sales");
+    wait_for(|| second.is_mapped()).await;
+    second.emit_clicked();
+    wait_for(|| second.is_sensitive()).await;
+    assert_eq!(
+        *writes.borrow(),
+        [hw_client::Edit::Tag {
+            record: hw_client::Record::Address {
+                network: "btc".into(),
+                address: "bc1qcr37xen3a7xlk6c236r5glvp6vpp7ezaggy3dn".into(),
+            },
+            tag: "sales".into(),
+            add: false,
+        }]
+    );
+    window.destroy();
+}
+
 // A short window should show the whole QR code followed by the tag controls.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
@@ -10,6 +66,7 @@ fn the_full_address_code_fits_above_the_tag_controls() {
         &funded_network(),
         Unit::Sat,
         support::address_rows(false).into(),
+        TagLocks::default(),
         None,
     );
     let window = adw::Window::builder()
@@ -48,7 +105,13 @@ fn change_has_its_own_selection_and_total_after_a_unit_change() {
     init();
     let mut rows = support::address_rows(false);
     rows.extend(support::address_rows(true));
-    let (page, old) = view(&funded_network(), Unit::Coin, rows.clone().into(), None);
+    let (page, old) = view(
+        &funded_network(),
+        Unit::Coin,
+        rows.clone().into(),
+        TagLocks::default(),
+        None,
+    );
     // 2,000 + 50,000 sat received and still held, excluding 7,000 sat change.
     assert!(
         labels(&page)
@@ -57,7 +120,13 @@ fn change_has_its_own_selection_and_total_after_a_unit_change() {
     );
     old.chain.set_active_name(Some("Change"));
     assert_eq!(old.sheet.selection.n_items(), 1);
-    let (page, new) = view(&funded_network(), Unit::Sat, rows.into(), Some(old));
+    let (page, new) = view(
+        &funded_network(),
+        Unit::Sat,
+        rows.into(),
+        TagLocks::default(),
+        Some(old),
+    );
     assert_eq!(
         new.selected().unwrap().address,
         "17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn"
@@ -77,6 +146,7 @@ fn an_emptied_address_still_appears_under_used() {
         &funded_network(),
         Unit::Sat,
         support::address_rows(false).into(),
+        TagLocks::default(),
         None,
     );
     register.sheet.search.set_text("SALES bip84/0");
@@ -104,7 +174,13 @@ async fn an_unsynced_address_can_be_copied_without_claiming_it_is_unused() {
     let mut btc = funded_network();
     btc.synced = false;
     btc.last_sync = None;
-    let (page, register) = view(&btc, Unit::Sat, support::unsynced_addresses().into(), None);
+    let (page, register) = view(
+        &btc,
+        Unit::Sat,
+        support::unsynced_addresses().into(),
+        TagLocks::default(),
+        None,
+    );
     let inspector = register.sheet.panes.sidebar().unwrap();
     let text = labels(&inspector);
     assert!(text.iter().any(|s| s == "Not synced"));
@@ -124,7 +200,13 @@ fn switching_between_empty_search_results_updates_the_count_and_leaves_no_copy_t
     init();
     let mut rows = support::address_rows(false);
     rows.extend(support::address_rows(true));
-    let (page, register) = view(&funded_network(), Unit::Coin, rows.into(), None);
+    let (page, register) = view(
+        &funded_network(),
+        Unit::Coin,
+        rows.into(),
+        TagLocks::default(),
+        None,
+    );
     register.sheet.search.set_text("no matches");
     assert!(labels(&page).iter().any(|s| s == "0 of 4 addresses"));
     register.chain.set_active_name(Some("Change"));
@@ -143,11 +225,23 @@ fn switching_between_empty_search_results_updates_the_count_and_leaves_no_copy_t
 fn refresh_follows_the_full_address_when_two_accounts_share_a_derivation() {
     init();
     let mut rows = support::address_rows(false);
-    let (_page, old) = view(&funded_network(), Unit::Sat, rows.clone().into(), None);
+    let (_page, old) = view(
+        &funded_network(),
+        Unit::Sat,
+        rows.clone().into(),
+        TagLocks::default(),
+        None,
+    );
     old.sheet.search.set_text("/0/1");
     old.sheet.selection.set_selected(1);
     rows.reverse();
-    let (_page, new) = view(&funded_network(), Unit::Sat, rows.into(), Some(old));
+    let (_page, new) = view(
+        &funded_network(),
+        Unit::Sat,
+        rows.into(),
+        TagLocks::default(),
+        Some(old),
+    );
     assert_eq!(new.sheet.selection.n_items(), 2);
     assert_eq!(new.sheet.selection.selected(), 0);
     assert_eq!(
@@ -162,7 +256,13 @@ async fn enter_moves_to_the_result_and_a_long_label_stays_inside_the_inspector()
     init();
     let mut rows = support::address_rows(false);
     rows[2].label = "Invoice with a long customer reference ".repeat(9);
-    let (page, register) = view(&funded_network(), Unit::Sat, rows.into(), None);
+    let (page, register) = view(
+        &funded_network(),
+        Unit::Sat,
+        rows.into(),
+        TagLocks::default(),
+        None,
+    );
     let window = adw::Window::builder()
         .content(&page)
         .default_width(1100)
@@ -201,6 +301,7 @@ fn change_addresses_accept_only_tags() {
         &funded_network(),
         Unit::Sat,
         support::address_rows(true).into(),
+        TagLocks::default(),
         None,
     );
     register.chain.set_active_name(Some("Change"));

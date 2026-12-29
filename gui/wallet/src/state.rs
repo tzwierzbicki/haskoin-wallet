@@ -8,6 +8,7 @@ pub mod directory;
 pub mod monthly;
 mod problem;
 
+pub use addresses::TagLocks;
 pub use problem::Problem;
 
 use crate::format::Unit;
@@ -55,7 +56,7 @@ pub enum Page {
     Tags(Arc<[TagUsage]>),
     Reports(Arc<[TagUsage]>),
     Coins(Network, Arc<[Coin]>, Filter),
-    Addresses(Network, Arc<[Address]>),
+    Addresses(Network, Arc<[Address]>, TagLocks),
 }
 
 pub enum Target {
@@ -188,7 +189,7 @@ impl State {
 
     pub fn network(&self) -> Option<&str> {
         match &self.snapshot.as_ref()?.page {
-            Page::Transactions(n, ..) | Page::Coins(n, ..) | Page::Addresses(n, _) => {
+            Page::Transactions(n, ..) | Page::Coins(n, ..) | Page::Addresses(n, ..) => {
                 Some(&n.network)
             }
             Page::Overview(..) | Page::Contacts(_) | Page::Tags(_) | Page::Reports(_) => None,

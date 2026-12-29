@@ -82,6 +82,27 @@ esac"#,
         fs::read_to_string(self.fake.directory.join("calls")).unwrap()
     }
 
+    pub fn set_tags(&self, reply: &str) {
+        fs::write(self.fake.directory.join("tags"), reply).unwrap();
+    }
+
+    pub fn lock_sales(&self) {
+        self.set_tags(&TAGS.replacen("\"lockscoins\": false", "\"lockscoins\": true", 1));
+    }
+
+    pub async fn removal_confirmation(&self, pane: &gtk::Widget) -> gtk::Button {
+        Self::icon(pane, "Remove tag sales").emit_clicked();
+        wait_for(|| {
+            widgets::<gtk::Button>(pane)
+                .iter()
+                .any(|b| b.label().as_deref() == Some("Remove tag") && b.is_mapped())
+        })
+        .await;
+        assert!(self.window.visible_dialog().is_none());
+        assert!(!self.calls().contains("untag "));
+        Self::button(pane, "Remove tag")
+    }
+
     pub async fn form(&self, action: &str) -> gtk::Widget {
         widgets::<gtk::Button>(&self.window)
             .into_iter()

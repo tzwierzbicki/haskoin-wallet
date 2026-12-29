@@ -276,17 +276,49 @@ async fn an_inline_label_saves_once_and_refreshes_after_an_uncertain_reply() {
     );
 }
 
-// Removing an address tag must wait for the warning, and a refusal must stay visible after refresh.
+// One click on an ordinary tag should submit once and show any refusal after refresh.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
-async fn an_address_tag_requires_confirmation_in_the_panel() {
+async fn an_ordinary_address_tag_needs_no_confirmation() {
     let wallet = Wallet::open("win.addresses").await;
     let pane = wallet.inspector().await;
-    Wallet::icon(&pane, "Remove tag sales").emit_clicked();
+    let remove = Wallet::icon(&pane, "Remove tag sales");
+    assert!(
+        !widgets::<gtk::Image>(&remove.parent().unwrap())
+            .iter()
+            .any(|i| {
+                i.icon_name().as_deref() == Some("changes-prevent-symbolic") && i.is_visible()
+            })
+    );
+    remove.emit_clicked();
+    wait_for(|| wallet.calls().contains("untag ")).await;
+    wallet.ready().await;
     assert!(wallet.window.visible_dialog().is_none());
-    assert!(!wallet.calls().contains("untag "));
-    let button = Wallet::button(&pane, "Remove tag");
-    wait_for(|| button.is_mapped()).await;
+    assert_eq!(wallet.calls().matches("untag ").count(), 1);
+    assert!(
+        labels(&wallet.window)
+            .iter()
+            .any(|s| s.contains("Cannot remove <sales>."))
+    );
+}
+
+// A locking address tag should show its lock and wait for confirmation before writing.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn a_locking_address_tag_requires_confirmation_in_the_panel() {
+    let wallet = Wallet::open("win.addresses").await;
+    wallet.lock_sales();
+    WidgetExt::activate_action(&wallet.window, "win.refresh", None).unwrap();
+    wallet.ready().await;
+    let pane = wallet.inspector().await;
+    let chip = Wallet::icon(&pane, "Remove tag sales").parent().unwrap();
+    let lock = widgets::<gtk::Image>(&chip)
+        .into_iter()
+        .find(|i| i.icon_name().as_deref() == Some("changes-prevent-symbolic"))
+        .unwrap();
+    assert!(lock.is_mapped());
+    assert_eq!(lock.tooltip_text().as_deref(), Some("Locks coins"));
+    let button = wallet.removal_confirmation(&pane).await;
     button.emit_clicked();
     wallet.ready().await;
     assert_eq!(wallet.calls().matches("untag ").count(), 1);
@@ -295,6 +327,30 @@ async fn an_address_tag_requires_confirmation_in_the_panel() {
             .iter()
             .any(|s| s.contains("Cannot remove <sales>."))
     );
+}
+
+// A tag locked by another command after opening Details should still need confirmation.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn locking_an_address_tag_while_viewing_it_prevents_immediate_removal() {
+    let wallet = Wallet::open("win.addresses").await;
+    let pane = wallet.inspector().await;
+    wallet.lock_sales();
+    wallet.removal_confirmation(&pane).await;
+}
+
+// Neither a missing tag nor an unreadable directory proves that removing the tag is safe.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn an_unknown_address_tag_lock_requires_confirmation() {
+    for reply in [r#"{"type":"tags","tags":[]}"#, ""] {
+        let wallet = Wallet::open("win.addresses").await;
+        wallet.set_tags(reply);
+        WidgetExt::activate_action(&wallet.window, "win.refresh", None).unwrap();
+        wallet.ready().await;
+        let pane = wallet.inspector().await;
+        wallet.removal_confirmation(&pane).await;
+    }
 }
 
 // In a short window opening Add tag should reveal the search field and the suggested tag.

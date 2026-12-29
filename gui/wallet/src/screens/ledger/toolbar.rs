@@ -68,8 +68,8 @@ impl Toolbar {
             .tooltip_text("Fit more rows by reducing row height")
             .valign(gtk::Align::Center)
             .build();
-        // Let search shrink first so all three tabs stay within a folded view.
-        search.set_width_chars(5);
+        // Keep Details reachable at 640 px with larger text.
+        search.set_width_chars(1);
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         bar.add_css_class("ledger-toolbar");
         let heading = gtk::Box::new(gtk::Orientation::Vertical, 3);

@@ -279,9 +279,10 @@ Editing works offline. Wait for any sync or refresh to finish first.
 - Select **+ Add tag** to browse tags in the panel. Type part of a name
   to narrow the list. Choose a match to apply it, or type a new name and
   select **Create**. A tag already on the record stays out of the list.
-- Select **×** beside a tag to remove it. On a transaction this takes
-  effect immediately. For an address, review the warning and select
-  **Remove tag** to confirm.
+- Select **×** beside a tag to remove it. Transaction tags and ordinary
+  address tags need only one click. A padlock marks an address tag that
+  locks coins. If the tag locks coins or the app cannot check its setting,
+  review the warning and select **Remove tag** to confirm.
 
 You can label receiving addresses and tag both receiving and change
 addresses. Adding a locking tag to an address requires an extra **Add**

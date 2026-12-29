@@ -17,7 +17,7 @@ pub(in crate::screens::ledger) fn details(
     let hero = section("");
     hero.add_css_class("ledger-inspector-hero");
     hero.add_css_class("address-hero");
-    hero.set_spacing(4);
+    hero.set_spacing(3);
     let kind = if a.internal {
         "Change address"
     } else {

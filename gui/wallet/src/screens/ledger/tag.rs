@@ -27,16 +27,34 @@ fn marker(color: Option<&str>) -> Option<String> {
     Some(format!(r#"<span foreground="{ink}">●</span>"#))
 }
 
+fn circle(color: Option<&str>, size: f32, padding: f32) -> Option<gtk::gdk::Paintable> {
+    let ink = gtk::gdk::RGBA::parse(ink(color)?).ok()?;
+    let bounds = gtk::graphene::Rect::new(padding, padding, size, size);
+    let snapshot = gtk::Snapshot::new();
+    snapshot.push_rounded_clip(&gtk::gsk::RoundedRect::from_rect(bounds, size / 2.));
+    snapshot.append_color(&ink, &bounds);
+    snapshot.pop();
+    let side = size + 2. * padding;
+    snapshot.to_paintable(Some(&gtk::graphene::Size::new(side, side)))
+}
+
+// Keep the dot centred with the chip's controls regardless of the font's bullet baseline.
+pub(in crate::screens) fn chip(tag: &Tag) -> gtk::Box {
+    let chip = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    chip.add_css_class("inspector-tag");
+    if let Some(dot) = circle(tag.color.as_deref(), 10., 0.) {
+        let marker = gtk::Image::from_paintable(Some(&dot));
+        marker.set_pixel_size(10);
+        marker.set_valign(gtk::Align::Center);
+        chip.append(&marker);
+    }
+    chip.append(&crate::screens::wrapped(&tag.name, "tag-name"));
+    chip
+}
+
 // An entry's text must stay editable and copyable without the colour marker.
 pub(in crate::screens) fn entry_dot(entry: &gtk::Entry, color: Option<&str>) {
-    let icon = ink(color).and_then(|ink| {
-        let bounds = gtk::graphene::Rect::new(2., 2., 12., 12.);
-        let snapshot = gtk::Snapshot::new();
-        snapshot.push_rounded_clip(&gtk::gsk::RoundedRect::from_rect(bounds, 6.));
-        snapshot.append_color(&gtk::gdk::RGBA::parse(ink).ok()?, &bounds);
-        snapshot.pop();
-        snapshot.to_paintable(Some(&gtk::graphene::Size::new(16., 16.)))
-    });
+    let icon = circle(color, 12., 2.);
     let position = gtk::EntryIconPosition::Primary;
     if icon.is_none() && entry.icon_paintable(position).is_none() {
         return;

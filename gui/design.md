@@ -172,9 +172,16 @@ The [inline suggestions](wallet/src/screens/edit/suggestions.rs) and
 read `tags --json` on demand. The reply updates choices and colours while
 preserving typed text. A failed lookup leaves manual entry available.
 Keep names as plain data for searches and commands. Choosing a locking
-tag on an address requires a separate confirmation. Removing an address
-tag also requires confirmation because the address listing gives no
-lock setting for individual tags.
+tag on an address requires a separate confirmation.
+
+The address listing gives no lock setting. Read the tag directory once
+for both chains when any address has tags. Use these settings to mark
+locking tags in address details. On removal, check the directory again
+because a terminal command can change a lock while the panel is open.
+Only a known non-locking address tag can skip confirmation. A missing
+tag or failed lookup leaves the address usable and requires confirmation.
+The check and `untag` are separate commands, so another process can still
+change a lock between them. Transaction tags never lock coins.
 
 Pass user text as separate arguments after `--`. Display notices from a
 successful edit as plain text. A tag lock can stop a pending payment and

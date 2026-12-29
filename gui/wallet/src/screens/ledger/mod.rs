@@ -127,7 +127,7 @@ pub fn view_filtered(
     let table = table::columns(&rows, &selection, unit);
     let toolbar = Toolbar::new(holdings, unit, Tab::Transactions, &filters.search);
     let inspector_tabs = inspector::tabs(previous.as_ref().map(|old| &old.inspector_tabs));
-    let edits = crate::screens::edit::Inline::new(&holdings.network);
+    let edits = crate::screens::edit::Inline::new(&holdings.network, Default::default());
     let inspector = inspector::view(
         &selection,
         rows.clone(),

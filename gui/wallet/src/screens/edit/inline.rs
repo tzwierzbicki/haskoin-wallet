@@ -2,7 +2,7 @@
 //! The window supplies the scoped write callback, never an exported save action.
 
 use super::{suggestions::Suggestions, wrapped};
-use crate::screens::ledger::tag;
+use crate::{screens::ledger::tag, state::TagLocks};
 use adw::prelude::*;
 use gtk::{
     Orientation::{Horizontal, Vertical},
@@ -22,15 +22,17 @@ struct Handler {
 #[derive(Default)]
 pub struct Inline {
     pub network: String,
+    locks: TagLocks,
     handler: OnceCell<Handler>,
     enabled: Cell<bool>,
     current: RefCell<Option<Rc<Fields>>>,
 }
 
 impl Inline {
-    pub fn new(network: &str) -> Rc<Self> {
+    pub fn new(network: &str, locks: TagLocks) -> Rc<Self> {
         Rc::new(Self {
             network: network.into(),
+            locks,
             ..Self::default()
         })
     }
@@ -106,6 +108,7 @@ struct Fields {
     chips: adw::WrapBox,
     pencil: gtk::Button,
     add: gtk::Button,
+    checking: Cell<Option<glib::JoinHandle<()>>>,
 }
 
 impl Fields {
@@ -138,18 +141,24 @@ impl Fields {
             chips,
             pencil,
             add,
+            checking: Cell::default(),
         }
     }
 
     fn set_enabled(&self, enabled: bool) {
-        self.pencil.set_sensitive(enabled);
-        self.chips.set_sensitive(enabled);
         if !enabled {
             self.cancel();
         }
+        self.pencil.set_sensitive(enabled);
+        self.chips.set_sensitive(enabled);
     }
 
     fn cancel(&self) -> Option<&gtk::Button> {
+        if let Some(check) = self.checking.take() {
+            check.abort();
+            self.chips.set_sensitive(true);
+            return Some(&self.add);
+        }
         let label = self.heading.next_sibling();
         let tags = self.chips.next_sibling();
         if let Some(editor) = label {
@@ -324,12 +333,18 @@ impl Fields {
     }
 
     fn chip(self: &Rc<Self>, edits: &Rc<Inline>, tag: &Tag) -> gtk::Box {
-        let chip = gtk::Box::new(Horizontal, 3);
-        chip.set_css_classes(&["inspector-tag", "editable-tag"]);
-        if let Some(dot) = tag::dot(tag.color.as_deref()) {
-            chip.append(&dot);
-        }
-        chip.append(&wrapped(&tag.name, "tag-name"));
+        let chip = tag::chip(tag);
+        chip.add_css_class("editable-tag");
+        let lock = self.is_address().then(|| {
+            let lock = gtk::Image::builder()
+                .icon_name("changes-prevent-symbolic")
+                .pixel_size(13)
+                .tooltip_text("Locks coins")
+                .visible(edits.locks.get(&tag.name) == Some(true))
+                .build();
+            chip.append(&lock);
+            lock
+        });
         let remove = icon("window-close-symbolic", &format!("Remove tag {}", tag.name));
         let name = tag::name(&tag.name, tag.color.as_deref());
         remove.set_tooltip_markup(Some(&format!("Remove tag {name}")));
@@ -340,37 +355,91 @@ impl Fields {
             #[weak]
             edits,
             move |button| {
-                fields.cancel();
-                let edit = Edit::Tag {
-                    record: fields.record.clone(),
-                    tag: tag.name.clone(),
-                    add: false,
-                };
-                if !fields.is_address() {
-                    edits.submit(button, edit);
+                if !button.is_sensitive() || !button.is_mapped() {
                     return;
                 }
-                let form = fields.tag_form("Remove address tag?");
-                let name = wrapped("", "heading");
-                name.set_markup(&tag::name(&tag.name, tag.color.as_deref()));
-                form.append(&name);
-                form.append(&wrapped(
-                    "Removing a locking tag can make coins at this address spendable.",
-                    "inspector-note",
-                ));
-                let confirm = gtk::Button::with_label("Remove tag");
-                confirm.set_halign(gtk::Align::End);
-                confirm.connect_clicked(glib::clone!(
-                    #[weak]
-                    edits,
-                    move |button| edits.submit(button, edit.clone())
-                ));
-                form.append(&confirm);
-                confirm.grab_focus();
+                fields.cancel();
+                if let Some(lock) = &lock {
+                    fields.check_removal(&edits, button, lock, tag.clone());
+                } else {
+                    edits.submit(button, fields.removal(&tag));
+                }
             }
         ));
         chip.append(&remove);
         chip
+    }
+
+    fn removal(&self, tag: &Tag) -> Edit {
+        Edit::Tag {
+            record: self.record.clone(),
+            tag: tag.name.clone(),
+            add: false,
+        }
+    }
+
+    // Another command may have changed a tag's lock since the page
+    // loaded. A late read must never submit after cancellation or navigation.
+    fn check_removal(
+        self: &Rc<Self>,
+        edits: &Rc<Inline>,
+        button: &gtk::Button,
+        lock: &gtk::Image,
+        tag: Tag,
+    ) {
+        let Some(handler) = edits.handler.get() else {
+            return;
+        };
+        let client = handler.client.clone();
+        self.chips.set_sensitive(false);
+        let fields = Rc::downgrade(self);
+        let edits = Rc::downgrade(edits);
+        let button = button.clone();
+        let lock = lock.clone();
+        let check = glib::spawn_future_local(async move {
+            let locks = gio::spawn_blocking(move || TagLocks::read(&client))
+                .await
+                .unwrap_or_default();
+            let (Some(fields), Some(edits)) = (fields.upgrade(), edits.upgrade()) else {
+                return;
+            };
+            fields.checking.take();
+            fields.chips.set_sensitive(true);
+            if !button.is_mapped() || !button.is_sensitive() {
+                return;
+            }
+            let locked = locks.get(&tag.name);
+            lock.set_visible(locked == Some(true));
+            if locked == Some(false) {
+                edits.submit(&button, fields.removal(&tag));
+            } else {
+                fields.confirm_removal(&edits, &tag, locked.is_none());
+            }
+        });
+        self.checking.set(Some(check));
+    }
+
+    fn confirm_removal(self: &Rc<Self>, edits: &Rc<Inline>, tag: &Tag, unknown: bool) {
+        let edit = self.removal(tag);
+        let form = self.tag_form("Remove address tag?");
+        let name = wrapped("", "heading");
+        name.set_markup(&tag::name(&tag.name, tag.color.as_deref()));
+        form.append(&name);
+        let warning = if unknown {
+            "Could not check whether this tag locks coins. Removing it may make coins at this address spendable."
+        } else {
+            "This tag locks coins. Removing it may make coins at this address spendable."
+        };
+        form.append(&wrapped(warning, "inspector-note"));
+        let confirm = gtk::Button::with_label("Remove tag");
+        confirm.set_halign(gtk::Align::End);
+        confirm.connect_clicked(glib::clone!(
+            #[weak]
+            edits,
+            move |button| edits.submit(button, edit.clone())
+        ));
+        form.append(&confirm);
+        confirm.grab_focus();
     }
 }
 
