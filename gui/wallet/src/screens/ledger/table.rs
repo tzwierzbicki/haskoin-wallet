@@ -9,7 +9,7 @@ use hw_client::Transaction;
 use std::sync::Arc;
 const MISSING: &str = "—";
 
-pub(super) fn row_index(model: &gtk::FilterListModel, position: u32) -> usize {
+pub(super) fn row_index(model: &impl IsA<gtk::gio::ListModel>, position: u32) -> usize {
     model
         .item(position)
         .and_downcast::<glib::BoxedAnyObject>()

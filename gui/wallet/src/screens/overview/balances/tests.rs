@@ -35,7 +35,7 @@ fn a_synced_zero_has_a_known_balance_and_an_empty_coin_list() {
     );
 }
 
-// Unknown balances must not become zero and only issued addresses can be opened.
+// An unsynced network should make Addresses available without claiming a zero balance.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
 fn a_network_that_never_synced_offers_only_addresses_and_no_amounts() {
@@ -82,7 +82,7 @@ fn an_offline_unsynced_network_explains_setup_and_keeps_addresses_available() {
     for expected in [
         "Offline",
         "Not synced",
-        "This network is offline. Configure a server in hw before syncing. Existing addresses are available.",
+        "You can create and view addresses offline. Configure a server in hw before syncing.",
     ] {
         assert!(text.iter().any(|s| s == expected));
     }

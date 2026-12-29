@@ -61,19 +61,8 @@ impl Register {
         self.inspect(selection.position);
     }
 
-    /// Open the row even when the inspector starts folded.
     pub fn inspect(&self, position: u32) {
-        self.sheet.selection.set_selected(position);
-        self.sheet.table.add_tick_callback(move |table, _| {
-            // The first allocation applies the narrow layout and closes the
-            // sidebar. Wait for it before opening the requested payment.
-            if table.width() == 0 {
-                return glib::ControlFlow::Continue;
-            }
-            table.scroll_to(position, None, gtk::ListScrollFlags::NONE, None);
-            table.emit_by_name::<()>("activate", &[&position]);
-            glib::ControlFlow::Break
-        });
+        self.sheet.inspect(position);
     }
 
     pub fn selected(&self) -> Option<&Transaction> {

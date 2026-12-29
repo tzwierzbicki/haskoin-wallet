@@ -3,7 +3,6 @@ pub mod failure;
 pub mod ledger;
 pub mod overview;
 mod qr;
-pub mod receive;
 pub mod reports;
 pub mod sync;
 

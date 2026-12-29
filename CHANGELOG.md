@@ -277,8 +277,8 @@ Using `hw`:
   on addresses and transactions, add or delete contacts, and lock or
   unlock individual coins or all coins at addresses with a given tag.
 - **Desktop Receive.** [Receive a payment](gui/README.md#receive-a-payment)
-  in the selected portfolio. Show the latest address and its QR code or
-  request a new address for the chosen network and account.
+  from the Receiving list in Addresses. Review existing addresses or
+  create a fresh one and open its QR code, even before the first sync.
 - **Desktop portfolio selection.** [Choose a portfolio](gui/README.md#choose-a-portfolio)
   independently of the terminal. The app remembers your choice for each
   database and uses it for wallet views and PDF statements.

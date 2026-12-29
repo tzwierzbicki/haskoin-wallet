@@ -1,10 +1,8 @@
-//! Run Receive against captured addresses, with pauses controlled by the tests.
+//! Exercise creation through the real Addresses view in an offline portfolio.
 
-use super::{directory_portfolio, init, labels, support::FakeHw, sync::wait_for, widgets};
+use super::{init, support::FakeHw, sync::wait_for, widgets};
 use adw::prelude::*;
-use gtk::glib;
-use hw_client::Portfolio;
-use std::{cell::Cell, fs, rc::Rc};
+use std::fs;
 
 pub const ISSUED: &str = include_str!("../../../hw-client/tests/fixtures/receive.json");
 const FIRST: &str = include_str!("../../../hw-client/tests/fixtures/receiving-first.json");
@@ -18,26 +16,21 @@ impl Fixture {
 cd "$(dirname "$0")" || exit 90
 if read -r line; then exit 90; fi
 printf '%s\n' "$*" >> calls
-paused() {
-    left=500
-    while test -e "$1.hold"; do
-        test "$left" -gt 0 || exit 92
-        left=$((left-1))
-        sleep 0.01
-    done
-}
 case "$*" in
+    'showconfig --unit --host --json')
+        echo '{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"}]}';;
     'showconfig --network --type --json') cat settings;;
-    'addresses --in-wallet bc560f95 --in-portfolio 0 --network btc --type bip84 --max 1 --no-reverse --json')
-        cat latest;;
-    'addresses --in-wallet bc560f95 --in-portfolio 0 --network btc --type bip44 --max 1 --no-reverse --json')
-        paused legacy
-        echo '{"type":"addresses","groups":[]}'
-        touch legacy.finished;;
-    'addresses --in-wallet bc560f95 --in-portfolio 0 --network bch --type bip44 --max 1 --no-reverse --json')
+    'portfolios --json')
+        count=1
+        if test -f empty; then count=0; fi
+        if test -f issued; then count=3; fi
+        echo '{"type":"portfolios","portfolios":[{"fingerprint":"bc560f95","wallet":0,"portfolio":0,"name":"Offline","description":"","active":true,"networks":[{"network":"btc","accounts":['"$(cat accounts)"'],"synced":false,"lastsync":null,"addresses":'"$count"',"balance":{"total":0,"coins":0,"spendable":0,"confirmed":0,"unconfirmed":0}}]}]}';;
+    'addresses --in-wallet bc560f95 --in-portfolio 0 --network btc --json')
+        if test -f issued; then cat after; else cat before; fi;;
+    'addresses --in-wallet bc560f95 --in-portfolio 0 --network btc --change --json')
         echo '{"type":"addresses","groups":[]}';;
     'receive --in-wallet bc560f95 --in-portfolio 0 --network btc --type bip84 --json')
-        paused write
+        if test "$(cat write-status)" = 0 && test ! -f missing; then touch issued; fi
         cat write-reply
         exit "$(cat write-status)";;
     *) exit 91;;
@@ -46,9 +39,18 @@ esac"#,
         let settings = format!(
             r#"{{"type":"showconfig","settings":[{{"key":"default-network","value":"btc"}},{{"key":"default-type","value":"{default_account}"}}]}}"#
         );
+        // A terminal issues /0/2 between the GUI receiving /0/1 and refreshing.
+        let after = FIRST.replace(r#""external": 1"#, r#""external": 3"#).replace(
+            r#""addresses": ["#,
+            r#""addresses": [
+                {"address":"bc1qcr37xen3a7xlk6c236r5glvp6vpp7ezaggy3dn","type":"bip84","derivation":"/0/2","index":2,"created":"2026-12-29T05:01:13Z","internal":false,"label":"Terminal","tags":[],"synced":false,"balance":{"coins":0,"confirmed":0,"received":0,"spendable":0,"total":0,"txs":0,"unconfirmed":0}},
+                {"address":"bc1qqdensnp26rdechmq669tjk4s2wsyjr04nw3mc2","type":"bip84","derivation":"/0/1","index":1,"created":"2026-12-29T05:01:12Z","internal":false,"label":"","tags":[],"synced":false,"balance":{"coins":0,"confirmed":0,"received":0,"spendable":0,"total":0,"txs":0,"unconfirmed":0}},"#,
+        );
         for (name, content) in [
             ("settings", settings.as_str()),
-            ("latest", FIRST),
+            ("accounts", r#"{"type":"bip44"},{"type":"bip84"}"#),
+            ("before", FIRST),
+            ("after", &after),
             ("write-reply", write_reply),
             ("write-status", &status.to_string()),
         ] {
@@ -57,106 +59,98 @@ esac"#,
         Self(fake)
     }
 
-    pub fn hold(&self, stage: &str) {
-        fs::write(self.0.directory.join(format!("{stage}.hold")), "").unwrap();
+    pub fn empty(&self) {
+        fs::write(self.0.directory.join("empty"), "").unwrap();
+        fs::write(
+            self.0.directory.join("before"),
+            r#"{"type":"addresses","groups":[]}"#,
+        )
+        .unwrap();
     }
 
-    pub fn release(&self, stage: &str) {
-        fs::remove_file(self.0.directory.join(format!("{stage}.hold"))).unwrap();
+    pub fn only_bip84(&self) {
+        fs::write(self.0.directory.join("accounts"), r#"{"type":"bip84"}"#).unwrap();
     }
 
-    pub fn legacy_finished(&self) -> bool {
-        self.0.directory.join("legacy.finished").exists()
+    pub fn omit_new_address(&self) {
+        fs::write(self.0.directory.join("missing"), "").unwrap();
     }
 
-    pub fn calls(&self) -> String {
-        fs::read_to_string(self.0.directory.join("calls")).unwrap_or_default()
+    pub fn writes(&self) -> Vec<String> {
+        fs::read_to_string(self.0.directory.join("calls"))
+            .unwrap()
+            .lines()
+            .filter(|line| line.starts_with("receive "))
+            .map(str::to_owned)
+            .collect()
     }
 
     pub async fn open(&self) -> Wallet {
+        self.open_at(800).await
+    }
+
+    pub async fn open_at(&self, width: i32) -> Wallet {
         init();
         let window = adw::ApplicationWindow::builder()
-            .default_width(800)
+            .default_width(width)
             .default_height(640)
             .build();
-        window.present();
-        let portfolio = Portfolio {
-            wallet: 0,
-            portfolio: 0,
-            ..directory_portfolio()
-        };
-        let refreshes = Rc::new(Cell::new(0));
-        let count = refreshes.clone();
-        crate::screens::receive::present(&window, self.0.client(), &portfolio, None, move || {
-            count.set(count.get() + 1);
-        });
-        wait_for(|| window.visible_dialog().is_some()).await;
-        let dialog = window.visible_dialog().unwrap();
-        assert_eq!(dialog.title(), "Receive");
-        Wallet {
-            window,
-            dialog,
-            refreshes,
-        }
+        crate::application::setup_test(&window, &self.0);
+        let wallet = Wallet { window };
+        wallet.ready().await;
+        let sidebar = widgets::<gtk::Button>(&wallet.window)
+            .into_iter()
+            .find(|b| {
+                b.has_css_class("flat") && b.action_name().as_deref() == Some("win.addresses")
+            })
+            .expect("Offline Bitcoin network in the sidebar");
+        sidebar.emit_clicked();
+        wallet.ready().await;
+        wait_for(|| wallet.new_address().is_mapped()).await;
+        wallet
     }
 }
 
 pub struct Wallet {
-    window: adw::ApplicationWindow,
-    pub dialog: adw::Dialog,
-    pub refreshes: Rc<Cell<u32>>,
+    pub window: adw::ApplicationWindow,
 }
 
 impl Wallet {
-    fn content(&self) -> gtk::Widget {
-        self.dialog.child().unwrap()
+    pub async fn ready(&self) {
+        wait_for(|| self.window.lookup_action("edit").unwrap().is_enabled()).await;
     }
 
-    pub fn has_label(&self, text: &str) -> bool {
-        labels(&self.content()).iter().any(|label| label == text)
-    }
-
-    pub fn selectors(&self) -> [gtk::DropDown; 2] {
-        widgets::<gtk::DropDown>(&self.content())
-            .try_into()
-            .unwrap()
-    }
-
-    pub fn create_button(&self) -> gtk::Button {
-        widgets::<gtk::Button>(&self.content())
+    pub fn new_address(&self) -> gtk::Button {
+        widgets::<gtk::Button>(&self.window)
             .into_iter()
-            .find(|button| button.label().as_deref() == Some("Create new address"))
-            .unwrap()
-    }
-
-    pub fn copy_button(&self) -> Option<gtk::Button> {
-        widgets::<gtk::Button>(&self.content())
-            .into_iter()
-            .find(|button| {
-                button.is_sensitive()
-                    && button.is_mapped()
-                    && button.tooltip_text().as_deref() == Some("Copy address")
+            .find(|b| {
+                b.child()
+                    .and_downcast::<adw::ButtonContent>()
+                    .is_some_and(|c| c.label() == "New address")
             })
+            .expect("New address in the Receiving list")
     }
 
-    pub async fn copy(&self) -> glib::GString {
-        wait_for(|| self.copy_button().is_some()).await;
-        let button = self.copy_button().unwrap();
-        button.emit_clicked();
-        button
-            .clipboard()
-            .read_text_future()
-            .await
-            .unwrap()
+    pub fn type_filter(&self) -> gtk::DropDown {
+        widgets::<gtk::DropDown>(&self.window)
+            .into_iter()
+            .find(|d| {
+                d.selected_item()
+                    .and_downcast::<gtk::StringObject>()
+                    .is_some_and(|s| s.string() == "All types")
+            })
             .unwrap()
     }
 
-    pub async fn close(&self) {
-        let closed = Rc::new(Cell::new(false));
-        let flag = closed.clone();
-        self.dialog.connect_closed(move |_| flag.set(true));
-        self.dialog.close();
-        wait_for(|| closed.get() && self.window.visible_dialog().is_none()).await;
+    pub async fn choose_account(&self) -> adw::ToggleGroup {
+        self.new_address().emit_clicked();
+        let choice = || {
+            widgets::<adw::ToggleGroup>(&self.window)
+                .into_iter()
+                .find(|g| g.is_mapped() && g.is_sensitive() && g.toggle_by_name("bip84").is_some())
+        };
+        wait_for(|| choice().is_some()).await;
+        choice().unwrap()
     }
 }
 

@@ -91,6 +91,8 @@
   font-size: 0.94em;
 }
 
+.transaction-ledger .new-address { padding: 4px 8px; }
+
 .transaction-ledger .ledger-clear {
   padding: 3px 7px;
   color: var(--accent-color);

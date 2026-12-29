@@ -1,6 +1,8 @@
 //! Two views of already issued addresses. Both chains stay local so browsing
 //! or copying an address never asks the wallet to issue another one.
 
+mod receive;
+
 use super::{Row, Sheet, Tab, Toolbar, balance, filters, footer, format, inspector, layout, table};
 use crate::{format::Unit, state::TagLocks};
 use adw::prelude::*;
@@ -15,6 +17,7 @@ const TYPES: [&str; 3] = ["All types", "bip44", "bip84"];
 
 pub struct Register {
     pub edits: Rc<crate::screens::edit::Inline>,
+    create: receive::Controls,
     sheet: Sheet,
     chain: adw::ToggleGroup,
     kind: gtk::DropDown,
@@ -78,7 +81,7 @@ pub fn view(
         }
     }
     let toolbar = Toolbar::new(holdings, unit, Tab::Addresses, &search);
-    let (bar, model) = filter_bar(&rows, &chain, &search, &kind, &usage);
+    let (bar, model, create) = filter_bar(&rows, &chain, &search, &kind, &usage);
     let selection = gtk::SingleSelection::new(Some(model.clone()));
     if let Some(old) = previous.and_then(Register::selected)
         && let Some(index) =
@@ -130,6 +133,7 @@ pub fn view(
     let register = Register {
         edits,
         sheet,
+        create,
         chain,
         kind,
         usage,
@@ -145,11 +149,11 @@ pub fn view(
     (view.upcast(), register)
 }
 
-pub(super) fn path(a: &Address) -> String {
+pub fn path(a: &Address) -> String {
     format!("{}{}", a.account_type, a.derivation)
 }
 
-pub(in crate::screens) fn status(a: &Address) -> (&'static str, &'static str) {
+pub(super) fn status(a: &Address) -> (&'static str, &'static str) {
     match &a.balance {
         None => ("Not synced", "ledger-waiting"),
         Some(b) if b.txs == 0 => ("Unused", "ledger-unconfirmed"),
@@ -174,7 +178,7 @@ fn filter_bar(
     search: &gtk::SearchEntry,
     kind: &gtk::DropDown,
     usage: &gtk::DropDown,
-) -> (adw::WrapBox, gtk::FilterListModel) {
+) -> (adw::WrapBox, gtk::FilterListModel, receive::Controls) {
     let filter = gtk::CustomFilter::default();
     let source = gtk::FilterListModel::new(
         Some(filters::indexed(rows, search_text)),
@@ -220,12 +224,12 @@ fn filter_bar(
     chain.set_hexpand(true);
     chain.set_halign(gtk::Align::Start);
     bar.append(chain);
-    let options = gtk::Box::new(Horizontal, 6);
+    let options = gtk::Box::new(Horizontal, 4);
     options.append(kind);
     options.append(usage);
     options.append(&clear);
-    bar.append(&options);
-    (bar, model)
+    let create = receive::Controls::new(&bar, options, chain);
+    (bar, model, create)
 }
 
 fn columns(

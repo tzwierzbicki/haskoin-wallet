@@ -60,7 +60,7 @@ pub(super) fn view(
         } else {
             let hint = wrapped(
                 if offline {
-                    "This network is offline. Configure a server in hw before syncing. Existing addresses are available."
+                    "You can create and view addresses offline. Configure a server in hw before syncing."
                 } else {
                     "Select Sync to read the balance and transactions from the server."
                 },

@@ -1,4 +1,4 @@
-//! The inspector and Receive share the same plain-address QR code.
+//! Encode the full address shown in the inspector without a payment amount.
 
 use adw::prelude::*;
 use qrcode::{Color, QrCode};

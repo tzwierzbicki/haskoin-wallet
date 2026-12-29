@@ -16,6 +16,28 @@ pub(super) struct Sheet {
 }
 
 impl Sheet {
+    /// Open the row even when the inspector starts folded.
+    pub(super) fn inspect(&self, position: u32) {
+        self.selection.set_selected(position);
+        self.table.add_tick_callback(move |table, _| {
+            // The first allocation applies the narrow layout and closes the
+            // sidebar. Wait for it before opening the requested record.
+            if table
+                .model()
+                .and_downcast::<gtk::SingleSelection>()
+                .is_none_or(|s| s.selected() != position)
+            {
+                return glib::ControlFlow::Break;
+            }
+            if table.width() == 0 {
+                return glib::ControlFlow::Continue;
+            }
+            table.scroll_to(position, None, gtk::ListScrollFlags::NONE, None);
+            table.emit_by_name::<()>("activate", &[&position]);
+            glib::ControlFlow::Break
+        });
+    }
+
     pub fn show_details(&self) -> bool {
         self.panes.is_collapsed() || self.panes.shows_sidebar() || self.selection.n_items() == 0
     }
@@ -202,7 +224,7 @@ fn focused(widget: &impl IsA<gtk::Widget>) -> bool {
         .is_some_and(|focus| focus == *widget.as_ref() || focus.is_ancestor(widget))
 }
 
-fn shortcut(trigger: &str, run: impl Fn() + 'static) -> gtk::Shortcut {
+pub(super) fn shortcut(trigger: &str, run: impl Fn() + 'static) -> gtk::Shortcut {
     gtk::Shortcut::new(
         gtk::ShortcutTrigger::parse_string(trigger),
         Some(gtk::CallbackAction::new(move |_, _| {

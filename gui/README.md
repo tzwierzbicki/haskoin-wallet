@@ -72,8 +72,8 @@ delete that portfolio, choose another one. A new wallet can have the
 same wallet number. The app will ask you to choose again even then.
 
 The choice applies to balances, monthly activity, transactions, coins,
-addresses, Receive and PDF statements. The app also checks the selected
-portfolio when you edit a transaction, address or coin. Contacts, tag
+address listings, address creation and PDF statements. The app checks
+the selected portfolio when you edit a transaction, address or coin. Contacts, tag
 settings, sync, the journal and the spreadsheet cover all portfolios.
 
 ## Sync all wallets
@@ -199,21 +199,27 @@ a tab keep the filters and selected row when it is still available.
 
 ## Receive a payment
 
-Select **Receive** in the header. Check the wallet and portfolio under
-the title, then choose the network and account. On a network page the
-dialog starts on that network. Elsewhere it starts with the defaults
-from `hw`. You can receive offline, even before the first sync. If the
-app is syncing, wait for it to finish.
+Check the selected portfolio, open **Addresses** for the payment network
+and choose **Receiving**. Review the existing addresses and their labels.
+**Unused** means the wallet has seen no transactions at that address.
+You may already have given it to another payer.
 
-The dialog shows the **Latest address** issued for that account, if
-there is one. It may already have been used. Opening the dialog, changing
-the network or account, copying and closing leave the address count alone.
+Select **New address** to request a fresh address. You can do this offline,
+even before the first sync. Wait for any sync or refresh to finish.
 
-Select **Create new address** to request one fresh address from `hw`.
-Use **Copy address** or let the payer scan the QR code. Both give the
-complete address without an amount. Close the dialog to refresh the page.
-If the app cannot confirm the result, reopen **Receive** and check the
-latest address before requesting another.
+- With one account type, or with **bip44** or **bip84** selected in the
+  filter, **New address** creates an address of that type immediately.
+- With **All types** selected, choose **bip44** or **bip84** beside the
+  list and select **Create**. The app preselects the type configured in
+  `hw`. **Cancel** returns to the filters without issuing an address.
+
+The list selects the new address and opens **Details**. If necessary, the
+app clears the search and usage filter to show it. Add a label to record
+who the address is for. Copy the full address or let the payer scan its
+QR code. Neither includes an amount.
+
+If the app cannot confirm the result, check the receiving list before
+requesting another address. The app never repeats the request automatically.
 
 ## Find an issued address
 

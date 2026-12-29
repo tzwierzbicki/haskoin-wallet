@@ -65,25 +65,20 @@ pub fn navigation(state: &State) -> gtk::ScrolledWindow {
             text.append(&name);
             text.append(&label(&balance(n, state.display_unit()), "subtle"));
             item.append(&text);
-            if n.synced || n.addresses > 0 {
-                let button = open(
-                    &n.network,
-                    if n.synced {
-                        "win.network"
-                    } else {
-                        "win.addresses"
-                    },
-                );
-                button.add_css_class("flat");
-                if state.network() == Some(&n.network) {
-                    button.add_css_class("current");
-                }
-                button.set_child(Some(&item));
-                list.append(&button);
-            } else {
-                item.add_css_class("nav-inactive");
-                list.append(&item);
+            let button = open(
+                &n.network,
+                if n.synced {
+                    "win.network"
+                } else {
+                    "win.addresses"
+                },
+            );
+            button.add_css_class("flat");
+            if state.network() == Some(&n.network) {
+                button.add_css_class("current");
             }
+            button.set_child(Some(&item));
+            list.append(&button);
         }
     }
     list.append(&label("DIRECTORIES", "section-name"));

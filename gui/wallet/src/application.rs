@@ -1,6 +1,7 @@
 //! The window owns the actions. A worker sends plain Rust data back to GTK.
 
 mod portfolio;
+mod receive;
 
 use portfolio::Preference;
 use std::{
@@ -17,7 +18,7 @@ use hw_client::Client;
 
 use crate::{
     format::Unit,
-    screens::{self, failure, ledger, overview, receive, reports, sync},
+    screens::{self, failure, ledger, overview, reports, sync},
     state::{
         Effect, Message, Page, State, Target,
         activity::Link,
@@ -60,7 +61,6 @@ struct App {
     attention: Rc<overview::Attention>,
     identity: adw::Bin,
     refresh: gio::SimpleAction,
-    receive: gio::SimpleAction,
     edit: gio::SimpleAction,
     sync: gio::SimpleAction,
     spinner: gtk::Spinner,
@@ -120,7 +120,6 @@ fn setup(window: &adw::ApplicationWindow, client: Client, preference: Preference
         identity: adw::Bin::new(),
         refresh: gio::SimpleAction::new("refresh", None),
         edit: gio::SimpleAction::new("edit", Some(glib::VariantTy::STRING)),
-        receive: gio::SimpleAction::new("receive", None),
         sync: gio::SimpleAction::new("sync", None),
         spinner: gtk::Spinner::new(),
         busy_delay: RefCell::default(),
@@ -189,6 +188,15 @@ fn after_paint(widget: &impl IsA<gtk::Widget>, start: impl FnOnce() + 'static) {
     });
 }
 
+async fn read(
+    request: crate::state::Request,
+    client: Client,
+) -> Result<Box<crate::state::Loaded>, crate::state::Problem> {
+    gio::spawn_blocking(move || request.run(&client))
+        .await
+        .unwrap_or_else(|_| Err("The wallet reader stopped.".into()))
+}
+
 fn header_action(action: &str, text: &str, icon: &str) -> (gtk::Button, adw::ButtonContent) {
     let content = adw::ButtonContent::builder()
         .label(text)
@@ -212,34 +220,6 @@ impl App {
             }
         });
         window.add_action(&self.refresh);
-        self.receive.connect_activate(glib::clone!(
-            #[weak(rename_to = app)]
-            self,
-            #[weak]
-            window,
-            move |_, _| {
-                let state = app.state.borrow();
-                if window.visible_dialog().is_some() || !state.can_receive() {
-                    return;
-                }
-                let Some(portfolio) = state.active() else {
-                    return;
-                };
-                let weak = Rc::downgrade(&app);
-                receive::present(
-                    &window,
-                    app.client.clone(),
-                    portfolio,
-                    state.network(),
-                    move || {
-                        if let Some(app) = weak.upgrade() {
-                            app.dispatch(Message::Refresh);
-                        }
-                    },
-                );
-            }
-        ));
-        window.add_action(&self.receive);
         self.edit.connect_activate(glib::clone!(
             #[weak(rename_to = app)]
             self,
@@ -425,8 +405,6 @@ impl App {
         let brand = screens::brand();
         bar.pack_start(&brand);
         bar.pack_start(&self.identity);
-        let (receive, _) = header_action("win.receive", "Receive", "folder-download-symbolic");
-        receive.set_tooltip_text(Some("Show or create a receiving address"));
         let (refresh, refresh_content) =
             header_action("win.refresh", "Refresh", "view-refresh-symbolic");
         refresh.set_tooltip_text(Some("Read local data again (F5)"));
@@ -445,7 +423,6 @@ impl App {
             }
         ));
         bar.pack_end(&refresh);
-        bar.pack_end(&receive);
         bar.pack_end(&self.spinner);
         for (size, compact) in [(940, false), (760, true)] {
             let rule = adw::Breakpoint::new(
@@ -511,6 +488,11 @@ impl App {
         self.notice.append(&dismiss);
     }
 
+    fn show_notice(&self, text: &str) {
+        self.notice_text.set_text(text);
+        self.notice.set_visible(true);
+    }
+
     fn save(self: &Rc<Self>, scope: Option<hw_client::PortfolioScope>, edit: hw_client::Edit) {
         if self.saving.get() || !self.state.borrow().can_edit() {
             return;
@@ -522,8 +504,7 @@ impl App {
         glib::spawn_future_local(async move {
             let result = screens::edit::write(app.client.clone(), scope, edit).await;
             if let Some((title, message)) = result.notice {
-                app.notice_text.set_text(&format!("{title}. {message}"));
-                app.notice.set_visible(true);
+                app.show_notice(&format!("{title}. {message}"));
             }
             if let Some(hw_client::Edit::RenameTag { tag, name }) = result.saved
                 && let Some(Register::Tags(list)) = app.register.borrow_mut().as_mut()
@@ -570,9 +551,7 @@ impl App {
                 let weak = Rc::downgrade(self);
                 let client = self.client.clone();
                 glib::spawn_future_local(async move {
-                    let result = gio::spawn_blocking(move || request.run(&client))
-                        .await
-                        .unwrap_or_else(|_| Err("The wallet reader stopped.".into()));
+                    let result = read(request, client).await;
                     if let Some(app) = weak.upgrade() {
                         app.dispatch(Message::Loaded(id, result));
                     }
@@ -588,7 +567,9 @@ impl App {
         let busy = state.reading() || saving;
         let editable = state.can_edit() && !saving;
         self.refresh.set_enabled(!busy);
-        self.receive.set_enabled(!saving && state.can_receive());
+        if let Some(Register::Addresses(list)) = self.register.borrow().as_ref() {
+            list.set_creation_enabled(!saving && state.can_receive());
+        }
         self.edit.set_enabled(editable);
         if let Some(editor) = self.register.borrow().as_ref().and_then(Register::editor) {
             editor.set_enabled(editable);
@@ -758,6 +739,9 @@ impl App {
                 };
                 let (widget, register) =
                     ledger::addresses::view(network, unit, rows.clone(), locks.clone(), previous);
+                if let Some(portfolio) = state.active() {
+                    self.connect_receive(&register, portfolio.into(), network);
+                }
                 self.register.replace(Some(Register::Addresses(register)));
                 widget
             }

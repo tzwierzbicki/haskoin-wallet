@@ -339,20 +339,20 @@ the user clears it. A refresh with no matches must keep the filter.
 
 ### Receiving addresses
 
-The [Receive dialog](wallet/src/screens/receive.rs) keeps the portfolio
-scope it opened with. It offers the account types in `portfolios` and
-uses `showconfig --network --type` for the defaults. Read the receiving
-chain with `addresses --network NET --type KIND --max 1 --no-reverse`.
-This returns the newest address or an empty list without allocating
-one. Clear the previous address immediately on selection and ignore
-replies to older selections.
+The [receiving controls](wallet/src/screens/ledger/addresses/receive.rs)
+use the portfolio and network of the open Addresses page. An unsynced
+network opens this page even when no address has been issued. A single
+account or an explicit type filter determines the type. With both types
+visible, offer an inline choice. Read the default type only when this
+choice opens. Require an explicit selection if that read fails.
 
-Only **Create new address** runs `receive`. Disable the controls during
-the request and show the address from that reply. A new read could
-instead show an address another process just issued. Never retry a
-write automatically. Refresh the page on close after an attempted write
-or a stale portfolio or network. Hide the inspector's QR code behind
-the dialog because a scanner can read it through the shaded background.
+The [write](wallet/src/application/receive.rs) runs `receive` once. Block
+input and clear the previous QR code through the write and refresh.
+Select the returned address by its full text, account type and index.
+Another process can issue a newer address before the read finishes.
+If the new address is missing, show the confirmed address in a notice.
+If the outcome is uncertain, leave the selection empty and warn the user.
+Never retry the write automatically.
 
 ### Network listings
 
@@ -385,7 +385,7 @@ CLI in using the transaction count for usage. A spent address can have
 zero balance. Restore selection by the full address within the network
 because different accounts can share the same relative path. Generate
 the QR code locally from the same text used for Copy, only for the
-selected row. No part of this view calls `receive`.
+selected row. Browsing and copying never issue an address.
 
 Keep only the active listing in memory after a successful tab switch.
 Restore coin selection by the full transaction ID and output index on

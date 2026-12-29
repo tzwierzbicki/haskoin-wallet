@@ -178,9 +178,8 @@ impl State {
     // while this window's sync may be waiting for a scan decision.
     pub fn can_receive(&self) -> bool {
         self.can_edit()
-            && self
-                .active()
-                .is_some_and(|p| p.networks.iter().any(|n| !n.accounts.is_empty()))
+            && matches!(self.snapshot.as_ref().map(|s| &s.page),
+                Some(Page::Addresses(network, ..)) if !network.accounts.is_empty())
     }
 
     // A manual sync covers all portfolios, including inactive ones.

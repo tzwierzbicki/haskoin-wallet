@@ -15,8 +15,8 @@ three prototypes use invented data and never run `hw`.
   on the column view before `scroll_to` with `ListScrollFlags::FOCUS`.
   The flag alone left focus outside the table after closing details too.
 - GTK tests need a private display and clipboard. See Development in `gui/README.md`.
-- Scan the whole window when checking Receive. A scanner read both QR codes
-  through the modal shade until we hid the inspector code in `wallet.css`.
+- For New address, scan the whole window. Check the QR code and clipboard
+  against the receive reply even when a newer row appears before refresh.
 - Walk an unpresented dialog from `dialog.child()`. For page buttons use
   the toolbar content as in `test_support::sync_dialog` to skip the Back action.
 - Check scan questions at 640 × 480. A short progress view can hide

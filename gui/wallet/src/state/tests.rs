@@ -181,6 +181,7 @@ fn an_offline_portfolio_can_receive_before_its_first_sync() {
         network.synced = false;
         network.last_sync = None;
     }
+    let network = portfolio.networks[0].clone();
     let mut state = State::default();
     state.load_fixture(Snapshot {
         overview: Overview {
@@ -189,7 +190,7 @@ fn an_offline_portfolio_can_receive_before_its_first_sync() {
             unit: "sat".into(),
             portfolios: vec![portfolio],
         },
-        page: Page::Tags(Default::default()),
+        page: Page::Addresses(network, Default::default(), TagLocks::default()),
     });
     assert!(state.can_receive());
 }
@@ -203,13 +204,21 @@ fn receive_waits_for_sync_and_its_followup_read_to_finish() {
             offline_networks: Default::default(),
             portfolios: vec![directory_portfolio()],
         },
-        page: Page::Tags(Default::default()),
+        page: Page::Addresses(
+            crate::test_support::network(),
+            Default::default(),
+            TagLocks::default(),
+        ),
     };
     let mut state = State::default();
     assert!(!state.can_receive());
     state.load_fixture(Snapshot {
         overview: snapshot.overview.clone(),
-        page: Page::Tags(Default::default()),
+        page: Page::Addresses(
+            crate::test_support::network(),
+            Default::default(),
+            TagLocks::default(),
+        ),
     });
     assert!(state.begin_sync());
     assert!(!state.can_receive());
