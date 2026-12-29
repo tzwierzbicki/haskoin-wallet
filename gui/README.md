@@ -3,7 +3,7 @@
 The [desktop app](wallet/) remembers [your portfolio](#choose-a-portfolio). It shows
 balances, monthly activity, issued addresses, unspent coins and the
 transaction ledger, including pending payments. You can
-[sync all wallets](#sync-all-wallets), browse
+[receive a payment](#receive-a-payment), [sync all wallets](#sync-all-wallets), browse
 contacts and tags across all wallets and portfolios, and
 [preview and save reports](#preview-and-save-reports).
 [Prototype 3](prototype3/README.md) is the visual reference. The prototypes
@@ -72,7 +72,7 @@ delete that portfolio, choose another one. A new wallet can have the
 same wallet number. The app will ask you to choose again even then.
 
 The choice applies to balances, monthly activity, transactions, coins,
-addresses and PDF statements. Contacts, tags, sync, the journal and
+addresses, Receive and PDF statements. Contacts, tags, sync, the journal and
 the spreadsheet still cover all portfolios.
 
 ## Sync all wallets
@@ -193,6 +193,24 @@ button. You can read these details offline after restarting the app.
 Use **Transactions**, **Coins** and **Addresses** to switch tabs. Each
 switch reads the selected list afresh. Refresh and unit changes within
 a tab keep the filters and selected row when it is still available.
+
+## Receive a payment
+
+Select **Receive** in the header. Check the wallet and portfolio under
+the title, then choose the network and account. On a network page the
+dialog starts on that network. Elsewhere it starts with the defaults
+from `hw`. You can receive offline, even before the first sync. If the
+app is syncing, wait for it to finish.
+
+The dialog shows the **Latest address** issued for that account, if
+there is one. It may already have been used. Opening the dialog, changing
+the network or account, copying and closing leave the address count alone.
+
+Select **Create new address** to request one fresh address from `hw`.
+Use **Copy address** or let the payer scan the QR code. Both give the
+complete address without an amount. Close the dialog to refresh the page.
+If the app cannot confirm the result, reopen **Receive** and check the
+latest address before requesting another.
 
 ## Find an issued address
 

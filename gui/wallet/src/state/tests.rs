@@ -171,6 +171,49 @@ fn an_old_read_cannot_publish_when_a_new_selection_is_loading() {
 }
 
 #[test]
+fn an_offline_portfolio_can_receive_before_its_first_sync() {
+    let mut portfolio = directory_portfolio();
+    for network in &mut portfolio.networks {
+        network.synced = false;
+        network.last_sync = None;
+    }
+    let mut state = State::default();
+    state.load_fixture(Snapshot {
+        overview: Overview {
+            offline_networks: ["btc".into(), "bch".into()].into(),
+            unit: "sat".into(),
+            portfolios: vec![portfolio],
+        },
+        page: Page::Tags(Default::default()),
+    });
+    assert!(state.can_receive());
+}
+
+#[test]
+fn receive_waits_for_sync_and_its_followup_read_to_finish() {
+    let snapshot = Snapshot {
+        overview: Overview {
+            unit: "sat".into(),
+            offline_networks: Default::default(),
+            portfolios: vec![directory_portfolio()],
+        },
+        page: Page::Tags(Default::default()),
+    };
+    let mut state = State::default();
+    assert!(!state.can_receive());
+    state.load_fixture(Snapshot {
+        overview: snapshot.overview.clone(),
+        page: Page::Tags(Default::default()),
+    });
+    assert!(state.begin_sync());
+    assert!(!state.can_receive());
+    state.update(Message::SyncFinished);
+    assert!(!state.can_receive());
+    state.load_fixture(snapshot);
+    assert!(state.can_receive());
+}
+
+#[test]
 fn sync_is_available_when_only_an_inactive_portfolio_has_a_server() {
     let mut active = crate::test_support::directory_portfolio();
     active.networks.retain(|n| n.network == "btc");

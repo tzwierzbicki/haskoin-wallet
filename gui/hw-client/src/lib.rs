@@ -1,4 +1,4 @@
-//! Local reads, report exports and interactive sync through the JSON commands of `hw`.
+//! Local reads, receiving addresses, report exports and interactive sync through the JSON commands of `hw`.
 //!
 //! The client runs the given executable with the caller's environment. Use a
 //! worker thread for these blocking calls. Each call waits for its subprocess
@@ -58,6 +58,8 @@ pub enum Error {
     InvalidResponse { command: &'static str },
     /// The network name is not a valid command argument.
     InvalidNetwork,
+    /// The requested account type is unavailable on this network.
+    InvalidAccountType,
     /// The report uses an unsupported filter or an unsuitable output path.
     InvalidReport,
     /// Pending payments changed while the client was reading history.
@@ -114,6 +116,7 @@ impl fmt::Debug for Error {
                 .field("command", command)
                 .finish(),
             Self::InvalidNetwork => out.write_str("InvalidNetwork"),
+            Self::InvalidAccountType => out.write_str("InvalidAccountType"),
             Self::InvalidReport => out.write_str("InvalidReport"),
             Self::PendingChanged => out.write_str("PendingChanged"),
             Self::Stopped => out.write_str("Stopped"),
@@ -138,6 +141,7 @@ impl fmt::Display for Error {
                 write!(out, "hw {command} returned an unexpected response.")
             }
             Self::InvalidNetwork => out.write_str("Invalid network name."),
+            Self::InvalidAccountType => out.write_str("Invalid account type for this network."),
             Self::InvalidReport => out.write_str("Invalid report request."),
             Self::PendingChanged => {
                 out.write_str("Pending payments changed. Refresh to read them again.")

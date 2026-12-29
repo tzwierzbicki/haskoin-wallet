@@ -65,6 +65,9 @@ impl PortfolioScope {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct Network {
     pub network: String,
+    /// Account types available on this network; account public keys are discarded.
+    #[serde(default, deserialize_with = "account_types")]
+    pub accounts: Vec<String>,
     /// Whether a sync has ever finished on this network.
     pub synced: bool,
     /// Last successful sync of this portfolio on this network, if any.
@@ -72,6 +75,23 @@ pub struct Network {
     pub last_sync: Option<LastSync>,
     pub balance: Balance,
     pub addresses: u64,
+}
+
+fn account_types<'de, D: Deserializer<'de>>(decoder: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    struct AccountType {
+        #[serde(rename = "type")]
+        kind: String,
+    }
+    let rows = Vec::<AccountType>::deserialize(decoder)?;
+    let mut names = Vec::with_capacity(rows.len());
+    for row in rows {
+        if !matches!(row.kind.as_str(), "bip44" | "bip84") || names.contains(&row.kind) {
+            return Err(serde::de::Error::custom("Invalid account types"));
+        }
+        names.push(row.kind);
+    }
+    Ok(names)
 }
 
 /// When the wallet last synced and the block it reached. Neither time is
@@ -163,8 +183,22 @@ pub(crate) enum Reply {
     Coins { groups: Vec<CoinGroup> },
     #[serde(rename = "addresses")]
     Addresses { groups: Vec<AddressGroup> },
+    #[serde(rename = "address")]
+    Address {
+        account: AddressAccount,
+        address: Box<ListedAddress>,
+    },
     #[serde(rename = "pendingtxs")]
     PendingTxs { txs: Vec<HeldTransaction> },
+}
+
+#[derive(Deserialize)]
+pub(crate) struct AddressAccount {
+    #[serde(flatten)]
+    pub portfolio: PortfolioRef,
+    pub network: String,
+    #[serde(rename = "type")]
+    pub account_type: String,
 }
 
 #[derive(Deserialize)]

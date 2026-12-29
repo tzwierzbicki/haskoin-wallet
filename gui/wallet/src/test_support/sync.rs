@@ -165,5 +165,5 @@ pub async fn wait_for(done: impl Fn() -> bool) {
         }
         glib::timeout_future(Duration::from_millis(10)).await;
     }
-    panic!("The sync window did not reach its expected state");
+    panic!("The window did not reach its expected state");
 }

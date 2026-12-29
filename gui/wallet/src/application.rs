@@ -14,7 +14,7 @@ use hw_client::Client;
 
 use crate::{
     format::Unit,
-    screens::{self, failure, ledger, overview, reports, sync},
+    screens::{self, failure, ledger, overview, receive, reports, sync},
     state::{
         Effect, Message, Page, State, Target,
         activity::Link,
@@ -45,6 +45,7 @@ struct App {
     attention: Rc<overview::Attention>,
     identity: adw::Bin,
     refresh: gio::SimpleAction,
+    receive: gio::SimpleAction,
     sync: gio::SimpleAction,
     spinner: gtk::Spinner,
     error: adw::Banner,
@@ -98,6 +99,7 @@ fn setup(window: &adw::ApplicationWindow, client: Client, preference: Preference
         split,
         identity: adw::Bin::new(),
         refresh: gio::SimpleAction::new("refresh", None),
+        receive: gio::SimpleAction::new("receive", None),
         sync: gio::SimpleAction::new("sync", None),
         spinner: gtk::Spinner::new(),
         error: adw::Banner::new(""),
@@ -142,6 +144,25 @@ fn after_paint(widget: &impl IsA<gtk::Widget>, start: impl FnOnce() + 'static) {
     });
 }
 
+fn header_action(
+    action: &str,
+    text: &str,
+    icon: &str,
+    style: &str,
+) -> (gtk::Button, adw::ButtonContent) {
+    let content = adw::ButtonContent::builder()
+        .label(text)
+        .icon_name(icon)
+        .build();
+    let button = gtk::Button::builder()
+        .action_name(action)
+        .css_classes([style])
+        .child(&content)
+        .build();
+    button.update_property(&[gtk::accessible::Property::Label(text)]);
+    (button, content)
+}
+
 impl App {
     fn actions(self: &Rc<Self>, window: &adw::ApplicationWindow) {
         let weak = Rc::downgrade(self);
@@ -151,6 +172,34 @@ impl App {
             }
         });
         window.add_action(&self.refresh);
+        self.receive.connect_activate(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            #[weak]
+            window,
+            move |_, _| {
+                let state = app.state.borrow();
+                if window.visible_dialog().is_some() || !state.can_receive() {
+                    return;
+                }
+                let Some(portfolio) = state.active() else {
+                    return;
+                };
+                let weak = Rc::downgrade(&app);
+                receive::present(
+                    &window,
+                    app.client.clone(),
+                    portfolio,
+                    state.network(),
+                    move || {
+                        if let Some(app) = weak.upgrade() {
+                            app.dispatch(Message::Refresh);
+                        }
+                    },
+                );
+            }
+        ));
+        window.add_action(&self.receive);
         self.sync.connect_activate(glib::clone!(
             #[weak(rename_to = app)]
             self,
@@ -285,17 +334,20 @@ impl App {
         let brand = screens::brand();
         bar.pack_start(&brand);
         bar.pack_start(&self.identity);
-        let refresh = gtk::Button::builder()
-            .action_name("win.refresh")
-            .tooltip_text("Read local data again (F5)")
-            .css_classes(["refresh"])
-            .child(
-                &adw::ButtonContent::builder()
-                    .label("Refresh")
-                    .icon_name("view-refresh-symbolic")
-                    .build(),
-            )
-            .build();
+        let (receive, _) = header_action(
+            "win.receive",
+            "Receive",
+            "folder-download-symbolic",
+            "secondary",
+        );
+        receive.set_tooltip_text(Some("Show or create a receiving address"));
+        let (refresh, refresh_content) = header_action(
+            "win.refresh",
+            "Refresh",
+            "view-refresh-symbolic",
+            "secondary",
+        );
+        refresh.set_tooltip_text(Some("Read local data again (F5)"));
         // While navigation is absent, give focus back to Refresh after
         // a failed read. GTK otherwise tries to focus the new text with
         // no focus widget when the selectable explanation is mapped.
@@ -310,29 +362,28 @@ impl App {
                 }
             }
         ));
-        let sync = gtk::Button::builder()
-            .action_name("win.sync")
-            .tooltip_text("Sync all portfolios with their servers. A pending payment you sent may be sent again if the server no longer lists it.")
-            .css_classes(["sync"])
-            .child(
-                &adw::ButtonContent::builder()
-                    .label("Sync")
-                    .icon_name("network-transmit-receive-symbolic")
-                    .build(),
-            )
-            .build();
+        let (sync, sync_content) = header_action(
+            "win.sync",
+            "Sync",
+            "network-transmit-receive-symbolic",
+            "sync",
+        );
+        sync.set_tooltip_text(Some("Sync all portfolios with their servers. A pending payment you sent may be sent again if the server no longer lists it."));
         bar.pack_end(&sync);
         bar.pack_end(&refresh);
+        bar.pack_end(&receive);
         bar.pack_end(&self.spinner);
-        for (size, compact) in [(940, false), (720, true)] {
+        for (size, compact) in [(940, false), (760, true)] {
             let rule = adw::Breakpoint::new(
                 adw::BreakpointCondition::parse(&format!("max-width: {size}sp")).unwrap(),
             );
             rule.add_setter(&self.split, "collapsed", Some(&true.to_value()));
             rule.add_setter(&self.split, "show-sidebar", Some(&false.to_value()));
             self.status.compact(&rule);
+            rule.add_setter(&brand, "visible", Some(&false.to_value()));
             if compact {
-                rule.add_setter(&brand, "visible", Some(&false.to_value()));
+                rule.add_setter(&refresh_content, "label", Some(&"".to_value()));
+                rule.add_setter(&sync_content, "label", Some(&"".to_value()));
             }
             window.add_breakpoint(rule);
         }
@@ -404,6 +455,7 @@ impl App {
     fn update_controls(&self) {
         let state = self.state.borrow();
         self.refresh.set_enabled(!state.reading());
+        self.receive.set_enabled(state.can_receive());
         self.identity.set_sensitive(!state.reading());
         self.sync.set_enabled(state.can_sync());
         self.spinner.set_spinning(state.reading());

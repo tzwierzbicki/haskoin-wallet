@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use crate::{
     Client, Error, PortfolioScope, Tag, valid_network,
-    wire::{AddressGroup, Reply},
+    wire::{AddressGroup, ListedAddress, Reply},
 };
 
 /// One address of the requested portfolio. The account type distinguishes
@@ -43,10 +43,8 @@ pub struct AddressBalance {
 impl AddressGroup {
     fn valid_chain(&self, change: bool) -> bool {
         let [account] = &self.accounts;
-        match account.account_type.as_str() {
-            "bip44" => (),
-            "bip84" if !self.network.starts_with("bch") => (),
-            _ => return false,
+        if !valid_kind(&self.network, &account.account_type) {
+            return false;
         }
         // A skipped BIP32 child advances the counter without adding a row.
         let limit = if change {
@@ -69,6 +67,10 @@ impl AddressGroup {
     }
 }
 
+fn valid_kind(network: &str, kind: &str) -> bool {
+    kind == "bip44" || (kind == "bip84" && !network.starts_with("bch"))
+}
+
 // Copy and QR require the plain address from hw. Keep CashAddr prefixes,
 // but reject added payment instructions or whitespace.
 pub(crate) fn plain_address(network: &str, address: &str) -> bool {
@@ -82,6 +84,121 @@ pub(crate) fn plain_address(network: &str, address: &str) -> bool {
 }
 
 impl Client {
+    /// Read the configured network and account type for Receive preselection.
+    /// The caller checks these defaults against the selected portfolio's accounts.
+    pub fn receiving_defaults(&self) -> Result<(String, String), Error> {
+        let invalid = Error::InvalidResponse {
+            command: "showconfig",
+        };
+        let Reply::ShowConfig { settings } = self.run("showconfig", &["--network", "--type"])?
+        else {
+            return Err(invalid);
+        };
+        let mut network = None;
+        let mut kind = None;
+        for setting in settings {
+            let slot = match setting.key.as_str() {
+                "default-network" => &mut network,
+                "default-type" => &mut kind,
+                _ => continue,
+            };
+            let Some(value) = setting.value.as_str().filter(|s| valid_network(s)) else {
+                return Err(invalid);
+            };
+            if setting.key == "default-type" && !matches!(value, "bip44" | "bip84") {
+                return Err(invalid);
+            }
+            if slot.replace(value.to_owned()).is_some() {
+                return Err(invalid);
+            }
+        }
+        match (network, kind) {
+            (Some(network), Some(kind)) => Ok((network, kind)),
+            _ => Err(invalid),
+        }
+    }
+
+    /// Read the latest issued receiving address. This never issues an address,
+    /// and a portfolio without one has the ordinary empty result.
+    pub fn latest_receiving(
+        &self,
+        requested: PortfolioScope,
+        network: &str,
+        kind: &str,
+    ) -> Result<Option<Address>, Error> {
+        if !valid_network(network) {
+            return Err(Error::InvalidNetwork);
+        }
+        if !valid_kind(network, kind) {
+            return Err(Error::InvalidAccountType);
+        }
+        let invalid = Error::InvalidResponse {
+            command: "addresses",
+        };
+        let Reply::Addresses { mut groups } = self.run_scoped(
+            "addresses",
+            requested,
+            &[
+                "--network",
+                network,
+                "--type",
+                kind,
+                "--max",
+                "1",
+                "--no-reverse",
+            ],
+        )?
+        else {
+            return Err(invalid);
+        };
+        let Some(mut group) = groups.pop() else {
+            return Ok(None);
+        };
+        if !groups.is_empty()
+            || group.portfolio != requested.reference()
+            || group.network != network
+            || group.accounts[0].account_type != kind
+            || group.addresses.len() > 1
+            || !group.valid_chain(false)
+        {
+            return Err(invalid);
+        }
+        Ok(group.addresses.pop().map(ListedAddress::into_address))
+    }
+
+    /// Issue exactly one receiving address on an explicit user request. A failure
+    /// is returned directly: never retry an issuing command automatically.
+    pub fn receive(
+        &self,
+        requested: PortfolioScope,
+        network: &str,
+        kind: &str,
+    ) -> Result<Address, Error> {
+        if !valid_network(network) {
+            return Err(Error::InvalidNetwork);
+        }
+        if !valid_kind(network, kind) {
+            return Err(Error::InvalidAccountType);
+        }
+        let invalid = Error::InvalidResponse { command: "receive" };
+        let Reply::Address { account, address } = self.run_scoped(
+            "receive",
+            requested,
+            &["--network", network, "--type", kind],
+        )?
+        else {
+            return Err(invalid);
+        };
+        if account.portfolio != requested.reference()
+            || account.network != network
+            || account.account_type != kind
+            || !address.valid_receiving(network, kind)
+        {
+            return Err(invalid);
+        }
+        Ok((*address).into_address())
+    }
+
     /// Read the receiving or change addresses of each account in wallet order.
     pub fn addresses(
         &self,
@@ -122,10 +239,25 @@ impl Client {
         Ok(groups
             .into_iter()
             .flat_map(|group| group.addresses)
-            .map(|entry| Address {
-                balance: entry.synced.then_some(entry.balance),
-                ..entry.row
-            })
+            .map(ListedAddress::into_address)
             .collect())
+    }
+}
+
+impl ListedAddress {
+    fn valid_receiving(&self, network: &str, kind: &str) -> bool {
+        let row = &self.row;
+        row.account_type == kind
+            && !row.internal
+            && row.derivation == format!("/0/{}", row.index)
+            && plain_address(network, &row.address)
+            && self.balance.spendable <= self.balance.total
+    }
+
+    fn into_address(self) -> Address {
+        Address {
+            balance: self.synced.then_some(self.balance),
+            ..self.row
+        }
     }
 }

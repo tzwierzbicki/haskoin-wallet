@@ -273,6 +273,9 @@ Using `hw`:
   report down to one wallet or to one portfolio. `--holder` names the holder,
   and `--price` with `--currency` adds values at prices you give. The file
   carries its fonts.
+- **Desktop Receive.** [Receive a payment](gui/README.md#receive-a-payment)
+  in the selected portfolio. Show the latest address and its QR code or
+  request a new address for the chosen network and account.
 - **Desktop portfolio selection.** [Choose a portfolio](gui/README.md#choose-a-portfolio)
   independently of the terminal. The app remembers your choice for each
   database and uses it for wallet views and PDF statements.

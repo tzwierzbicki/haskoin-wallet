@@ -1,6 +1,8 @@
 pub mod failure;
 pub mod ledger;
 pub mod overview;
+mod qr;
+pub mod receive;
 pub mod reports;
 pub mod sync;
 
@@ -106,7 +108,7 @@ pub fn identity(portfolio: &hw_client::Portfolio) -> gtk::Box {
         )
     };
     identity.append(&name);
-    identity.append(&label(&detail, "identity-detail"));
+    identity.append(&flexible(&detail, "identity-detail"));
     identity
 }
 

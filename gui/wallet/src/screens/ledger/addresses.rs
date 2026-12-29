@@ -128,7 +128,7 @@ pub(super) fn path(a: &Address) -> String {
     format!("{}{}", a.account_type, a.derivation)
 }
 
-pub(super) fn status(a: &Address) -> (&'static str, &'static str) {
+pub(in crate::screens) fn status(a: &Address) -> (&'static str, &'static str) {
     match &a.balance {
         None => ("Not synced", "ledger-waiting"),
         Some(b) if b.txs == 0 => ("Unused", "ledger-unconfirmed"),

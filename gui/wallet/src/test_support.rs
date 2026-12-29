@@ -1,4 +1,5 @@
 //! Exercise the real GTK widgets with the same synthetic CLI as the client.
+pub mod receive;
 pub mod sync;
 
 #[path = "../../hw-client/tests/support/mod.rs"]
@@ -12,6 +13,7 @@ use std::sync::Once;
 pub fn network() -> Network {
     Network {
         network: "btc".into(),
+        accounts: vec!["bip44".into(), "bip84".into()],
         synced: true,
         last_sync: Some(hw_client::LastSync {
             time: "2023-11-14T22:30:00Z".into(),
@@ -161,6 +163,7 @@ pub fn monthly_activity() -> std::collections::BTreeMap<String, hw_client::Summa
 pub fn chart_networks() -> [Network; 2] {
     let mut cash = network();
     cash.network = "bch".into();
+    cash.accounts = vec!["bip44".into()];
     cash.balance = Balance {
         total: 1,
         spendable: 1,

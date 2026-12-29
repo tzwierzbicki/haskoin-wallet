@@ -141,6 +141,17 @@ impl State {
         true
     }
 
+    // Offline accounts can receive too. Avoid opening a second writer
+    // while this window's sync may be waiting for a scan decision.
+    pub fn can_receive(&self) -> bool {
+        !self.reading()
+            && matches!(self.sync, SyncState::Idle)
+            && self.error.is_none()
+            && self
+                .active()
+                .is_some_and(|p| p.networks.iter().any(|n| !n.accounts.is_empty()))
+    }
+
     // A manual sync covers all portfolios, including inactive ones.
     pub fn can_sync(&self) -> bool {
         !self.reading()

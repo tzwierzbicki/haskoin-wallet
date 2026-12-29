@@ -16,6 +16,10 @@ mod last_sync_support;
 mod monthly;
 #[path = "client/reasons.rs"]
 mod reasons;
+#[path = "client/receive.rs"]
+mod receive;
+#[path = "support/receive.rs"]
+mod receive_support;
 #[path = "client/report.rs"]
 mod report;
 #[path = "support/report.rs"]

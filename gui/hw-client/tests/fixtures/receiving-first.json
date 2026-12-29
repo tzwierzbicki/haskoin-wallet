@@ -1,0 +1,40 @@
+{
+  "groups": [
+    {
+      "accounts": [
+        {
+          "external": 1,
+          "internal": 0,
+          "type": "bip84"
+        }
+      ],
+      "addresses": [
+        {
+          "address": "bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc",
+          "balance": {
+            "coins": 0,
+            "confirmed": 0,
+            "received": 0,
+            "spendable": 0,
+            "total": 0,
+            "txs": 0,
+            "unconfirmed": 0
+          },
+          "created": "2026-12-29T05:01:12Z",
+          "derivation": "/0/0",
+          "index": 0,
+          "internal": false,
+          "label": "first",
+          "synced": false,
+          "tags": [],
+          "type": "bip84"
+        }
+      ],
+      "network": "btc",
+      "portfolio": 0,
+      "synced": false,
+      "wallet": 0
+    }
+  ],
+  "type": "addresses"
+}

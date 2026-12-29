@@ -6,17 +6,17 @@ three prototypes use invented data and never run `hw`.
 
 ## Checks
 
-- In `gui/`, before a commit: `cargo fmt --check`, `cargo clippy --all-targets
-  -- -D warnings` and `cargo test`. They cover every crate of the workspace.
-  `haskell-format` and `haskell-dev` do not see `gui/`.
+- Before a commit in `gui/`, run `cargo fmt --check`, `cargo clippy --all-targets
+  -- -D warnings` and `cargo test`. The Haskell tools skip the GUI.
 - When restoring the ledger selection, downcast each filtered item.
   `FilterListModel` declares a generic item type. Iterating directly as
   `BoxedAnyObject` panics on a unit change or refresh with a selection.
 - If Enter selects a payment but arrows stay in search, call `grab_focus`
   on the column view before `scroll_to` with `ListScrollFlags::FOCUS`.
   The flag alone left focus outside the table after closing details too.
-- The GTK checks run separately on a private display. See the Development
-  section of `gui/README.md`. The copy tests write to the display clipboard.
+- GTK tests need a private display and clipboard. See Development in `gui/README.md`.
+- Scan the whole window when checking Receive. A scanner read both QR codes
+  through the modal shade until we hid the inspector code in `wallet.css`.
 - An unpresented Adwaita dialog can give an empty widget walk. Start at
   `dialog.child()`. For checks on the page's buttons, use the toolbar's
   content as in `test_support::sync_dialog`. Its header adds a Back action.

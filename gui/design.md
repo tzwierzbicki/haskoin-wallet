@@ -1,6 +1,6 @@
 # Haskoin Wallet desktop design
 
-The [desktop app](README.md) supports local reads and manual sync.
+The [desktop app](README.md) supports local reads, manual sync and receiving payments.
 [Prototype 3](prototype3/README.md) is the visual reference. Each prototype
 keeps its own demonstration data. The application uses the JSON answers of
 `hw` and has no dependency on the prototypes.
@@ -269,6 +269,23 @@ contact or address tags of a row. Each matching row contributes once to
 the usual ledger totals, even when the tag occurs in several places.
 Keep this filter separate from the narrower tag menu and show it until
 the user clears it. A refresh with no matches must keep the filter.
+
+### Receiving addresses
+
+The [Receive dialog](wallet/src/screens/receive.rs) keeps the portfolio
+scope it opened with. It offers the account types in `portfolios` and
+uses `showconfig --network --type` for the defaults. Read the receiving
+chain with `addresses --network NET --type KIND --max 1 --no-reverse`.
+This returns the newest address or an empty list without allocating
+one. Clear the previous address immediately on selection and ignore
+replies to older selections.
+
+Only **Create new address** runs `receive`. Disable the controls during
+the request and show the address from that reply. A new read could
+instead show an address another process just issued. Never retry a
+write automatically. Refresh the page on close after an attempted write
+or a stale portfolio or network. Hide the inspector's QR code behind
+the dialog because a scanner can read it through the shaded background.
 
 ### Network listings
 
