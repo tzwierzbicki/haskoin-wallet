@@ -48,7 +48,7 @@ windowcontrols button { border-radius: 100%; }
 .portfolio-chooser > button:hover, .portfolio-chooser > button:checked { background: #ffffff1c; }
 .portfolio-chooser popover { color: var(--ink); --window-fg-color: var(--ink); }
 button.portfolio-choice { padding: 0; font-weight: normal; }
-button.portfolio-choice:hover { background: var(--band); }
+button.portfolio-choice:hover > .portfolio-row { background: var(--band); }
 .identity-detail { color: #bbccdc; font-size: 0.9em; }
 .masthead button.secondary { color: #fff; background: #ffffff1c; padding: 5px 12px; }
 .masthead button.secondary:hover { background: #ffffff30; }
