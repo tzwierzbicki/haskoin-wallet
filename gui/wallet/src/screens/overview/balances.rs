@@ -219,17 +219,15 @@ fn details(n: &Network, balance: Option<&CoinBalance>, unit: Unit) -> adw::WrapB
         .line_spacing(16)
         .css_classes(["balance-details"])
         .build();
+    let captions = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
     let confirmation = group("Confirmation");
     for (name, value) in [
         ("Confirmed", n.balance.confirmed),
         ("Unconfirmed", n.balance.unconfirmed),
     ] {
-        confirmation.append(&detail_line(name, value, n, unit, None));
+        confirmation.append(&detail_line(&captions, name, value, n, unit, None));
     }
     row.append(&confirmation);
-    if let Some(sync) = &n.last_sync {
-        row.append(&last_sync(sync));
-    }
     if let Some(b) = balance.filter(|b| b.unspendable > 0) {
         let locks = group("Unspendable coins");
         for (name, value, reason) in [
@@ -240,57 +238,70 @@ fn details(n: &Network, balance: Option<&CoinBalance>, unit: Unit) -> adw::WrapB
             ("Not spendable yet", b.not_spendable_yet, "waiting"),
         ] {
             if value > 0 {
-                locks.append(&detail_line(name, value, n, unit, Some(reason)));
+                locks.append(&detail_line(&captions, name, value, n, unit, Some(reason)));
             }
         }
         row.append(&locks);
+    }
+    if let Some(sync) = &n.last_sync {
+        row.append(&last_sync(&captions, sync));
     }
     row
 }
 
 fn group(title: &str) -> gtk::Box {
-    let column = gtk::Box::new(Vertical, 8);
+    let column = gtk::Box::new(Vertical, 4);
     column.set_hexpand(false);
     column.set_halign(gtk::Align::Start);
     column.append(&label(title, "heading"));
     column
 }
 
-fn last_sync(sync: &LastSync) -> gtk::Box {
+// Share the first column even when a section wraps onto the next line.
+fn detail_row(captions: &gtk::SizeGroup, name: &str, value: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let row = gtk::Box::new(Horizontal, 16);
+    row.add_css_class("balance-detail-row");
+    let caption = label(name, "subtle");
+    captions.add_widget(&caption);
+    row.append(&caption);
+    row.append(value);
+    row
+}
+
+fn last_sync(captions: &gtk::SizeGroup, sync: &LastSync) -> gtk::Box {
     let saved = group("Last sync");
     for (name, time) in [("Completed", &sync.time), ("Block time", &sync.block_time)] {
-        let line = gtk::Box::new(Horizontal, 14);
-        let caption = label(name, "subtle");
-        caption.set_hexpand(true);
-        line.append(&caption);
         let utc = time.trim_end_matches('Z').replace('T', " ");
-        line.append(&label(&format!("{utc} UTC"), "sync-time"));
-        saved.append(&line);
+        let value = label(&format!("{utc} UTC"), "sync-time");
+        saved.append(&detail_row(captions, name, &value));
     }
     let block = gtk::Box::new(Horizontal, 8);
-    block.append(&label(&format!("Block {}", sync.height), "subtle"));
     let hash = flexible(&sync.block, "monospace");
     hash.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
     hash.set_max_width_chars(16);
-    hash.set_xalign(1.);
+    hash.set_hexpand(false);
     block.append(&hash);
     block.append(&copy_button("block hash", &sync.block));
-    saved.append(&block);
+    saved.append(&detail_row(
+        captions,
+        &format!("Block {}", sync.height),
+        &block,
+    ));
     saved
 }
 
 fn detail_line(
+    captions: &gtk::SizeGroup,
     name: &str,
     value: u64,
     n: &Network,
     unit: Unit,
     reason: Option<&str>,
 ) -> gtk::Widget {
-    let row = gtk::Box::new(Horizontal, 14);
-    let caption = wrapped(name, "subtle");
-    caption.set_hexpand(true);
-    row.append(&caption);
-    row.append(&number(value, &n.network, unit, "balance-detail-amount"));
+    let amount = number(value, &n.network, unit, "balance-detail-amount");
+    amount.set_hexpand(true);
+    amount.set_halign(gtk::Align::End);
+    let row = detail_row(captions, name, &amount);
     if let Some(reason) = reason {
         let link = coins(&n.network, reason);
         link.set_css_classes(&["flat", "balance-detail-link"]);

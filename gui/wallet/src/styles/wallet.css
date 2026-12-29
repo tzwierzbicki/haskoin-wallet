@@ -157,3 +157,4 @@ overlay-split-view > .sidebar-pane.end:dir(ltr) {
 .edit-fields { padding: 12px 24px; }
 .edit-actions { padding: 12px 24px 18px; }
 .edit-id { font-family: monospace; font-size: 0.96em; }
+.tag-swatch { min-width: 18px; font-size: 1.3em; }

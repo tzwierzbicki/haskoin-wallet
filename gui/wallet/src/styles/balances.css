@@ -40,6 +40,7 @@
   box-shadow: inset 0 -1px var(--hairline);
   background: var(--panel);
 }
-.balance-details > box { min-width: 280px; }
+.balance-detail-row { min-height: 24px; }
+.balance-detail-row .copy-value { padding: 0 2px; }
 .balance-detail-link > box > label { color: var(--accent-color); }
 .balance-hint { padding: 0 24px 12px 62px; }

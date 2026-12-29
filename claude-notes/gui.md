@@ -17,9 +17,8 @@ three prototypes use invented data and never run `hw`.
 - GTK tests need a private display and clipboard. See Development in `gui/README.md`.
 - Scan the whole window when checking Receive. A scanner read both QR codes
   through the modal shade until we hid the inspector code in `wallet.css`.
-- An unpresented Adwaita dialog can give an empty widget walk. Start at
-  `dialog.child()`. For checks on the page's buttons, use the toolbar's
-  content as in `test_support::sync_dialog`. Its header adds a Back action.
+- Walk an unpresented dialog from `dialog.child()`. For page buttons use
+  the toolbar content as in `test_support::sync_dialog` to skip the Back action.
 - Check scan questions at 640 × 480. A short progress view can hide
   both answers below the fold even when a widget test clicks them.
   Reserve space as in `screens/sync/run.rs`.
@@ -70,12 +69,13 @@ three prototypes use invented data and never run `hw`.
   desktop of the user, whose `WAYLAND_DISPLAY` is set: in `gui/`,
   `env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a -s "-screen 0 1400x900x24" cargo run -p CRATE`
   (`hw-gui-prototype1`, `hw-gui-prototype2`, `hw-gui-prototype3`).
-- To capture a smaller window, wait for the first layout before calling
-  `set_default_size`. An immediate resize at the start of the tour kept
-  the opening size. On Xvfb a 640 × 480 window gave 630 × 470 in the PNG.
+- To shrink a window, call `set_default_size` after the first layout.
+  On Xvfb a 640 × 480 window gave 630 × 470 in the PNG.
 - On the Broadway backend, dialogs are missing from the captures: use Xvfb.
-- A popover captures as a square panel at the left edge of the window. The
-  app shows it normally: the capture is wrong, not the layout.
+- A popover misplaced in a window capture can be a capture error. Take
+  a separate `WidgetPaintable` snapshot of the open popover.
+- In a closed dropdown, `is_visible()` is false for every menu checkmark.
+  Read its `visible` property and wait for the field to map as in `edit/tests.rs`.
 
 ## Layout
 

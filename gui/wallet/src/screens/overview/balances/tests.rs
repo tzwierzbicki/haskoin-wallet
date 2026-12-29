@@ -267,6 +267,37 @@ fn totals_of_different_lengths_line_up_across_networks() {
     window.close();
 }
 
+// Every group should start its values at the same offset, even when Last sync wraps.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn balance_details_share_a_value_column_when_wrapped() {
+    init();
+    let breakdown = details(
+        &funded_network(),
+        support::balances().get("btc"),
+        Unit::Coin,
+    );
+    let window = adw::Window::builder()
+        .content(&breakdown)
+        .default_width(640)
+        .build();
+    window.present();
+    gtk::test_widget_wait_for_draw(&window);
+    let rows: Vec<_> = widgets::<gtk::Box>(&breakdown)
+        .into_iter()
+        .filter(|row| row.has_css_class("balance-detail-row"))
+        .collect();
+    assert_eq!(rows.len(), 7);
+    let mut offsets = Vec::new();
+    for row in rows {
+        let key = row.first_child().unwrap().compute_bounds(&row).unwrap();
+        let value = row.last_child().unwrap().compute_bounds(&row).unwrap();
+        offsets.push(value.x() - key.x());
+    }
+    assert!(offsets.iter().all(|x| *x == offsets[0]), "{offsets:?}");
+    window.close();
+}
+
 // A wide window should leave the two amounts in one compact column beside their labels.
 #[gtk::test]
 #[ignore = "requires an isolated display"]

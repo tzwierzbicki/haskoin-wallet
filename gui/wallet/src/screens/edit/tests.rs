@@ -63,6 +63,72 @@ async fn a_refused_rename_keeps_the_original_tag() {
     assert!(labels(&wallet.window).iter().any(|s| s == "sales"));
 }
 
+// Each colour name should have its ledger dot, with a hollow circle for None.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn the_tag_menu_previews_each_named_colour() {
+    let wallet = Wallet::open("win.tags").await;
+    let form = wallet.form("new-tag").await;
+    let picker = &widgets::<gtk::DropDown>(&form)[0];
+    let menu = &widgets::<gtk::Popover>(picker)[0];
+    let dots: Vec<_> = widgets::<gtk::Label>(menu)
+        .into_iter()
+        .filter(|l| l.has_css_class("tag-swatch"))
+        .collect();
+    assert_eq!(dots.len(), 7);
+    for (dot, (name, marker)) in dots.iter().zip([
+        ("None", "○"),
+        ("Red", r##"<span foreground="#d65054">●</span>"##),
+        ("Green", r##"<span foreground="#23955d">●</span>"##),
+        ("Yellow", r##"<span foreground="#dd9c18">●</span>"##),
+        ("Blue", r##"<span foreground="#4784da">●</span>"##),
+        ("Magenta", r##"<span foreground="#bf509d">●</span>"##),
+        ("Cyan", r##"<span foreground="#07a8bd">●</span>"##),
+    ]) {
+        assert_eq!(dot.label(), marker);
+        assert_eq!(
+            dot.next_sibling()
+                .and_downcast::<gtk::Label>()
+                .unwrap()
+                .text(),
+            name
+        );
+    }
+}
+
+// Selecting Blue should show its dot in the closed field and check only Blue in the menu.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn the_colour_field_and_menu_follow_the_same_selection() {
+    let wallet = Wallet::open("win.tags").await;
+    let form = wallet.form("new-tag").await;
+    let picker = &widgets::<gtk::DropDown>(&form)[0];
+    picker.set_selected(4);
+    let shown = || {
+        widgets::<gtk::Label>(picker)
+            .into_iter()
+            .filter(|l| l.has_css_class("tag-swatch") && l.is_mapped())
+            .map(|l| l.label())
+            .collect::<Vec<_>>()
+    };
+    wait_for(|| !shown().is_empty()).await;
+    assert_eq!(shown(), [r##"<span foreground="#4784da">●</span>"##]);
+    let checked: Vec<_> = widgets::<gtk::Image>(picker)
+        .into_iter()
+        .filter(|i| {
+            i.icon_name().as_deref() == Some("object-select-symbolic")
+                && i.property::<bool>("visible")
+        })
+        .map(|i| {
+            i.prev_sibling()
+                .and_downcast::<gtk::Label>()
+                .unwrap()
+                .text()
+        })
+        .collect();
+    assert_eq!(checked, ["Blue"]);
+}
+
 // The refreshed lock and a warning about a stopped payment must both be visible.
 #[gtk::test]
 #[ignore = "requires an isolated display"]

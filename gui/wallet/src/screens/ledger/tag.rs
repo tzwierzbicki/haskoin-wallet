@@ -1,4 +1,4 @@
-//! Use the same colour key in the table and inspector. An inline marker
+//! Use the same colour key in the ledger and tag editor. An inline marker
 //! lets GTK ellipsize a row with several tags as a single line.
 
 use crate::state::activity;
@@ -20,7 +20,7 @@ fn marker(color: Option<&str>) -> Option<String> {
     Some(format!(r#"<span foreground="{ink}">●</span>"#))
 }
 
-pub(super) fn dot(color: Option<&str>) -> Option<gtk::Label> {
+pub(in crate::screens) fn dot(color: Option<&str>) -> Option<gtk::Label> {
     let markup = marker(color)?;
     let dot = gtk::Label::new(None);
     dot.set_markup(&markup);

@@ -2,7 +2,10 @@
 //! `label` or `tag ADDRESS` for a contact. A wallet may now hold it.
 
 use super::{Form, selected, wrapped};
-use crate::format::network_name;
+use crate::{
+    format::network_name,
+    screens::{label, ledger::tag_dot},
+};
 use adw::prelude::*;
 use gtk::glib::{self, Unichar, UnicodeType};
 use hw_client::{ContactEntry, Edit, TagUsage};
@@ -152,6 +155,8 @@ impl Form {
         };
         let name = gtk::Entry::new();
         let colour = gtk::DropDown::from_strings(&COLOURS);
+        colour.set_factory(Some(&colour_factory(None)));
+        colour.set_list_factory(Some(&colour_factory(Some(&colour))));
         if let Some(tag) = existing {
             name.set_text(&tag.name);
             if let Some(index) = COLOURS.iter().position(|c| {
@@ -178,6 +183,40 @@ impl Form {
         form.field("Colour", &colour);
         form
     }
+}
+
+// Keep the model as plain names so the decoration never enters a command.
+fn colour_factory(menu: Option<&gtk::DropDown>) -> gtk::SignalListItemFactory {
+    let menu = menu.map(|picker| picker.downgrade());
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_bind(move |_, object| {
+        let item = object.downcast_ref::<gtk::ListItem>().expect("colour item");
+        let name = item
+            .item()
+            .and_downcast::<gtk::StringObject>()
+            .expect("colour name")
+            .string();
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let dot = tag_dot(Some(&name.to_ascii_lowercase())).unwrap_or_else(|| label("○", "subtle"));
+        dot.add_css_class("tag-swatch");
+        row.append(&dot);
+        row.append(&gtk::Label::new(Some(&name)));
+        if let Some(picker) = menu.as_ref().and_then(|weak| weak.upgrade()) {
+            let check = gtk::Image::from_icon_name("object-select-symbolic");
+            check.set_hexpand(true);
+            check.set_halign(gtk::Align::End);
+            // The popup's highlighted row may differ from the saved choice.
+            let position = item.position();
+            picker
+                .bind_property("selected", &check, "visible")
+                .transform_to(move |_, index: u32| Some(index == position))
+                .sync_create()
+                .build();
+            row.append(&check);
+        }
+        item.set_child(Some(&row));
+    });
+    factory
 }
 
 // hw allows both joiners in ordinary text. See checkTypedText and isHidden.

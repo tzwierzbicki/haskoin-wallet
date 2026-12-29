@@ -285,8 +285,9 @@ refresh to finish first.
   address keeps it. Editing an existing contact's label or tags is
   unavailable because `hw` can apply that edit to a wallet address instead.
 - In **Tags**, select **Set up tag** to create a tag or set its colour.
-  An existing tag takes the colour you choose, including **None**. You can
-  rename a tag or change its colour in its details. **Delete tag** removes
+  Each dot previews the colour used in the ledger. The hollow circle
+  means **None** and removes any existing colour. You can rename a tag
+  or change its colour in its details. **Delete tag** removes
   it from all records and removes its coin locks.
 
 ### Lock or unlock coins
