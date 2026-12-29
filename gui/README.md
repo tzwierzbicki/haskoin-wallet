@@ -368,6 +368,12 @@ can still save the generated file.
   from **Any tag** to narrow the results further. **Untagged** finds
   transactions with no tag of their own and no tagged contact. Tags on
   your own addresses group coins and do not affect these filters.
+- Hover over **Tags** to see which tags the column includes. Each row
+  shows the first tag and a count of other distinct tags. Hover over
+  the cell to see the transaction’s tags and each contact’s tags.
+  A shared tag appears under each source and counts once in the row.
+  **Details** shows wallet address tags separately under **Inputs** and
+  **Outputs**.
 - **Clear** resets search and filters together. Refreshing or changing
   units keeps the filters. If a selected tag disappears during a refresh,
   the list stays empty until you change or clear that filter.

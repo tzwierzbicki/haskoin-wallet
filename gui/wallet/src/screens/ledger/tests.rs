@@ -5,6 +5,24 @@ use crate::test_support::{labels, ledger_rows, network, widgets};
 use adw::prelude::*;
 use gtk::glib;
 
+// The Tags heading should explain why wallet address tags are absent from the column.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn the_tags_heading_explains_which_tags_the_register_shows() {
+    let (_page, register) = view(&network(), Unit::Coin, ledger_rows(), None);
+    let header = register.sheet.table.first_child().unwrap();
+    let heading = widgets::<gtk::Widget>(&header)
+        .into_iter()
+        .find(|item| item.parent().as_ref() == Some(&header) && labels(item) == ["Tags"])
+        .unwrap();
+    assert_eq!(
+        heading.tooltip_text().as_deref(),
+        Some(
+            "Tags assigned to the transaction and its contacts. Wallet address tags are shown separately in Details."
+        )
+    );
+}
+
 // A transaction's edits should disappear on Inputs and Outputs and return once on Summary.
 #[gtk::test]
 #[ignore = "requires an isolated display"]

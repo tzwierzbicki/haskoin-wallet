@@ -42,27 +42,53 @@ pub(super) fn directory(label: &gtk::Label, tag: &TagUsage) {
 }
 
 pub(super) fn list(label: &gtk::Label, tags: &[Tag]) {
-    show(label, tags.iter(), false);
+    let full = names(tags);
+    label.set_tooltip_markup((!tags.is_empty()).then_some(&full));
+    label.set_markup(if tags.is_empty() { "—" } else { &full });
+}
+
+fn names(tags: &[Tag]) -> String {
+    tags.iter()
+        .map(|tag| name(&tag.name, tag.color.as_deref()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+// Keep every source in the tooltip even when they share a tag name.
+fn transaction_tooltip(tx: &Transaction) -> String {
+    let mut groups = Vec::new();
+    if !tx.tags.is_empty() {
+        groups.push(format!("<b>Transaction</b>\n{}", names(&tx.tags)));
+    }
+    for contact in tx.contacts.values().filter(|c| !c.tags.is_empty()) {
+        let title = if contact.label.is_empty() {
+            &contact.address
+        } else {
+            &contact.label
+        };
+        groups.push(format!(
+            "<b>Contact · {}</b>\n{}",
+            glib::markup_escape_text(title),
+            names(&contact.tags)
+        ));
+    }
+    groups.join("\n\n")
 }
 
 pub(super) fn transaction(label: &gtk::Label, tx: &Transaction) {
-    // A tag can appear both on the payment and on several contacts.
     let mut seen = HashSet::new();
-    let tags = activity::tags(tx).filter(|tag| seen.insert(tag.name.as_str()));
-    show(label, tags, true);
-}
-
-fn show<'a>(label: &gtk::Label, tags: impl Iterator<Item = &'a Tag>, compact: bool) {
-    let names: Vec<_> = tags.map(|t| name(&t.name, t.color.as_deref())).collect();
-    let full = names.join(", ");
-    label.set_tooltip_markup((!names.is_empty()).then_some(&full));
-    match names.as_slice() {
-        [] => label.set_text("—"),
-        [first, more @ ..] if compact && !more.is_empty() => {
-            label.set_markup(&format!("{first} +{}", more.len()));
-        }
-        _ => label.set_markup(&full),
+    let mut tags = activity::tags(tx).filter(|tag| seen.insert(tag.name.as_str()));
+    let Some(first) = tags.next() else {
+        label.set_text("—");
+        label.set_tooltip_markup(None);
+        return;
+    };
+    let first = name(&first.name, first.color.as_deref());
+    match tags.count() {
+        0 => label.set_markup(&first),
+        more => label.set_markup(&format!("{first} +{more}")),
     }
+    label.set_tooltip_markup(Some(&transaction_tooltip(tx)));
 }
 
 #[cfg(test)]
@@ -99,7 +125,7 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires an isolated display"]
-    fn a_contact_tag_on_the_payment_as_well_keeps_its_colour_and_appears_once() {
+    fn a_shared_tag_counts_once_but_appears_under_both_sources() {
         let rows = ledger_rows();
         let mut tx = rows[1].clone();
         let contact = tx.contacts.values().next().unwrap();
@@ -108,6 +134,10 @@ mod tests {
         transaction(&cell, &tx);
         assert_eq!(cell.text(), "● vendor");
         assert!(cell.label().contains("#07a8bd"));
+        assert_eq!(
+            cell.tooltip_text().as_deref(),
+            Some("Transaction\n● vendor\n\nContact · Repair Workshop\n● vendor")
+        );
     }
 
     #[gtk::test]
@@ -117,7 +147,47 @@ mod tests {
         let cell = gtk::Label::new(None);
         transaction(&cell, &rows[1]);
         assert_eq!(cell.text(), "repairs +1");
-        assert_eq!(cell.tooltip_text().as_deref(), Some("repairs, ● vendor"));
+        assert_eq!(
+            cell.tooltip_text().as_deref(),
+            Some("Transaction\nrepairs\n\nContact · Repair Workshop\n● vendor")
+        );
         assert!(cell.tooltip_markup().unwrap().contains("#07a8bd"));
+    }
+
+    // Each tagged contact should be identifiable even without a name.
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn contact_only_tags_show_each_name_or_address_and_preserve_literal_text() {
+        let mut tx = ledger_rows()[1].clone();
+        tx.tags.clear();
+        let contact = tx.contacts.values_mut().next().unwrap();
+        contact.label = "Parts <R&D>".into();
+        let mut other = contact.clone();
+        other.address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT".into();
+        other.label.clear();
+        tx.contacts.insert(other.address.clone(), other);
+        let cell = gtk::Label::new(None);
+        transaction(&cell, &tx);
+        assert_eq!(cell.text(), "● vendor");
+        assert_eq!(
+            cell.tooltip_text().as_deref(),
+            Some(
+                "Contact · 1BoatSLRHtKNngkdXEeobR76b53LETtpyT\n● vendor\n\nContact · Parts <R&D>\n● vendor"
+            )
+        );
+    }
+
+    // A tag on the change address alone should leave the cell empty.
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn a_reused_transaction_cell_clears_the_tooltip_for_address_tags_alone() {
+        let mut tx = ledger_rows()[1].clone();
+        let cell = gtk::Label::new(None);
+        transaction(&cell, &tx);
+        tx.tags.clear();
+        tx.contacts.clear();
+        transaction(&cell, &tx);
+        assert_eq!(cell.text(), "—");
+        assert!(cell.tooltip_markup().is_none());
     }
 }

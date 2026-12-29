@@ -177,6 +177,13 @@ pub(super) fn columns(
         false,
         tag::transaction,
     );
+    // GTK creates a heading when the column is appended. Only the
+    // transaction register combines tags from more than one source.
+    if let Some(heading) = table.first_child().and_then(|header| header.last_child()) {
+        heading.set_tooltip_text(Some(
+            "Tags assigned to the transaction and its contacts. Wallet address tags are shown separately in Details.",
+        ));
+    }
     column(
         &table,
         rows,
