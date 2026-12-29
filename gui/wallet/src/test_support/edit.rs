@@ -47,6 +47,12 @@ case "$*" in
         echo '{"type":"tags","tags":[{"addresses":1,"color":null,"contacts":0,"lockscoins":true,"name":"sales","txs":0}]}' > tags
         echo 'A pending payment can no longer be signed.' >&2
         cat tags;;
+    'tag --color=blue --json -- sales')
+        echo '{"type":"tags","tags":[{"addresses":1,"color":"blue","contacts":0,"lockscoins":false,"name":"sales","txs":0}]}' > tags
+        cat tags;;
+    'tag --color=none --json -- sales'|'tag --unlock-coins --json -- sales')
+        echo '{"type":"tags","tags":[{"addresses":1,"color":null,"contacts":0,"lockscoins":false,"name":"sales","txs":0}]}' > tags
+        cat tags;;
     'deletecontact --network=btc --yes --json -- 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU')
         echo '{"type":"contacts","groups":[]}' > contacts
         echo '{"type":"contactdeleted"';;
@@ -85,6 +91,14 @@ esac"#,
         fs::read_to_string(self.fake.directory.join("calls")).unwrap()
     }
 
+    pub fn tag_writes(&self) -> Vec<String> {
+        self.calls()
+            .lines()
+            .filter(|call| call.starts_with("tag "))
+            .map(str::to_owned)
+            .collect()
+    }
+
     pub fn set_tags(&self, reply: &str) {
         fs::write(self.fake.directory.join("tags"), reply).unwrap();
     }
@@ -104,6 +118,23 @@ esac"#,
         assert!(self.window.visible_dialog().is_none());
         assert!(!self.calls().contains("untag "));
         Self::button(pane, "Remove tag")
+    }
+
+    pub async fn lock_confirmation(&self, pane: &gtk::Widget, action: &str) -> gtk::Button {
+        widgets::<gtk::Switch>(pane)[0].emit_activate();
+        wait_for(|| {
+            widgets::<gtk::Button>(pane)
+                .iter()
+                .any(|b| b.label().as_deref() == Some(action) && b.is_mapped())
+        })
+        .await;
+        assert!(self.window.visible_dialog().is_none());
+        assert!(self.tag_writes().is_empty());
+        Self::button(pane, action)
+    }
+
+    pub fn swatch(&self, colour: &str) -> gtk::ToggleButton {
+        Self::icon(&self.window, colour).downcast().unwrap()
     }
 
     pub async fn rename_tag(&self) -> gtk::Entry {

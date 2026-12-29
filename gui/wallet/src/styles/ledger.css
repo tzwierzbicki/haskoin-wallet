@@ -391,6 +391,23 @@
   border-radius: 6px;
 }
 
+.transaction-ledger button.tag-colour {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 50%;
+}
+.transaction-ledger button.tag-colour:checked {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.transaction-ledger button.tag-colour image.no-colour {
+  min-width: 16px;
+  min-height: 16px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--muted);
+}
+
 .transaction-ledger .editable-tag {
   padding: 1px 2px 1px 7px;
   border-radius: 6px;

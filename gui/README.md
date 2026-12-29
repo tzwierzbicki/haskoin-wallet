@@ -306,11 +306,12 @@ lists include a search field. Check the name and colour before saving.
   address keeps it. Editing an existing contact's label or tags is
   unavailable because `hw` can apply that edit to a wallet address instead.
 - In **Tags**, select **Set up tag** to create a tag or set its colour.
-  Choosing an existing tag loads its current colour. The hollow circle
-  means **None** and removes any existing colour. To rename a tag, select
-  the pencil beside its name at the top of **Details**. Press Enter or
-  select the checkmark to rename it everywhere. Tag names ignore case.
-  **Delete tag** removes it from all records and removes its coin locks.
+  Choosing an existing tag loads its current colour. In **Details**,
+  select a dot in the **Colour** row to change it immediately. The ring
+  marks the current choice. Select the hollow circle to remove the colour.
+  To rename a tag, select the pencil beside its name. Press Enter or select
+  the checkmark to rename it everywhere. Tag names ignore case. **Delete
+  tag** removes it from all records and removes its coin locks.
 
 ### Lock or unlock coins
 
@@ -318,12 +319,15 @@ In **Coins**, **Lock coin** keeps one coin out of payments. **Unlock
 coin** removes a manual lock. A pending payment, a tag or another
 restriction can still keep the coin unavailable.
 
-In **Tags**, **Lock coins** applies to current and future coins at all
-addresses with that tag, across all wallets. Tags on contacts and
-transactions do not lock coins. A new lock can prevent signing or
-sending a pending payment. It cannot stop a payment already sent.
-Read any warning from `hw` before closing the dialog. **Unlock coins**
-removes only that tag's lock. Check **Spendable** after the refresh.
+In **Tags**, use the **Locks coins** switch in **Details**. Review the
+warning below it, then select **Lock coins** or **Unlock coins** to
+confirm. Escape cancels the change. The switch shows the saved setting.
+
+The lock applies to current and future coins at every address with that
+tag across all wallets. Tags on contacts and transactions do not lock
+coins. A new lock can prevent signing or sending a pending payment.
+It cannot stop a payment already sent. Unlocking removes only that tag's
+lock. After the refresh, read any payment warning and check **Spendable**.
 
 After each request the app reloads the portfolio figures and the current
 list. A filter can hide a changed row. Use **Clear** to see all rows.

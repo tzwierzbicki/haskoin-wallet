@@ -22,10 +22,10 @@ three prototypes use invented data and never run `hw`.
 - Check scan questions at 640 × 480. A short progress view can hide
   both answers below the fold even when a widget test clicks them.
   Reserve space as in `screens/sync/run.rs`.
-- A startup failure with the sidebar hidden can trigger a GTK critical in
-  `gtk_widget_is_ancestor` when the selectable explanation appears. Return
-  focus to Refresh as it becomes enabled. Check repeated failures with
-  `G_DEBUG=fatal-warnings` on a private display, then refresh into a wallet.
+- A GTK critical in `gtk_widget_is_ancestor` can mean focus was lost. On a
+  startup failure with no sidebar, focus Refresh as it becomes enabled.
+  In a narrow inspector, focus the pencil before removing the active name
+  entry on refresh. Check both with `G_DEBUG=fatal-warnings` on a private display.
 - A startup abort in `g_variant_new_signature` can come from an exported
   window action. Check its parameter type with `Variant::is_signature`.
   GVariant accepts `Option<String>` (`ms`), but D-Bus rejects it when

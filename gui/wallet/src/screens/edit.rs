@@ -20,6 +20,7 @@ use hw_client::{Client, Edit, PortfolioScope};
 pub use inline::Inline;
 use std::cell::Cell;
 
+const COLOURS: [&str; 7] = ["None", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan"];
 const TAG_RULES: &str =
     "Start with a letter a–z or a digit. Use up to 32 letters, digits, dashes or underscores.";
 

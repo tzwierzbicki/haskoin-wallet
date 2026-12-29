@@ -1,13 +1,11 @@
 use super::view;
-use crate::test_support::{
-    activity_links, contacts, directory_portfolio, edit::Wallet, labels, tags, widgets,
-};
+use crate::test_support::{activity_links, contacts, directory_portfolio, labels, tags, widgets};
 use adw::prelude::*;
 
-// Colour and locking should share the footer's first row, with deletion below them.
+// Colour and locking should fit beside the name in the top section, leaving only deletion below.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
-fn the_tag_footer_keeps_deletion_separate_from_colour_and_locking() {
+fn only_delete_tag_stays_in_the_footer() {
     let (page, register) = view(tags().into(), Some(&directory_portfolio()), None);
     let window = adw::Window::builder()
         .content(&page)
@@ -17,16 +15,31 @@ fn the_tag_footer_keeps_deletion_separate_from_colour_and_locking() {
     window.present();
     gtk::test_widget_wait_for_draw(&window);
     let pane = register.sheet.panes.sidebar().unwrap();
-    let body = widgets::<gtk::ScrolledWindow>(&pane)[0]
-        .compute_bounds(&pane)
+    let sections = widgets::<gtk::Box>(&pane);
+    let header = sections
+        .iter()
+        .find(|b| b.has_css_class("ledger-inspector-hero"))
         .unwrap();
-    let [colour, lock, delete] = ["Set colour", "Lock coins", "Delete tag"]
-        .map(|name| Wallet::button(&pane, name).compute_bounds(&pane).unwrap());
-    assert!(body.y() + body.height() <= colour.y());
-    assert_eq!(colour.y() - lock.y(), 0.);
-    assert_eq!(colour.width() - lock.width(), 0.);
-    assert!(lock.y() + lock.height() < delete.y());
-    assert_eq!(colour.x() - delete.x(), 0.);
+    let swatches: Vec<_> = widgets::<gtk::ToggleButton>(header)
+        .into_iter()
+        .filter(|b| b.is_mapped())
+        .map(|b| b.tooltip_text().unwrap())
+        .collect();
+    assert_eq!(
+        swatches,
+        ["None", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan"]
+    );
+    assert!(widgets::<gtk::Switch>(header)[0].is_mapped());
+    assert!(header.width() <= pane.width());
+    let footer = sections
+        .iter()
+        .find(|b| b.has_css_class("inspector-actions"))
+        .unwrap();
+    let actions: Vec<_> = widgets::<gtk::Button>(footer)
+        .into_iter()
+        .map(|b| b.label().unwrap())
+        .collect();
+    assert_eq!(actions, ["Delete tag"]);
     window.close();
 }
 

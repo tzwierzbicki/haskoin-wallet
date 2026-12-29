@@ -73,12 +73,12 @@ pub(in crate::screens::ledger) fn details(coin: &Coin, amounts: Amounts<'_>) -> 
         ));
     }
     body.append(&origin);
-    let edits = match coin.lock {
-        None | Some(CoinLock::Tag) => vec![("Lock coin", "lock-coin")],
-        Some(CoinLock::User) => vec![("Unlock coin", "unlock-coin")],
-        _ => Vec::new(),
+    let edit = match coin.lock {
+        None | Some(CoinLock::Tag) => Some(("Lock coin", "lock-coin")),
+        Some(CoinLock::User) => Some(("Unlock coin", "unlock-coin")),
+        _ => None,
     };
-    Details { body, edits }
+    Details { body, edit }
 }
 
 fn reason(coin: &Coin) -> Option<String> {

@@ -1,7 +1,7 @@
 //! Contacts and tag settings belong to the whole database. Never use
 //! `label` or `tag ADDRESS` for a contact. A wallet may now hold it.
 
-use super::{Form, selected, wrapped};
+use super::{COLOURS, Form, selected, wrapped};
 use crate::{
     format::network_name,
     screens::{label, ledger::tag},
@@ -9,8 +9,6 @@ use crate::{
 use adw::prelude::*;
 use gtk::glib::{self, Unichar, UnicodeType};
 use hw_client::{ContactEntry, Edit, TagUsage};
-
-const COLOURS: [&str; 7] = ["None", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan"];
 
 impl Form {
     pub fn new_contact(networks: &[String]) -> Option<Self> {
@@ -93,38 +91,16 @@ impl Form {
 
     pub fn tag(action: &str, selected: Option<&TagUsage>, tags: &[TagUsage]) -> Option<Self> {
         if action == "new-tag" {
-            return Some(Self::colour(None, tags));
+            return Some(Self::set_up_tag(tags));
+        }
+        if action != "delete-tag" {
+            return None;
         }
         let row = selected?;
         let tag = row.name.clone();
-        let form = match action {
-            "color-tag" => Self::colour(Some(row), tags),
-            "delete-tag" => {
-                let form = Self::new("Delete tag?", "Delete tag", move || Edit::DeleteTag { tag });
-                form.destructive();
-                form.note("Remove this tag from every address, contact and transaction. This also removes any coin locks imposed by the tag.");
-                form
-            }
-            "lock-tag" if !row.locks_coins => {
-                let form = Self::new("Lock coins?", "Lock coins", move || Edit::TagLock {
-                    tag,
-                    locked: true,
-                });
-                form.note("Lock current and future coins at every address with this tag. This can prevent signing or sending pending payments. It cannot stop a payment already sent.");
-                form
-            }
-            "unlock-tag" if row.locks_coins => {
-                let form = Self::new("Unlock coins?", "Unlock coins", move || Edit::TagLock {
-                    tag,
-                    locked: false,
-                });
-                form.note(
-                    "Stop locking coins at every address with this tag. Other locks still apply.",
-                );
-                form
-            }
-            _ => return None,
-        };
+        let form = Self::new("Delete tag?", "Delete tag", move || Edit::DeleteTag { tag });
+        form.destructive();
+        form.note("Remove this tag from every address, contact and transaction. This also removes any coin locks imposed by the tag.");
         form.fields.prepend(&wrapped(
             &format!(
                 "Addresses {}  ·  Contacts {}  ·  Transactions {}",
@@ -138,21 +114,12 @@ impl Form {
         Some(form)
     }
 
-    fn colour(existing: Option<&TagUsage>, tags: &[TagUsage]) -> Self {
-        let title = if existing.is_some() {
-            "Set colour"
-        } else {
-            "Set up tag"
-        };
+    fn set_up_tag(tags: &[TagUsage]) -> Self {
         let name = gtk::Entry::new();
         let colour = gtk::DropDown::from_strings(&COLOURS);
         colour.set_factory(Some(&colour_factory(None)));
         colour.set_list_factory(Some(&colour_factory(Some(&colour))));
-        if let Some(tag) = existing {
-            name.set_text(&tag.name);
-            colour.set_selected(colour_index(tag.color.as_deref()));
-        }
-        let form = Self::new(title, "Save", {
+        let form = Self::new("Set up tag", "Save", {
             let choice = colour.clone();
             let name = name.clone();
             move || Edit::TagColor {
@@ -160,12 +127,10 @@ impl Form {
                 color: (choice.selected() != 0).then(|| selected(&choice).to_ascii_lowercase()),
             }
         });
-        if existing.is_none() {
-            let choices = form.tag_field("Tag name", &name).choices(tags);
-            follow_name(&name, &colour, choices);
-            form.require(&name);
-            form.note("An existing tag will take the selected colour. None removes its colour.");
-        }
+        let choices = form.tag_field("Tag name", &name).choices(tags);
+        follow_name(&name, &colour, choices);
+        form.require(&name);
+        form.note("An existing tag will take the selected colour. None removes its colour.");
         form.field("Colour", &colour);
         form
     }

@@ -149,8 +149,15 @@ previous draft. Closing the panel or leaving Summary cancels the draft.
 Escape cancels the open edit before it closes the inspector. Only the
 record's own tags get removal controls.
 
+The [tag settings](wallet/src/screens/edit/inline/settings.rs) share
+the same save and cancellation controls. Choosing a different colour
+saves immediately. Changing a lock requires confirmation in the panel
+because it can affect spendability across wallets. Keep the saved values
+visible until refresh and disable both rows during a rename so a second
+write cannot discard the draft.
+
 Window actions can open [dialogs](wallet/src/screens/edit.rs) for coins,
-contacts and tag settings. They cannot submit an edit. A deletion gets
+contacts, tag setup and deletion. They cannot submit an edit. A deletion gets
 `--yes` only after confirmation. Disable edits while reading, syncing,
 saving or showing stale data after a failed read. Start one worker per
 submission and keep any notices visible across the resulting refresh.

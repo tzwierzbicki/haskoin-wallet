@@ -2,6 +2,7 @@
 //! The window supplies the scoped write callback, never an exported save action.
 
 mod name;
+mod settings;
 
 use super::{suggestions::Suggestions, wrapped};
 use crate::{screens::ledger::tag, state::TagLocks};
@@ -12,6 +13,7 @@ use gtk::{
 };
 use hw_client::{Client, Edit, Record, Tag, TagUsage};
 use name::Name;
+use settings::Settings;
 use std::{
     cell::{Cell, OnceCell, RefCell},
     rc::Rc,
@@ -65,7 +67,7 @@ impl Inline {
         false
     }
 
-    fn dismiss(&self) -> Option<gtk::Button> {
+    fn dismiss(&self) -> Option<gtk::Widget> {
         self.current.borrow().as_ref()?.cancel()
     }
 
@@ -96,21 +98,26 @@ impl Inline {
         chips.add_tags(self, tags);
         let controls = chips.tags.clone();
         let name = label.map(|text| (text, Name::Label(record)));
-        (self.install(title, name, Some(chips)), controls)
+        (self.install(title, name, Controls::Tags(chips)), controls)
     }
 
-    pub fn tag_name(self: &Rc<Self>, title: &gtk::Box, tag: &TagUsage) -> gtk::Box {
+    pub fn tag_settings(self: &Rc<Self>, title: &gtk::Box, tag: &TagUsage) -> (gtk::Box, gtk::Box) {
         let name = Name::Tag {
             color: tag.color.clone(),
         };
-        self.install(title, Some((&tag.name, name)), None)
+        let settings = Settings::new(self, tag);
+        let body = settings.body.clone();
+        (
+            self.install(title, Some((&tag.name, name)), Controls::Settings(settings)),
+            body,
+        )
     }
 
     fn install(
         self: &Rc<Self>,
         title: &impl IsA<gtk::Widget>,
         name: Option<(&str, Name)>,
-        tags: Option<Rc<TagFields>>,
+        controls: Controls,
     ) -> gtk::Box {
         let heading = gtk::Box::new(Horizontal, 6);
         title.set_hexpand(true);
@@ -118,11 +125,18 @@ impl Inline {
         let title = gtk::Box::new(Vertical, 0);
         title.append(&heading);
         let pencil = name.map(|(text, name)| name.pencil(self, text, &heading, &title));
+        if let Controls::Settings(settings) = &controls {
+            // A separate save would refresh the register and discard a name draft.
+            heading
+                .bind_property("visible", &settings.body, "sensitive")
+                .sync_create()
+                .build();
+        }
         let fields = Fields {
             title: title.clone(),
             heading,
             pencil,
-            tags,
+            controls,
         };
         fields.set_enabled(self.enabled.get());
         self.current.replace(Some(fields));
@@ -140,11 +154,16 @@ impl Inline {
     }
 }
 
+enum Controls {
+    Tags(Rc<TagFields>),
+    Settings(Settings),
+}
+
 struct Fields {
     title: gtk::Box,
     heading: gtk::Box,
     pencil: Option<gtk::Button>,
-    tags: Option<Rc<TagFields>>,
+    controls: Controls,
 }
 
 impl Fields {
@@ -155,18 +174,31 @@ impl Fields {
         if let Some(pencil) = &self.pencil {
             pencil.set_sensitive(enabled);
         }
-        if let Some(tags) = &self.tags {
-            tags.chips.set_sensitive(enabled);
+        match &self.controls {
+            Controls::Tags(tags) => tags.chips.set_sensitive(enabled),
+            Controls::Settings(settings) => settings
+                .body
+                .set_sensitive(enabled && self.heading.next_sibling().is_none()),
         }
     }
 
-    fn cancel(&self) -> Option<gtk::Button> {
+    fn cancel(&self) -> Option<gtk::Widget> {
         if let Some(editor) = self.heading.next_sibling() {
-            self.title.remove(&editor);
             self.heading.set_visible(true);
-            return self.pencil.clone();
+            // Removing a focused entry during refresh can leave the collapsed
+            // inspector without a focus target while GTK lays it out.
+            if editor.focus_child().is_some()
+                && let Some(pencil) = &self.pencil
+            {
+                pencil.grab_focus();
+            }
+            self.title.remove(&editor);
+            return self.pencil.clone().map(Cast::upcast);
         }
-        self.tags.as_ref()?.cancel()
+        match &self.controls {
+            Controls::Tags(tags) => tags.cancel().map(Cast::upcast),
+            Controls::Settings(settings) => settings.cancel(),
+        }
     }
 }
 

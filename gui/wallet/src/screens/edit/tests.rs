@@ -186,21 +186,119 @@ async fn the_colour_field_and_menu_follow_the_same_selection() {
     assert_eq!(checked, ["Blue"]);
 }
 
+// While a rename is open, another setting must not save over the draft.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn a_tag_rename_disables_the_settings_until_the_next_refresh_or_cancel() {
+    let wallet = Wallet::open("win.tags").await;
+    let entry = wallet.rename_tag().await;
+    entry.set_text("draft");
+    assert!(!wallet.swatch("Blue").is_sensitive());
+    assert!(!widgets::<gtk::Switch>(&wallet.window)[0].is_sensitive());
+    WidgetExt::activate_action(&wallet.window, "win.refresh", None).unwrap();
+    wallet.ready().await;
+    assert_eq!(wallet.detail_name().await, "sales");
+    assert!(wallet.swatch("Blue").is_sensitive());
+    assert!(widgets::<gtk::Switch>(&wallet.window)[0].is_sensitive());
+    assert!(!wallet.calls().contains("tag --"));
+}
+
+// Clicking the selected swatch should keep it selected without a write.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn choosing_the_current_colour_does_nothing() {
+    let wallet = Wallet::open("win.tags").await;
+    wallet.inspector().await;
+    wallet.swatch("None").emit_clicked();
+    assert!(wallet.swatch("None").is_active());
+    assert!(!wallet.calls().contains("tag --"));
+}
+
+// Choosing a swatch should save once and show the new colour after refresh.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn a_tag_colour_saves_directly_from_details() {
+    let wallet = Wallet::open("win.tags").await;
+    wallet.inspector().await;
+    assert!(wallet.swatch("None").is_active());
+    wallet.swatch("Blue").emit_clicked();
+    wallet.ready().await;
+    assert_eq!(wallet.detail_name().await, "sales");
+    assert!(wallet.window.visible_dialog().is_none());
+    assert!(wallet.swatch("Blue").is_active());
+    assert!(!wallet.swatch("None").is_active());
+    assert_eq!(wallet.tag_writes(), ["tag --color=blue --json -- sales"]);
+}
+
+// Choosing None should remove the saved colour.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn the_empty_swatch_clears_a_tag_colour() {
+    let wallet = Wallet::open("win.tags").await;
+    wallet.set_tags(&support::TAGS.replacen("\"color\": null", "\"color\": \"green\"", 1));
+    WidgetExt::activate_action(&wallet.window, "win.refresh", None).unwrap();
+    wallet.ready().await;
+    wallet.inspector().await;
+    assert!(wallet.swatch("Green").is_active());
+    wallet.swatch("None").emit_clicked();
+    wallet.ready().await;
+    assert_eq!(wallet.detail_name().await, "sales");
+    assert!(wallet.swatch("None").is_active());
+    assert_eq!(wallet.tag_writes(), ["tag --color=none --json -- sales"]);
+}
+
+// Cancelling the proposed change should leave the switch off without a write.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn cancelling_a_tag_lock_restores_the_switch() {
+    let wallet = Wallet::open("win.tags").await;
+    let pane = wallet.inspector().await;
+    let confirm = wallet.lock_confirmation(&pane, "Lock coins").await;
+    Wallet::icon(&pane, "Cancel").emit_clicked();
+    wait_for(|| !confirm.is_mapped()).await;
+    assert!(!widgets::<gtk::Switch>(&pane)[0].is_active());
+    assert!(wallet.tag_writes().is_empty());
+}
+
+// Unlocking should require confirmation and leave the switch off after refresh.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn confirming_an_unlock_turns_off_the_tag_lock() {
+    let wallet = Wallet::open("win.tags").await;
+    wallet.lock_sales();
+    WidgetExt::activate_action(&wallet.window, "win.refresh", None).unwrap();
+    wallet.ready().await;
+    let pane = wallet.inspector().await;
+    assert!(widgets::<gtk::Switch>(&pane)[0].is_active());
+    wallet
+        .lock_confirmation(&pane, "Unlock coins")
+        .await
+        .emit_clicked();
+    wallet.ready().await;
+    assert_eq!(wallet.detail_name().await, "sales");
+    assert!(!widgets::<gtk::Switch>(&wallet.window)[0].is_active());
+    assert_eq!(wallet.tag_writes(), ["tag --unlock-coins --json -- sales"]);
+}
+
 // The refreshed lock and a warning about a stopped payment must both be visible.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
 async fn locking_a_tag_preserves_the_pending_payment_notice() {
     let wallet = Wallet::open("win.tags").await;
-    let form = wallet.form("lock-tag").await;
-    Wallet::button(&form, "Lock coins").emit_clicked();
-    wait_for(|| labels(&form).iter().any(|s| s == "Changes saved")).await;
+    let pane = wallet.inspector().await;
+    wallet
+        .lock_confirmation(&pane, "Lock coins")
+        .await
+        .emit_clicked();
     wallet.ready().await;
+    assert_eq!(wallet.detail_name().await, "sales");
+    assert!(widgets::<gtk::Switch>(&wallet.window)[0].is_active());
+    assert_eq!(wallet.tag_writes(), ["tag --lock-coins --json -- sales"]);
     assert!(
-        labels(&form)
+        labels(&wallet.window)
             .iter()
-            .any(|s| s == "A pending payment can no longer be signed.")
+            .any(|s| s == "Changes saved. A pending payment can no longer be signed.")
     );
-    assert!(labels(&wallet.window).iter().any(|s| s == "Unlock coins"));
 }
 
 // Even a programmatic edit request cannot use an address editor for a contact.

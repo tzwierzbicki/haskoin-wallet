@@ -47,7 +47,7 @@ pub fn contact(c: &ContactEntry, portfolio: Option<&Portfolio>) -> Details {
     ));
     Details {
         body,
-        edits: vec![("Delete contact", "delete-contact")],
+        edit: Some(("Delete contact", "delete-contact")),
     }
 }
 
@@ -57,12 +57,9 @@ pub fn tag(t: &TagUsage, portfolio: Option<&Portfolio>, edits: &Rc<Inline>) -> D
     hero.add_css_class("ledger-inspector-hero");
     let name = super::super::tag::name_row("ledger-inspector-description", None);
     super::super::tag::bind_name(&name, t, true);
-    hero.append(&edits.tag_name(&name, t));
-    hero.append(&field("Colour", t.color.as_deref().unwrap_or("None")));
-    hero.append(&field(
-        "Locks coins",
-        if t.locks_coins { "Yes" } else { "No" },
-    ));
+    let (heading, settings) = edits.tag_settings(&name, t);
+    hero.append(&heading);
+    hero.append(&settings);
     body.append(&hero);
     let usage = section("All wallets and portfolios");
     usage.append(&field("Addresses", &t.addresses.to_string()));
@@ -70,17 +67,10 @@ pub fn tag(t: &TagUsage, portfolio: Option<&Portfolio>, edits: &Rc<Inline>) -> D
     usage.append(&field("Transactions", &t.txs.to_string()));
     body.append(&usage);
     body.append(&activity(portfolio, None, "win.tag-activity", &t.name));
-    let lock = if t.locks_coins {
-        ("Unlock coins", "unlock-tag")
-    } else {
-        ("Lock coins", "lock-tag")
-    };
-    let edits = vec![
-        ("Set colour", "color-tag"),
-        lock,
-        ("Delete tag", "delete-tag"),
-    ];
-    Details { body, edits }
+    Details {
+        body,
+        edit: Some(("Delete tag", "delete-tag")),
+    }
 }
 
 fn activity(

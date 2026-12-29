@@ -38,6 +38,20 @@ fn circle(color: Option<&str>, size: f32, padding: f32) -> Option<gtk::gdk::Pain
     snapshot.to_paintable(Some(&gtk::graphene::Size::new(side, side)))
 }
 
+pub(in crate::screens) fn swatch(color: Option<&str>) -> gtk::Image {
+    let marker = gtk::Image::builder()
+        .pixel_size(16)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .build();
+    if let Some(dot) = circle(color, 16., 0.) {
+        marker.set_paintable(Some(&dot));
+    } else {
+        marker.add_css_class("no-colour");
+    }
+    marker
+}
+
 // Centre the dot with the controls independently of the font's bullet baseline.
 fn marker_image() -> gtk::Image {
     gtk::Image::builder()

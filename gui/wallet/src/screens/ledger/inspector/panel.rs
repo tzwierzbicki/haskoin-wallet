@@ -7,15 +7,12 @@ use gtk::Orientation::{Horizontal, Vertical};
 
 pub struct Details {
     pub(super) body: gtk::Box,
-    pub(super) edits: Vec<(&'static str, &'static str)>,
+    pub(super) edit: Option<(&'static str, &'static str)>,
 }
 
 impl Details {
     pub(super) fn without_footer(body: gtk::Box) -> Self {
-        Self {
-            body,
-            edits: Vec::new(),
-        }
+        Self { body, edit: None }
     }
 }
 
@@ -30,20 +27,12 @@ impl Content {
         self.scroll.vadjustment().set_value(0.);
         self.scroll.hadjustment().set_value(0.);
 
-        while let Some(row) = self.footer.first_child() {
-            self.footer.remove(&row);
+        if let Some(old) = self.footer.first_child() {
+            self.footer.remove(&old);
         }
-        self.footer.set_visible(!details.edits.is_empty());
-        // Leave deletion below the colour and lock controls.
-        for edits in details.edits.chunks(2) {
-            let row = gtk::Box::new(Horizontal, 8);
-            row.set_homogeneous(edits.len() == 2);
-            for &(label, edit) in edits {
-                let button = edit_button(label, edit);
-                button.set_hexpand(true);
-                row.append(&button);
-            }
-            self.footer.append(&row);
+        self.footer.set_visible(details.edit.is_some());
+        if let Some((label, edit)) = details.edit {
+            self.footer.append(&edit_button(label, edit));
         }
     }
 }
