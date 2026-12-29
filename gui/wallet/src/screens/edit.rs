@@ -1,9 +1,11 @@
-//! One explicit action per dialog. Resolve the record when opening and
-//! submit that exact command once, even if the terminal switches portfolios.
+//! Capture the selected record for each edit. Only an explicit user action
+//! submits a write, whether in the inspector or in a separate dialog.
 
 mod directory;
+mod inline;
 mod picker;
 mod records;
+mod suggestions;
 #[cfg(test)]
 mod tests;
 
@@ -15,6 +17,7 @@ use gtk::{
     gio, glib,
 };
 use hw_client::{Client, Edit, PortfolioScope};
+pub use inline::Inline;
 use std::cell::Cell;
 
 pub struct Form {
@@ -142,7 +145,9 @@ impl Form {
                 if !submit.is_sensitive() || !dialog.is_mapped() {
                     return;
                 }
-                let Some((read, client, refresh)) = pending.take() else { return };
+                let Some((read, client, refresh)) = pending.take() else {
+                    return;
+                };
                 let edit = read();
                 dialog.set_can_close(false);
                 cancel.set_sensitive(false);
@@ -151,7 +156,7 @@ impl Form {
                 scroll.set_sensitive(false);
                 let submit = submit.clone();
                 glib::spawn_future_local(async move {
-                    let result = gio::spawn_blocking(move || client.edit(scope, &edit)).await;
+                    let result = write(client, scope, edit).await;
                     dialog.set_can_close(true);
                     cancel.set_sensitive(true);
                     cancel.set_label("Close");
@@ -159,19 +164,37 @@ impl Form {
                     scroll.set_sensitive(true);
                     cancel.grab_focus();
                     match result {
-                        Ok(Ok(notice)) if notice.is_empty() => { dialog.close(); }
-                        Ok(Ok(notice)) => outcome(&scroll, "Changes saved", &notice),
-                        Ok(Err(error)) if error.edit_refused() => {
-                            let problem = Problem::from(error);
-                            outcome(&scroll, failure::title(&problem, "Change refused"), &problem.detail());
+                        None => {
+                            dialog.close();
                         }
-                        _ => outcome(&scroll, "Could not confirm the change",
-                            "The change may have been saved. Check the refreshed records before trying again."),
+                        Some((title, message)) => outcome(&scroll, title, &message),
                     }
                     refresh();
                 });
             }
         ));
+    }
+}
+
+/// Return a notice only when the user needs to review the result. A lost
+/// reply is never evidence that a write failed, so callers always refresh.
+pub async fn write(
+    client: Client,
+    scope: Option<PortfolioScope>,
+    edit: Edit,
+) -> Option<(&'static str, String)> {
+    match gio::spawn_blocking(move || client.edit(scope, &edit)).await {
+        Ok(Ok(notice)) if notice.is_empty() => None,
+        Ok(Ok(notice)) => Some(("Changes saved", notice)),
+        Ok(Err(error)) if error.edit_refused() => {
+            let problem = Problem::from(error);
+            Some((failure::title(&problem, "Change refused"), problem.detail()))
+        }
+        _ => Some((
+            "Could not confirm the change",
+            "The change may have been saved. Check the refreshed records before trying again."
+                .into(),
+        )),
     }
 }
 

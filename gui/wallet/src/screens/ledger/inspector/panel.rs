@@ -11,23 +11,11 @@ pub struct Details {
 }
 
 impl Details {
-    pub(super) fn read_only(body: gtk::Box) -> Self {
+    pub(super) fn without_footer(body: gtk::Box) -> Self {
         Self {
             body,
             edits: Vec::new(),
         }
-    }
-
-    pub(super) fn label_and_tags(body: gtk::Box, can_label: bool, has_tags: bool) -> Self {
-        let mut edits = Vec::new();
-        if can_label {
-            edits.push(("Edit label", "label"));
-        }
-        edits.push(("Add tag", "tag"));
-        if has_tags {
-            edits.push(("Remove tag", "untag"));
-        }
-        Self { body, edits }
     }
 }
 
@@ -46,7 +34,7 @@ impl Content {
             self.footer.remove(&row);
         }
         self.footer.set_visible(!details.edits.is_empty());
-        // Leave space for the QR code. Four actions need two aligned pairs.
+        // Four tag settings need two aligned pairs.
         let columns = if details.edits.len() > 3 { 2 } else { 3 };
         for edits in details.edits.chunks(columns) {
             let row = gtk::Box::new(Horizontal, 8);

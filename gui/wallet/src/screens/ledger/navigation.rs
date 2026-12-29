@@ -2,8 +2,10 @@
 //! when the details pane temporarily covers the register.
 
 use super::Toolbar;
+use crate::screens::edit::Inline;
 use adw::prelude::*;
 use gtk::glib;
+use std::rc::Rc;
 
 pub(super) struct Sheet {
     pub panes: adw::OverlaySplitView,
@@ -18,7 +20,15 @@ impl Sheet {
         self.panes.is_collapsed() || self.panes.shows_sidebar() || self.selection.n_items() == 0
     }
 
-    pub fn connect(&self, toolbar: &Toolbar, previous: Option<&Self>) {
+    pub fn connect(&self, toolbar: &Toolbar, previous: Option<&Self>, edits: Option<&Rc<Inline>>) {
+        if let Some(edits) = edits.cloned() {
+            self.panes.connect_show_sidebar_notify(move |panes| {
+                if !panes.shows_sidebar() {
+                    edits.cancel();
+                }
+            });
+        }
+        self.shortcuts(&toolbar.details, &toolbar.close, edits.cloned());
         self.connect_inspector(&toolbar.details, &toolbar.close);
         self.restore(&toolbar.compact, previous);
     }
@@ -77,11 +87,9 @@ impl Sheet {
             table,
             move |_| reveal(&table, true)
         ));
-
-        self.shortcuts(details, close);
     }
 
-    fn shortcuts(&self, details: &gtk::Button, close: &gtk::Button) {
+    fn shortcuts(&self, details: &gtk::Button, close: &gtk::Button, edits: Option<Rc<Inline>>) {
         let panes = &self.panes;
         let search = &self.search;
         let keys = gtk::ShortcutController::new();
@@ -128,10 +136,31 @@ impl Sheet {
             glib::clone!(
                 #[weak]
                 close,
-                move || close.emit_clicked()
+                move || {
+                    if !edits.as_ref().is_some_and(|edits| edits.cancel()) {
+                        close.emit_clicked();
+                    }
+                }
             ),
         ));
         inspector.add_controller(escape);
+    }
+
+    // Reopen a narrow inspector only when the edited record is still
+    // selected. A filter can hide it and select a different record.
+    pub fn reopen(&self, old: &Self) {
+        if old.panes.is_collapsed() && old.panes.shows_sidebar() {
+            let table = self.table.clone();
+            self.panes.add_tick_callback(move |panes, _| {
+                if table.width() == 0 {
+                    return glib::ControlFlow::Continue;
+                }
+                if panes.is_collapsed() {
+                    panes.set_show_sidebar(true);
+                }
+                glib::ControlFlow::Break
+            });
+        }
     }
 
     fn restore(&self, compact: &gtk::ToggleButton, previous: Option<&Self>) {

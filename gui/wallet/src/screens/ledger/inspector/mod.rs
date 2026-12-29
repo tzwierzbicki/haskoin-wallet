@@ -49,6 +49,7 @@ pub(super) fn view(
     unit_name: &str,
     close: &gtk::Button,
     tabs: &adw::ToggleGroup,
+    edits: Rc<crate::screens::edit::Inline>,
 ) -> gtk::Box {
     let (inspector, content) = panel("Transaction details", close, Some(tabs));
     let unit_name = unit_name.to_owned();
@@ -61,16 +62,17 @@ pub(super) fn view(
                 unit,
                 name: &unit_name,
             };
+            edits.clear();
             tabs.set_sensitive(selected.is_some());
             let details = if let Some(row) = selected {
                 let tx = &rows[row.borrow::<Row>().index];
                 match tabs.active_name().as_deref() {
-                    Some("outputs") => Details::read_only(entries::outputs(tx, amounts)),
-                    Some("inputs") => Details::read_only(entries::inputs(tx, amounts)),
-                    _ => summary::view(tx, amounts, tabs),
+                    Some("outputs") => Details::without_footer(entries::outputs(tx, amounts)),
+                    Some("inputs") => Details::without_footer(entries::inputs(tx, amounts)),
+                    _ => summary::view(tx, amounts, tabs, &edits),
                 }
             } else {
-                Details::read_only(section("Select a transaction to see its details."))
+                Details::without_footer(section("Select a transaction to see its details."))
             };
             content.show(details);
         },
@@ -102,7 +104,7 @@ pub(super) fn listing<T: 'static>(
     currency: &str,
     close: &gtk::Button,
     (title, empty): (&str, &'static str),
-    details: fn(&T, Amounts<'_>) -> Details,
+    details: impl Fn(&T, Amounts<'_>) -> Details + 'static,
 ) -> gtk::Box {
     let currency = currency.to_owned();
     selected(selection, rows, close, (title, empty), move |row| {
@@ -130,7 +132,7 @@ pub(super) fn selected<T: 'static>(
             .and_downcast::<glib::BoxedAnyObject>()
         {
             Some(row) => details(&rows[row.borrow::<Row>().index]),
-            None => Details::read_only(section(empty)),
+            None => Details::without_footer(section(empty)),
         };
         content.show(details);
     };

@@ -1,0 +1,384 @@
+//! One editor per register. Replacing the selection also replaces the draft.
+//! The window supplies the scoped write callback, never an exported save action.
+
+use super::{suggestions::Suggestions, wrapped};
+use crate::screens::ledger::tag;
+use adw::prelude::*;
+use gtk::{
+    Orientation::{Horizontal, Vertical},
+    gio, glib,
+};
+use hw_client::{Client, Edit, Record, Tag};
+use std::{
+    cell::{Cell, OnceCell, RefCell},
+    rc::Rc,
+};
+
+struct Handler {
+    client: Client,
+    save: Box<dyn Fn(Edit)>,
+}
+
+#[derive(Default)]
+pub struct Inline {
+    pub network: String,
+    handler: OnceCell<Handler>,
+    enabled: Cell<bool>,
+    current: RefCell<Option<Rc<Fields>>>,
+}
+
+impl Inline {
+    pub fn new(network: &str) -> Rc<Self> {
+        Rc::new(Self {
+            network: network.into(),
+            ..Self::default()
+        })
+    }
+
+    pub fn connect(&self, client: Client, save: impl Fn(Edit) + 'static) {
+        self.handler
+            .set(Handler {
+                client,
+                save: Box::new(save),
+            })
+            .ok()
+            .expect("new register");
+    }
+
+    pub fn set_enabled(&self, enabled: bool) {
+        self.enabled.set(enabled);
+        if let Some(fields) = self.current.borrow().as_ref() {
+            fields.set_enabled(enabled);
+        }
+    }
+
+    pub fn cancel(&self) -> bool {
+        let Some(fields) = self.current.borrow().clone() else {
+            return false;
+        };
+        if let Some(button) = fields.cancel() {
+            button.grab_focus();
+            return true;
+        }
+        false
+    }
+
+    pub fn clear(&self) {
+        self.current.take();
+    }
+
+    pub fn fields(
+        self: &Rc<Self>,
+        record: Record,
+        title: &gtk::Label,
+        label: Option<&str>,
+        tags: &[Tag],
+    ) -> (gtk::Box, gtk::Box) {
+        let fields = Rc::new(Fields::new(record));
+        fields.heading.append(title);
+        title.set_hexpand(true);
+        if let Some(label) = label {
+            fields.add_pencil(self, label);
+        }
+        fields.add_tags(self, tags);
+        fields.set_enabled(self.enabled.get());
+        let widgets = (fields.title.clone(), fields.tags.clone());
+        self.current.replace(Some(fields));
+        widgets
+    }
+
+    fn submit(&self, source: &gtk::Button, edit: Edit) {
+        if self.enabled.get()
+            && source.is_mapped()
+            && source.is_sensitive()
+            && let Some(handler) = self.handler.get()
+        {
+            (handler.save)(edit);
+        }
+    }
+}
+
+struct Fields {
+    record: Record,
+    title: gtk::Box,
+    heading: gtk::Box,
+    tags: gtk::Box,
+    chips: adw::WrapBox,
+    pencil: gtk::Button,
+    add: gtk::Button,
+}
+
+impl Fields {
+    fn new(record: Record) -> Self {
+        let title = gtk::Box::new(Vertical, 0);
+        let heading = gtk::Box::new(Horizontal, 6);
+        title.append(&heading);
+        let tags = gtk::Box::new(Vertical, 7);
+        let chips = adw::WrapBox::builder()
+            .child_spacing(6)
+            .line_spacing(5)
+            .build();
+        tags.append(&chips);
+        let pencil = icon("document-edit-symbolic", "Edit label");
+        let add = gtk::Button::builder()
+            .child(
+                &adw::ButtonContent::builder()
+                    .icon_name("list-add-symbolic")
+                    .label("Add tag")
+                    .build(),
+            )
+            .tooltip_text("Add tag")
+            .css_classes(["flat", "add-tag"])
+            .build();
+        Self {
+            record,
+            title,
+            heading,
+            tags,
+            chips,
+            pencil,
+            add,
+        }
+    }
+
+    fn set_enabled(&self, enabled: bool) {
+        self.pencil.set_sensitive(enabled);
+        self.chips.set_sensitive(enabled);
+        if !enabled {
+            self.cancel();
+        }
+    }
+
+    fn cancel(&self) -> Option<&gtk::Button> {
+        let label = self.heading.next_sibling();
+        let tags = self.chips.next_sibling();
+        if let Some(editor) = label {
+            self.title.remove(&editor);
+            self.heading.set_visible(true);
+            Some(&self.pencil)
+        } else if let Some(editor) = tags {
+            self.tags.remove(&editor);
+            self.add.set_visible(true);
+            Some(&self.add)
+        } else {
+            None
+        }
+    }
+
+    fn add_pencil(self: &Rc<Self>, edits: &Rc<Inline>, text: &str) {
+        self.heading.append(&self.pencil);
+        let text = text.to_owned();
+        self.pencil.connect_clicked(glib::clone!(
+            #[weak(rename_to = fields)]
+            self,
+            #[weak]
+            edits,
+            move |_| {
+                fields.cancel();
+                let input = gtk::Entry::builder()
+                    .text(&text)
+                    .hexpand(true)
+                    .width_chars(6)
+                    .placeholder_text("Label")
+                    .build();
+                input.update_property(&[gtk::accessible::Property::Label("Label")]);
+                let save = icon("object-select-symbolic", "Save label");
+                save.add_css_class("suggested-action");
+                save.remove_css_class("flat");
+                save.set_sensitive(false);
+                let original = text.clone();
+                input.connect_changed(glib::clone!(
+                    #[weak]
+                    save,
+                    move |entry| save.set_sensitive(entry.text().as_str() != original)
+                ));
+                input.connect_activate(glib::clone!(
+                    #[weak]
+                    save,
+                    move |_| save.emit_clicked()
+                ));
+                save.connect_clicked(glib::clone!(
+                    #[weak]
+                    fields,
+                    #[weak]
+                    edits,
+                    #[weak]
+                    input,
+                    move |button| edits.submit(
+                        button,
+                        Edit::Label {
+                            record: fields.record.clone(),
+                            label: input.text().into()
+                        }
+                    )
+                ));
+                let row = gtk::Box::new(Horizontal, 4);
+                row.append(&input);
+                row.append(&save);
+                row.append(&fields.cancel_button());
+                let form = gtk::Box::new(Vertical, 5);
+                form.append(&row);
+                form.append(&wrapped(
+                    if fields.is_address() {
+                        "Leave blank to clear the label."
+                    } else {
+                        "Applies across portfolios and networks. Leave blank to clear."
+                    },
+                    "inspector-note",
+                ));
+                fields.heading.set_visible(false);
+                fields.title.append(&form);
+                input.grab_focus();
+            }
+        ));
+    }
+
+    fn is_address(&self) -> bool {
+        matches!(self.record, Record::Address { .. })
+    }
+
+    fn cancel_button(self: &Rc<Self>) -> gtk::Button {
+        let cancel = icon("window-close-symbolic", "Cancel");
+        cancel.connect_clicked(glib::clone!(
+            #[weak(rename_to = fields)]
+            self,
+            move |_| {
+                if let Some(button) = fields.cancel() {
+                    button.grab_focus();
+                }
+            }
+        ));
+        cancel
+    }
+
+    fn add_tags(self: &Rc<Self>, edits: &Rc<Inline>, tags: &[Tag]) {
+        for tag in tags {
+            self.chips.append(&self.chip(edits, tag));
+        }
+        self.chips.append(&self.add);
+        let assigned = tags.to_owned();
+        self.add.connect_clicked(glib::clone!(
+            #[weak(rename_to = fields)]
+            self,
+            #[weak]
+            edits,
+            move |_| {
+                let Some(handler) = edits.handler.get() else {
+                    return;
+                };
+                fields.cancel();
+                let suggestions = Suggestions::new(&assigned, fields.is_address());
+                let entry = &suggestions.entry;
+                suggestions.submit.connect_clicked(glib::clone!(
+                    #[weak]
+                    entry,
+                    #[weak]
+                    fields,
+                    #[weak]
+                    edits,
+                    move |button| edits.submit(
+                        button,
+                        Edit::Tag {
+                            record: fields.record.clone(),
+                            tag: entry.text().into(),
+                            add: true
+                        }
+                    )
+                ));
+                let caption = if fields.is_address() {
+                    "Address tag"
+                } else {
+                    "Transaction tag · All portfolios"
+                };
+                let form = fields.tag_form(caption);
+                form.append(&suggestions.body);
+                entry.grab_focus();
+                let client = handler.client.clone();
+                glib::spawn_future_local(async move {
+                    let result = gio::spawn_blocking(move || client.tags()).await;
+                    if suggestions.body.root().is_none() {
+                        return;
+                    }
+                    match result {
+                        Ok(Ok(tags)) => suggestions.populate(&tags),
+                        _ => suggestions.failed(),
+                    }
+                });
+            }
+        ));
+    }
+
+    fn tag_form(self: &Rc<Self>, caption: &str) -> gtk::Box {
+        let form = gtk::Box::new(Vertical, 5);
+        let row = gtk::Box::new(Horizontal, 5);
+        let heading = wrapped(caption, "inspector-key");
+        heading.set_hexpand(true);
+        row.append(&heading);
+        row.append(&self.cancel_button());
+        form.append(&row);
+        self.add.set_visible(false);
+        self.tags.append(&form);
+        form
+    }
+
+    fn chip(self: &Rc<Self>, edits: &Rc<Inline>, tag: &Tag) -> gtk::Box {
+        let chip = gtk::Box::new(Horizontal, 3);
+        chip.set_css_classes(&["inspector-tag", "editable-tag"]);
+        if let Some(dot) = tag::dot(tag.color.as_deref()) {
+            chip.append(&dot);
+        }
+        chip.append(&wrapped(&tag.name, "tag-name"));
+        let remove = icon("window-close-symbolic", &format!("Remove tag {}", tag.name));
+        let name = tag::name(&tag.name, tag.color.as_deref());
+        remove.set_tooltip_markup(Some(&format!("Remove tag {name}")));
+        let tag = tag.clone();
+        remove.connect_clicked(glib::clone!(
+            #[weak(rename_to = fields)]
+            self,
+            #[weak]
+            edits,
+            move |button| {
+                fields.cancel();
+                let edit = Edit::Tag {
+                    record: fields.record.clone(),
+                    tag: tag.name.clone(),
+                    add: false,
+                };
+                if !fields.is_address() {
+                    edits.submit(button, edit);
+                    return;
+                }
+                let form = fields.tag_form("Remove address tag?");
+                let name = wrapped("", "heading");
+                name.set_markup(&tag::name(&tag.name, tag.color.as_deref()));
+                form.append(&name);
+                form.append(&wrapped(
+                    "Removing a locking tag can make coins at this address spendable.",
+                    "inspector-note",
+                ));
+                let confirm = gtk::Button::with_label("Remove tag");
+                confirm.set_halign(gtk::Align::End);
+                confirm.connect_clicked(glib::clone!(
+                    #[weak]
+                    edits,
+                    move |button| edits.submit(button, edit.clone())
+                ));
+                form.append(&confirm);
+                confirm.grab_focus();
+            }
+        ));
+        chip.append(&remove);
+        chip
+    }
+}
+
+fn icon(name: &str, tooltip: &str) -> gtk::Button {
+    let button = gtk::Button::builder()
+        .icon_name(name)
+        .tooltip_text(tooltip)
+        .css_classes(["flat", "inline-action"])
+        .valign(gtk::Align::Center)
+        .build();
+    button.update_property(&[gtk::accessible::Property::Label(tooltip)]);
+    button
+}

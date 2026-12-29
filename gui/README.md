@@ -270,24 +270,31 @@ them. These amounts cover only the selected network and portfolio. Use
 ## Edit records
 
 Select a row and open **Details**. For a transaction, choose **Summary**.
-The edit buttons stay at the bottom of the panel while you scroll.
-Check the record and scope in the dialog before you save. **Cancel**
-leaves the wallet unchanged. Editing works offline. Wait for any sync or
-refresh to finish first.
+Editing works offline. Wait for any sync or refresh to finish first.
 
-In **Add tag**, **New contact** and **Set up tag**, use the arrow beside
-the tag field to choose an existing tag, or type a name. Lists with more
-than ten choices include a search field. Picking a tag fills the field.
-Check the name and colour before you save. **Add tag** leaves out tags
-already on the record. You can still add a contact’s tag to a transaction.
+- Select the pencil beside the label. Press Enter or select the checkmark
+  to save. Clear the text to remove a label. Press Escape to cancel the
+  edit and keep the panel open. Changing rows discards an unsaved draft.
+- Select **+ Add tag** to browse tags in the panel. Type part of a name
+  to narrow the list. Choose a match to apply it, or type a new name and
+  select **Create**. A tag already on the record stays out of the list.
+- Select **×** beside a tag to remove it. On a transaction this takes
+  effect immediately. For an address, review the warning and select
+  **Remove tag** to confirm.
 
-- **Addresses** lets you edit or clear a receiving address label. You
-  can add or remove tags on both receiving and change addresses. Adding
-  or removing a tag can change which coins you can spend.
-- **Transactions** lets you edit the label and tags of a posted or
-  pending transaction. The change applies everywhere the same transaction
-  appears, across portfolios and networks. **Remove tag** lists only the
-  transaction's own tags.
+You can label receiving addresses and tag both receiving and change
+addresses. Adding a locking tag to an address requires an extra **Add**
+after selecting it. This can affect which coins you can spend.
+
+A label or tag on a posted or pending transaction applies everywhere
+that transaction appears, across portfolios and networks. **Summary**
+edits the transaction’s own tags. Tags on its contacts and addresses
+stay separate. You can add a contact’s tag to the transaction too.
+
+In the shared directories, **New contact** and **Set up tag** have an
+arrow beside the tag field. Choose an existing name or type one. Long
+lists include a search field. Check the name and colour before saving.
+
 - In **Contacts**, select **New contact** and choose the network. Enter
   the address and optionally a label and a tag. **Delete contact** removes
   the address book entry, including its tags. A wallet that holds the
@@ -417,8 +424,8 @@ lists up to date.
 Press Ctrl+F and type a tag or contact name. Press Enter to move to the
 results. Use Up and Down to select a payment, then Enter to focus its
 details. **Summary** shows the recipients and fee. Use Left or Right and
-Space to select a different tab. Escape closes details and returns to
-the selected row.
+Space to select a different tab. Escape cancels an open edit. When no
+edit is open, Escape closes details and returns to the selected row.
 
 Ctrl+I toggles details. F9 toggles navigation. Alt+Left returns to the
 overview.

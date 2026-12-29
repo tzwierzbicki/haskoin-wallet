@@ -33,11 +33,13 @@ fn transaction_edits_are_only_available_on_the_summary() {
         register.inspector_tabs.set_active_name(Some(tab));
         let edits: Vec<_> = widgets::<gtk::Button>(&pane)
             .into_iter()
-            .filter(|b| b.action_name().as_deref() == Some("win.edit"))
-            .map(|b| b.label().unwrap())
+            .filter_map(|b| b.tooltip_text())
+            .filter(|text| {
+                matches!(text.as_str(), "Edit label" | "Add tag") || text.starts_with("Remove tag ")
+            })
             .collect();
         if tab == "summary" {
-            assert_eq!(edits, ["Edit label", "Add tag", "Remove tag"]);
+            assert_eq!(edits, ["Edit label", "Remove tag repairs", "Add tag"]);
         } else {
             assert!(edits.is_empty(), "{tab}: {edits:?}");
         }
@@ -472,4 +474,85 @@ fn an_untagged_overview_link_selects_its_receipt_among_untagged_rows() {
     assert_eq!(register.sheet.selection.n_items(), 2);
     assert_eq!(register.sheet.selection.selected(), 1);
     assert_eq!(register.selected().unwrap().label, "Funding");
+}
+
+// Switching rows must detach a draft so Enter cannot write to either payment.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn changing_payment_discards_the_label_draft() {
+    use crate::test_support::{edit::Wallet, support, sync::wait_for};
+    let (page, register) = view(&network(), Unit::Coin, ledger_rows(), None);
+    let fake = support::FakeHw::serving(&[]);
+    register
+        .edits
+        .connect(fake.client(), |_| panic!("unexpected write"));
+    register.edits.set_enabled(true);
+    let window = adw::Window::builder()
+        .content(&page)
+        .default_width(1160)
+        .default_height(650)
+        .build();
+    window.present();
+    let pane = register.sheet.panes.sidebar().unwrap();
+    let pencil = Wallet::icon(&pane, "Edit label");
+    wait_for(|| pencil.is_mapped()).await;
+    pencil.emit_clicked();
+    let entry = &widgets::<gtk::Entry>(&pane)[0];
+    entry.set_text("Unsaved");
+    assert!(register.edits.cancel());
+    assert!(register.sheet.panes.shows_sidebar());
+    pencil.emit_clicked();
+    let entry = &widgets::<gtk::Entry>(&pane)[0];
+    assert_eq!(entry.text(), "Draft replacement");
+    entry.set_text("Unsaved");
+    register.sheet.selection.set_selected(1);
+    entry.emit_activate();
+    assert!(widgets::<gtk::Entry>(&pane).is_empty());
+    assert!(labels(&pane).iter().any(|s| s == "Workshop payment"));
+    window.destroy();
+}
+
+// A tag on the recipient can be applied to the pending payment by its unsigned hash.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn choosing_a_contact_tag_applies_it_to_the_pending_payment() {
+    use crate::test_support::{edit::Wallet, support, sync::wait_for};
+    use std::{cell::RefCell, rc::Rc};
+    let (page, register) = view(&network(), Unit::Coin, ledger_rows(), None);
+    let directory = support::TAGS
+        .replace("sales", "repairs")
+        .replace("utilities", "vendor");
+    let fake = support::FakeHw::serving(&[("tags --json", &directory, 0)]);
+    let writes = Rc::new(RefCell::new(Vec::new()));
+    register.edits.connect(fake.client(), {
+        let writes = writes.clone();
+        move |edit| writes.borrow_mut().push(edit)
+    });
+    register.edits.set_enabled(true);
+    let window = adw::Window::builder()
+        .content(&page)
+        .default_width(1160)
+        .default_height(650)
+        .build();
+    window.present();
+    let pane = register.sheet.panes.sidebar().unwrap();
+    let add = Wallet::icon(&pane, "Add tag");
+    wait_for(|| add.is_mapped()).await;
+    add.emit_clicked();
+    let list = &widgets::<gtk::ListView>(&pane)[0];
+    wait_for(|| list.is_mapped() && list.model().unwrap().n_items() == 1).await;
+    assert!(widgets::<gtk::MenuButton>(&pane).is_empty());
+    list.emit_by_name::<()>("activate", &[&0u32]);
+    assert_eq!(
+        *writes.borrow(),
+        [hw_client::Edit::Tag {
+            record: hw_client::Record::Transaction {
+                network: "btc".into(),
+                id: "0000000000000000000000000000000000000000000000000000000000000007".into(),
+            },
+            tag: "vendor".into(),
+            add: true,
+        }]
+    );
+    window.destroy();
 }

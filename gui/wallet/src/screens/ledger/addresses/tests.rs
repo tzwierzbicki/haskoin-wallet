@@ -1,10 +1,10 @@
 use super::*;
-use crate::test_support::{edit::Wallet, funded_network, init, labels, support, widgets};
+use crate::test_support::{funded_network, init, labels, support, widgets};
 
-// In a short window the QR code should fit above one fixed row of evenly spaced edits.
+// A short window should show the full code with edits beside the label and tag.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
-fn a_tagged_address_keeps_the_qr_code_above_a_single_row_of_edits() {
+fn the_address_code_fits_below_the_label_and_tag_controls() {
     init();
     let (page, register) = view(
         &funded_network(),
@@ -25,18 +25,19 @@ fn a_tagged_address_keeps_the_qr_code_above_a_single_row_of_edits() {
     let code = widgets::<gtk::DrawingArea>(&pane)[0]
         .compute_bounds(&pane)
         .unwrap();
-    let [edit, add, remove] = ["Edit label", "Add tag", "Remove tag"].map(|name| {
-        let button = Wallet::button(&pane, name);
+    let [edit, add, remove] = ["Edit label", "Add tag", "Remove tag ● reserve"].map(|name| {
+        let button = widgets::<gtk::Button>(&pane)
+            .into_iter()
+            .find(|b| b.tooltip_text().as_deref() == Some(name))
+            .unwrap();
         assert!(button.is_mapped());
         button.compute_bounds(&pane).unwrap()
     });
     assert!(code.y() >= body.y());
     assert!(code.y() + code.height() <= body.y() + body.height());
-    assert!(body.y() + body.height() <= edit.y());
-    assert_eq!(edit.y() - add.y(), 0.);
-    assert_eq!(add.y() - remove.y(), 0.);
-    assert_eq!(add.x() - edit.x() - edit.width(), 8.);
-    assert_eq!(remove.x() - add.x() - add.width(), 8.);
+    assert!(edit.y() < code.y());
+    assert!(remove.y() + remove.height() <= code.y());
+    assert!(remove.x() < add.x());
     assert!(remove.y() + remove.height() <= pane.height() as f32);
     window.close();
 }
@@ -189,4 +190,30 @@ async fn enter_moves_to_the_result_and_a_long_label_stays_inside_the_inspector()
     assert!(label.layout().line_count() > 1);
     assert!(label.width() <= 340);
     window.close();
+}
+
+// A change address must offer the inline tag editor but never a label editor.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn change_addresses_accept_only_tags() {
+    init();
+    let (_page, register) = view(
+        &funded_network(),
+        Unit::Sat,
+        support::address_rows(true).into(),
+        None,
+    );
+    register.chain.set_active_name(Some("Change"));
+    let pane = register.sheet.panes.sidebar().unwrap();
+    let buttons = widgets::<gtk::Button>(&pane);
+    assert!(
+        buttons
+            .iter()
+            .any(|b| b.tooltip_text().as_deref() == Some("Add tag"))
+    );
+    assert!(
+        !buttons
+            .iter()
+            .any(|b| b.tooltip_text().as_deref() == Some("Edit label"))
+    );
 }

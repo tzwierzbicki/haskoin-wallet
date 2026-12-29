@@ -131,7 +131,7 @@ pub fn view<T: Entry>(
         search,
         focus: toolbar.close.clone().upcast(),
     };
-    sheet.connect(&toolbar, old);
+    sheet.connect(&toolbar, old, None);
     (view.upcast(), Register { sheet, mode, rows })
 }
 

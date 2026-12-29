@@ -157,17 +157,6 @@ async fn a_contact_has_no_wallet_label_or_tag_editor() {
     }
 }
 
-// Change addresses take tags but cannot have a label.
-#[gtk::test]
-#[ignore = "requires an isolated display"]
-fn change_addresses_accept_only_tags() {
-    init();
-    let change = &support::address_rows(true)[0];
-    let portfolio = directory_portfolio();
-    assert!(Form::address("label", &portfolio, "btc", change).is_none());
-    assert!(Form::address("tag", &portfolio, "btc", change).is_some());
-}
-
 // A pending payment's hold must never be treated as a manual lock.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
@@ -201,39 +190,6 @@ async fn a_contact_label_can_be_corrected_before_submission() {
     assert!(submit.is_sensitive());
 }
 
-// An address form must keep the portfolio and full address the user saw when it opened.
-#[gtk::test]
-#[ignore = "requires an isolated display"]
-fn a_receiving_label_is_bound_to_the_displayed_portfolio_and_address() {
-    init();
-    let portfolio = directory_portfolio();
-    let mut rows = support::unsynced_addresses();
-    let form = Form::address("label", &portfolio, "btc", &rows[0]).unwrap();
-    drop(portfolio);
-    rows.clear();
-    let entry = &widgets::<gtk::Entry>(&form.fields)[0];
-    assert_eq!(entry.text(), "Invoice 17");
-    entry.set_text("Spring invoice");
-    assert_eq!(
-        form.scope,
-        Some(hw_client::PortfolioScope {
-            fingerprint: 0xbc560f95,
-            wallet: 1,
-            portfolio: 2
-        })
-    );
-    assert_eq!(
-        (form.read)(),
-        hw_client::Edit::Label {
-            record: hw_client::Record::Address {
-                network: "btc".into(),
-                address: "bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc".into()
-            },
-            label: "Spring invoice".into()
-        }
-    );
-}
-
 // A contact can use a tag from another record without saving when a row is picked.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
@@ -253,118 +209,6 @@ async fn choosing_a_contact_tag_only_fills_the_optional_field() {
     assert!(!wallet.calls().contains("newcontact "));
     tag.set_text("");
     assert!(tag.text().is_empty());
-}
-
-// Only tags directly on the transaction should be excluded, even if the contact is tagged.
-#[gtk::test]
-#[ignore = "requires an isolated display"]
-fn a_contact_tag_can_also_be_added_to_the_transaction() {
-    let mut tags = crate::test_support::tags();
-    tags[0].name = "repairs".into();
-    tags[1].name = "vendor".into();
-    tags[1].color = Some("cyan".into());
-    let tx = &support::ledger_rows()[1];
-    let mut form = Form::transaction("tag", &directory_portfolio(), "btc", tx).unwrap();
-    form.picker.take().unwrap().populate(&tags);
-    let list = &widgets::<gtk::ListView>(&form.fields)[0];
-    assert_eq!(list.model().unwrap().n_items(), 1);
-    let entry = &widgets::<gtk::Entry>(&form.fields)[0];
-    entry.set_text("REPAIRS");
-    assert!(!form.submit.is_sensitive());
-    list.emit_by_name::<()>("activate", &[&0u32]);
-    assert!(form.submit.is_sensitive());
-    assert_eq!(
-        entry
-            .icon_tooltip_text(gtk::EntryIconPosition::Primary)
-            .as_deref(),
-        Some("cyan")
-    );
-    assert_eq!(
-        (form.read)(),
-        hw_client::Edit::Tag {
-            record: hw_client::Record::Transaction {
-                network: "btc".into(),
-                id: "a94ab55b668b0e2b42edd7d2dcead11137f4b8431d6816245da1b004f83836b1".into(),
-            },
-            tag: "vendor".into(),
-            add: true,
-        }
-    );
-}
-
-// A late lookup should recognise a typed name without replacing it or colouring a new name.
-#[gtk::test]
-#[ignore = "requires an isolated display"]
-fn typing_a_new_address_tag_clears_the_previous_colour() {
-    let mut tags = crate::test_support::tags();
-    tags[1].color = Some("yellow".into());
-    let address = &support::unsynced_addresses()[0];
-    let mut form = Form::address("tag", &directory_portfolio(), "btc", address).unwrap();
-    let entry = &widgets::<gtk::Entry>(&form.fields)[0];
-    entry.set_text("Utilities");
-    form.picker.take().unwrap().populate(&tags);
-    assert_eq!(entry.text(), "Utilities");
-    assert!(
-        entry
-            .icon_paintable(gtk::EntryIconPosition::Primary)
-            .is_some()
-    );
-    entry.set_text("garden");
-    assert!(
-        entry
-            .icon_paintable(gtk::EntryIconPosition::Primary)
-            .is_none()
-    );
-    assert_eq!(
-        (form.read)(),
-        hw_client::Edit::Tag {
-            record: hw_client::Record::Address {
-                network: "btc".into(),
-                address: "bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc".into(),
-            },
-            tag: "garden".into(),
-            add: true,
-        }
-    );
-}
-
-// Removing a blue tag should show blue in both places and send the plain name.
-#[gtk::test]
-#[ignore = "requires an isolated display"]
-async fn remove_tag_shows_the_colour_in_the_menu_and_selection() {
-    init();
-    let address = &support::address_rows(false)[0];
-    let form = Form::address("untag", &directory_portfolio(), "btc", address).unwrap();
-    let window = adw::Window::builder().content(&form.fields).build();
-    let choice = &widgets::<gtk::DropDown>(&form.fields)[0];
-    let menu = &widgets::<gtk::Popover>(choice)[0];
-    let blue = r##"<span foreground="#4784da">●</span> reserve"##;
-    window.present();
-    wait_for(|| {
-        widgets::<gtk::Label>(choice)
-            .iter()
-            .any(|l| l.is_mapped() && l.label() == blue)
-    })
-    .await;
-    menu.popup();
-    wait_for(|| {
-        widgets::<gtk::Label>(menu)
-            .iter()
-            .any(|l| l.is_mapped() && l.label() == blue)
-    })
-    .await;
-    assert_eq!(
-        (form.read)(),
-        hw_client::Edit::Tag {
-            record: hw_client::Record::Address {
-                network: "btc".into(),
-                address: "1BoatSLRHtKNngkdXEeobR76b53LETtpyT".into(),
-            },
-            tag: "reserve".into(),
-            add: false,
-        }
-    );
-    window.destroy();
 }
 
 // Selecting an existing tag should preserve its colour unless the user changes it.
@@ -407,69 +251,70 @@ fn searching_the_tag_menu_selects_the_matching_name() {
     assert_eq!(widgets::<gtk::Entry>(&form.fields)[0].text(), "utilities");
 }
 
-// A failed read should leave a typed tag available for a single explicit submission.
+// Enter should save once for the displayed address, then refresh even if the reply is lost.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
-async fn a_failed_tag_lookup_keeps_the_typed_name() {
-    init();
-    let address = &support::unsynced_addresses()[0];
-    let mut form = Form::address("tag", &directory_portfolio(), "btc", address).unwrap();
-    let fake = support::FakeHw::serving(&[("tags --json", "", 1)]);
-    let entry = &widgets::<gtk::Entry>(&form.fields)[0];
-    form.picker.take().unwrap().load(fake.client());
-    entry.set_text("garden");
-    wait_for(|| entry.placeholder_text().as_deref() == Some("Type a tag name")).await;
-    assert_eq!(entry.text(), "garden");
-    assert!(form.submit.is_sensitive());
+async fn an_inline_label_saves_once_and_refreshes_after_an_uncertain_reply() {
+    let wallet = Wallet::open("win.addresses").await;
+    let pane = wallet.inspector().await;
+    Wallet::icon(&pane, "Edit label").emit_clicked();
+    assert!(wallet.window.visible_dialog().is_none());
+    let entry = &widgets::<gtk::Entry>(&pane)[0];
+    wait_for(|| entry.is_mapped()).await;
+    assert_eq!(entry.text(), "Invoice 17");
+    entry.set_text("Spring invoice");
+    entry.emit_activate();
+    entry.emit_activate();
+    wallet.ready().await;
+    assert_eq!(wallet.calls().matches("label --in-wallet bc560f95 --in-portfolio 2 --network=btc --json -- bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc Spring invoice\n").count(), 1);
+    assert_eq!(wallet.calls().matches("label ").count(), 1);
+    assert!(labels(&wallet.window).iter().any(|s| s == "Spring invoice"));
+    assert!(
+        labels(&wallet.window)
+            .iter()
+            .any(|s| s.contains("Could not confirm the change"))
+    );
 }
 
-// Searching by part of a name should keep the checkmark on the selected tag.
+// Removing an address tag must wait for the warning, and a refusal must stay visible after refresh.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
-async fn searching_remove_tag_keeps_the_checkmark_on_the_matching_row() {
-    init();
-    let mut address = support::address_rows(false).remove(0);
-    for name in [
-        "books",
-        "cafe",
-        "food",
-        "fuel",
-        "garden",
-        "gifts",
-        "home",
-        "rent",
-        "tax",
-        "travel-23",
-    ] {
-        address.tags.push(hw_client::Tag {
-            name: name.into(),
-            color: Some("green".into()),
-        });
-    }
-    let form = Form::address("untag", &directory_portfolio(), "btc", &address).unwrap();
-    let choice = &widgets::<gtk::DropDown>(&form.fields)[0];
-    let menu = &widgets::<gtk::Popover>(choice)[0];
-    let window = adw::Window::builder().content(&form.fields).build();
-    choice.set_selected(10);
-    window.present();
-    wait_for(|| choice.is_mapped()).await;
-    menu.popup();
-    let search = &widgets::<gtk::SearchEntry>(menu)[0];
-    wait_for(|| search.is_mapped()).await;
-    search.set_text("23");
-    let list = &widgets::<gtk::ListView>(menu)[0];
-    wait_for(|| list.model().unwrap().n_items() == 1).await;
-    let checked = widgets::<gtk::Image>(menu)
-        .into_iter()
-        .find(|i| i.is_mapped() && i.icon_name().as_deref() == Some("object-select-symbolic"))
-        .unwrap();
-    assert_eq!(
-        checked
-            .prev_sibling()
-            .and_downcast::<gtk::Label>()
-            .unwrap()
-            .label(),
-        r##"<span foreground="#23955d">●</span> travel-23"##
+async fn an_address_tag_requires_confirmation_in_the_panel() {
+    let wallet = Wallet::open("win.addresses").await;
+    let pane = wallet.inspector().await;
+    Wallet::icon(&pane, "Remove tag sales").emit_clicked();
+    assert!(wallet.window.visible_dialog().is_none());
+    assert!(!wallet.calls().contains("untag "));
+    let button = Wallet::button(&pane, "Remove tag");
+    wait_for(|| button.is_mapped()).await;
+    button.emit_clicked();
+    wallet.ready().await;
+    assert_eq!(wallet.calls().matches("untag ").count(), 1);
+    assert!(
+        labels(&wallet.window)
+            .iter()
+            .any(|s| s.contains("Cannot remove <sales>."))
     );
-    window.destroy();
+}
+
+// A single click on a suggestion should refresh the open narrow panel with the new tag.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn adding_an_address_tag_keeps_the_updated_details_open() {
+    let wallet = Wallet::open("win.addresses").await;
+    let pane = wallet.inspector().await;
+    Wallet::icon(&pane, "Add tag").emit_clicked();
+    let list = &widgets::<gtk::ListView>(&pane)[0];
+    wait_for(|| list.is_mapped() && list.model().unwrap().n_items() == 1).await;
+    list.emit_by_name::<()>("activate", &[&0u32]);
+    wallet.ready().await;
+    assert_eq!(wallet.calls().matches("tag --in-wallet bc560f95 --in-portfolio 2 --network=btc --json -- bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc utilities\n").count(), 1);
+    let chip = Wallet::icon(&wallet.window, "Remove tag utilities");
+    wait_for(|| chip.is_mapped()).await;
+    assert!(wallet.window.visible_dialog().is_none());
+    assert!(
+        !labels(&wallet.window)
+            .iter()
+            .any(|s| s.contains("Could not confirm"))
+    );
 }

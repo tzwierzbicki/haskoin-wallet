@@ -1,7 +1,7 @@
-//! Drive shared directory actions through the real window, with no wallet.
+//! Drive record edits through the real window with synthetic wallet data.
 use super::{
     init,
-    support::{CONTACTS, FakeHw, TAGS},
+    support::{CONTACTS, FakeHw, TAGS, UNSYNCED_ADDRESSES},
     sync::wait_for,
     widgets,
 };
@@ -23,7 +23,24 @@ echo "$*" >> calls
 case "$*" in
     'showconfig --unit --host --json')
         echo '{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"}]}';;
-    'portfolios --json') echo '{"type":"portfolios","portfolios":[]}';;
+    'portfolios --json')
+        if test -f addresses; then
+            echo '{"type":"portfolios","portfolios":[{"fingerprint":"bc560f95","wallet":1,"portfolio":2,"name":"portfolio2","description":"","active":true,"networks":[{"network":"btc","synced":false,"lastsync":null,"addresses":1,"balance":{"total":0,"coins":0,"spendable":0,"confirmed":0,"unconfirmed":0}}]}]}'
+        else
+            echo '{"type":"portfolios","portfolios":[]}'
+        fi;;
+    'addresses --in-wallet bc560f95 --in-portfolio 2 --network btc --json') cat addresses;;
+    'addresses --in-wallet bc560f95 --in-portfolio 2 --network btc --change --json')
+        echo '{"type":"addresses","groups":[]}';;
+    'label --in-wallet bc560f95 --in-portfolio 2 --network=btc --json -- bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc Spring invoice')
+        sed -i 's/Invoice 17/Spring invoice/' addresses
+        echo '{"type":"address"';;
+    'tag --in-wallet bc560f95 --in-portfolio 2 --network=btc --json -- bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc utilities')
+        sed -i 's/"sales","color":null}/"sales","color":null},{"name":"utilities","color":null}/' addresses
+        echo '{"type":"address","account":{"network":"btc","portfolio":2,"type":"bip84","wallet":1},"address":{"address":"bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc","type":"bip84","index":0,"derivation":"/0/0","internal":false,"created":"2023-11-16T08:18:00Z","label":"Invoice 17","tags":[{"name":"sales","color":null},{"name":"utilities","color":null}],"synced":false,"balance":{"txs":0,"coins":0,"received":0,"total":0,"spendable":0,"confirmed":0,"unconfirmed":0}}}';;
+    'untag --in-wallet bc560f95 --in-portfolio 2 --network=btc --json -- bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc sales')
+        echo '{"type":"error","error":"Cannot remove <sales>."}'
+        exit 1;;
     'contacts --json') cat contacts;;
     'tags --json') cat tags;;
     'tag --lock-coins --json -- sales')
@@ -41,6 +58,10 @@ esac"#,
         );
         fs::write(fake.directory.join("contacts"), CONTACTS).unwrap();
         fs::write(fake.directory.join("tags"), TAGS).unwrap();
+        let target = (page == "win.addresses").then(|| {
+            fs::write(fake.directory.join("addresses"), UNSYNCED_ADDRESSES).unwrap();
+            "btc".to_variant()
+        });
         let window = adw::ApplicationWindow::builder()
             .default_width(900)
             .default_height(640)
@@ -48,7 +69,7 @@ esac"#,
         crate::application::setup_test(&window, &fake);
         let wallet = Self { window, fake };
         wallet.ready().await;
-        WidgetExt::activate_action(&wallet.window, page, None).unwrap();
+        WidgetExt::activate_action(&wallet.window, page, target.as_ref()).unwrap();
         wallet.ready().await;
         wallet
     }
@@ -72,6 +93,28 @@ esac"#,
             .emit_clicked();
         wait_for(|| self.window.visible_dialog().is_some_and(|d| d.is_mapped())).await;
         self.window.visible_dialog().unwrap().child().unwrap()
+    }
+
+    pub async fn inspector(&self) -> gtk::Widget {
+        let details = widgets::<gtk::Button>(&self.window)
+            .into_iter()
+            .find(|b| b.has_css_class("ledger-details-button"))
+            .unwrap();
+        wait_for(|| details.is_mapped()).await;
+        details.emit_clicked();
+        let inspector = widgets::<gtk::Box>(&self.window)
+            .into_iter()
+            .find(|b| b.has_css_class("ledger-inspector"))
+            .unwrap();
+        wait_for(|| inspector.is_mapped()).await;
+        inspector.upcast()
+    }
+
+    pub fn icon(root: &impl IsA<gtk::Widget>, title: &str) -> gtk::Button {
+        widgets::<gtk::Button>(root)
+            .into_iter()
+            .find(|b| b.tooltip_text().as_deref() == Some(title))
+            .unwrap()
     }
 
     pub fn button(form: &gtk::Widget, title: &str) -> gtk::Button {

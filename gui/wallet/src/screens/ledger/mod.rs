@@ -35,6 +35,7 @@ use toolbar::{Tab, Toolbar};
 /// Retain the query and the selected record across a refresh or unit change.
 /// Positions alone are unstable as new entries can appear above the selection.
 pub struct Register {
+    pub edits: Rc<crate::screens::edit::Inline>,
     filters: Rc<Controls>,
     sheet: Sheet,
     inspector_tabs: adw::ToggleGroup,
@@ -126,6 +127,7 @@ pub fn view_filtered(
     let table = table::columns(&rows, &selection, unit);
     let toolbar = Toolbar::new(holdings, unit, Tab::Transactions, &filters.search);
     let inspector_tabs = inspector::tabs(previous.as_ref().map(|old| &old.inspector_tabs));
+    let edits = crate::screens::edit::Inline::new(&holdings.network);
     let inspector = inspector::view(
         &selection,
         rows.clone(),
@@ -133,6 +135,7 @@ pub fn view_filtered(
         unit_name,
         &toolbar.close,
         &inspector_tabs,
+        edits.clone(),
     );
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -152,14 +155,21 @@ pub fn view_filtered(
         search: filters.search.clone(),
         focus: inspector_tabs.clone().upcast(),
     };
-    sheet.connect(&toolbar, old);
+    sheet.connect(&toolbar, old, Some(&edits));
     let register = Register {
+        edits,
         filters,
         sheet,
         inspector_tabs,
         network: network.into(),
         rows,
     };
+    if let Some(previous) = previous
+        && let Some((old, new)) = previous.selected().zip(register.selected())
+        && same_payment(old, new)
+    {
+        register.sheet.reopen(&previous.sheet);
+    }
     (view.upcast(), register)
 }
 

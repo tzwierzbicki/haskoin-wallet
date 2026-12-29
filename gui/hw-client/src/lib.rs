@@ -24,7 +24,7 @@ use std::process::{Command, Stdio};
 
 pub use addresses::{Address, AddressBalance};
 pub use directory::{ContactEntry, ContactHolder, TagUsage};
-pub use edit::{Edit, Record};
+pub use edit::{Edit, Record, check_tag};
 pub use failure::{CommandFailure, FailedNetwork, Reason};
 pub use holdings::{Coin, CoinBalance, CoinLock};
 pub use monthly::{BalancePoint, Day, Month, MonthFigures, ParseDayError, Summary, Unconfirmed};

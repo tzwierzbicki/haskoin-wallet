@@ -1,23 +1,46 @@
 //! Show the exact address supplied by hw in text, clipboard and QR form.
 
 use super::super::addresses;
-use super::{Amounts, Details, field, identifier, label, section, tags, wrapped};
+use super::{Amounts, Details, field, identifier, label, section, wrapped};
+use crate::screens::edit::Inline;
 use adw::prelude::*;
 use gtk::Orientation::Vertical;
-use hw_client::Address;
+use hw_client::{Address, Record};
+use std::rc::Rc;
 
-pub(in crate::screens::ledger) fn details(a: &Address, amounts: Amounts<'_>) -> Details {
+pub(in crate::screens::ledger) fn details(
+    a: &Address,
+    amounts: Amounts<'_>,
+    edits: &Rc<Inline>,
+) -> Details {
     let body = gtk::Box::new(Vertical, 0);
     let hero = section("");
     hero.add_css_class("ledger-inspector-hero");
+    hero.add_css_class("address-hero");
+    hero.set_spacing(4);
     let kind = if a.internal {
         "Change address"
     } else {
         "Receiving address"
     };
-    if !a.label.is_empty() {
-        hero.append(&wrapped(&a.label, "ledger-inspector-description"));
+    let title = if a.label.is_empty() {
+        wrapped("Add label", "inspector-note")
+    } else {
+        wrapped(&a.label, "ledger-inspector-description")
+    };
+    let (heading, chips) = edits.fields(
+        Record::Address {
+            network: edits.network.clone(),
+            address: a.address.clone(),
+        },
+        &title,
+        (!a.internal).then_some(a.label.as_str()),
+        &a.tags,
+    );
+    if !a.internal || !a.label.is_empty() {
+        hero.append(&heading);
     }
+    hero.append(&chips);
     hero.append(&identifier(kind, &a.address));
     let qr = crate::screens::qr::address(&a.address);
     qr.set_margin_top(0);
@@ -35,9 +58,6 @@ pub(in crate::screens::ledger) fn details(a: &Address, amounts: Amounts<'_>) -> 
         "Created (UTC)",
         &a.created.trim_end_matches('Z').replace('T', " "),
     ));
-    if !a.tags.is_empty() {
-        info.append(&tags(&a.tags));
-    }
     body.append(&info);
     if let Some(b) = &a.balance {
         info.append(&field("Received", &amounts.show(b.received)));
@@ -55,5 +75,5 @@ pub(in crate::screens::ledger) fn details(a: &Address, amounts: Amounts<'_>) -> 
             "inspector-note",
         ));
     }
-    Details::label_and_tags(body, !a.internal, !a.tags.is_empty())
+    Details::without_footer(body)
 }

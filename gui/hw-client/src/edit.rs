@@ -84,9 +84,9 @@ impl Error {
     }
 }
 
-// Reject invalid tag arguments locally. The parser would exit with usage
-// on stderr and no JSON, indistinguishable from losing a write's reply.
-fn check_tag(tag: &str) -> Result<(), Error> {
+/// Check a tag before offering to save it. Invalid arguments would make
+/// the parser exit without JSON, just like a lost reply to a write.
+pub fn check_tag(tag: &str) -> Result<(), Error> {
     if tag.len() <= 32
         && tag
             .as_bytes()

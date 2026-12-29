@@ -1,13 +1,20 @@
 //! Wallet status and amounts, followed by the exact transaction identifiers.
 
 use super::{Amounts, Details, field, identifier, label, purpose, record, section, tags, wrapped};
+use crate::screens::edit::Inline;
 use adw::prelude::*;
 use gtk::Orientation::{Horizontal, Vertical};
-use hw_client::{BlockRef, CoinHold, Transaction};
+use hw_client::{BlockRef, CoinHold, Record, Transaction};
+use std::rc::Rc;
 
-pub(super) fn view(tx: &Transaction, amounts: Amounts<'_>, tabs: &adw::ToggleGroup) -> Details {
+pub(super) fn view(
+    tx: &Transaction,
+    amounts: Amounts<'_>,
+    tabs: &adw::ToggleGroup,
+    edits: &Rc<Inline>,
+) -> Details {
     let body = gtk::Box::new(Vertical, 0);
-    body.append(&headline(tx, amounts));
+    body.append(&headline(tx, amounts, edits));
     notices(&body, tx);
     if let Some(purpose) = purpose::view(tx, amounts, tabs) {
         body.append(&purpose);
@@ -22,19 +29,35 @@ pub(super) fn view(tx: &Transaction, amounts: Amounts<'_>, tabs: &adw::ToggleGro
     }
     body.append(&ids);
     body.append(&technical(tx, amounts));
-    if tx.txid.is_some() || tx.pending.is_some() {
-        Details::label_and_tags(body, true, !tx.tags.is_empty())
-    } else {
-        Details::read_only(body)
-    }
+    Details::without_footer(body)
 }
 
-fn headline(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
+fn headline(tx: &Transaction, amounts: Amounts<'_>, edits: &Rc<Inline>) -> gtk::Box {
     let hero = section("");
     hero.add_css_class("ledger-inspector-hero");
     let title = wrapped(record::description(tx), "ledger-inspector-description");
     title.set_selectable(true);
-    hero.append(&title);
+    let id = tx
+        .pending
+        .as_ref()
+        .map(|pending| &pending.nosighash)
+        .or(tx.txid.as_ref());
+    let chips = if let Some(id) = id {
+        let (heading, chips) = edits.fields(
+            Record::Transaction {
+                network: edits.network.clone(),
+                id: id.clone(),
+            },
+            &title,
+            Some(&tx.label),
+            &tx.tags,
+        );
+        hero.append(&heading);
+        Some(chips)
+    } else {
+        hero.append(&title);
+        None
+    };
     let figure = record::signed_amount(tx.amount, amounts.unit, true);
     let amount = wrapped(
         &format!("{figure} {}", amounts.name),
@@ -55,7 +78,9 @@ fn headline(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
         line.append(&wrapped(&status.detail, "inspector-note"));
     }
     hero.append(&line);
-    if !tx.tags.is_empty() {
+    if let Some(chips) = chips {
+        hero.append(&chips);
+    } else if !tx.tags.is_empty() {
         hero.append(&tags(&tx.tags));
     }
     hero

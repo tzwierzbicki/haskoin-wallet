@@ -153,6 +153,7 @@ overlay-split-view > .sidebar-pane.end:dir(ltr) {
 .receive-address { font-family: monospace; font-size: 0.96em; }
 .receive-result button.copy-value { padding: 5px 10px; background: var(--row-selected); }
 
+.edit-notice { background: var(--band); padding: 6px 12px 6px 18px; }
 .edit-fields { padding: 12px 24px; }
 .edit-actions { padding: 12px 24px 18px; }
 .edit-id { font-family: monospace; font-size: 0.96em; }

@@ -8,35 +8,16 @@ use gtk::{
     Orientation::{Horizontal, Vertical},
     gio, glib,
 };
-use hw_client::{Client, Tag, TagUsage};
+use hw_client::{Client, TagUsage};
 use std::{collections::BTreeMap, rc::Rc};
 
 pub(super) struct Picker {
     entry: gtk::Entry,
     menu: gtk::MenuButton,
-    assigned: Vec<Tag>,
 }
 
 impl Form {
-    pub(super) fn require_new_tag(&self, entry: &gtk::Entry, tags: &[Tag]) {
-        let warning = wrapped("This tag is already attached.", "subtle");
-        warning.set_visible(false);
-        self.fields.append(&warning);
-        self.submit.set_sensitive(false);
-        let tags = tags.to_vec();
-        entry.connect_changed(glib::clone!(
-            #[weak(rename_to = submit)]
-            self.submit,
-            move |entry| {
-                let name = entry.text();
-                let duplicate = tags.iter().any(|t| t.name.eq_ignore_ascii_case(&name));
-                warning.set_visible(duplicate);
-                submit.set_sensitive(!name.is_empty() && !duplicate);
-            }
-        ));
-    }
-
-    pub(super) fn tag_field(&self, title: &str, entry: &gtk::Entry, assigned: &[Tag]) -> Picker {
+    pub(super) fn tag_field(&self, title: &str, entry: &gtk::Entry) -> Picker {
         entry.set_placeholder_text(Some("Choose or type a tag"));
         entry.set_hexpand(true);
         entry.update_property(&[gtk::accessible::Property::Label(title)]);
@@ -54,7 +35,6 @@ impl Form {
         Picker {
             entry: entry.clone(),
             menu,
-            assigned: assigned.to_vec(),
         }
     }
 }
@@ -74,13 +54,10 @@ impl Picker {
     }
 
     pub(super) fn choices(&self, tags: &[TagUsage]) -> tag::Colors {
-        let mut colors: BTreeMap<_, _> = tags
+        let colors: BTreeMap<_, _> = tags
             .iter()
             .map(|t| (t.name.clone(), t.color.clone()))
             .collect();
-        for assigned in &self.assigned {
-            colors.remove(&assigned.name);
-        }
         let colors = Rc::new(colors);
         if colors.is_empty() {
             self.menu.set_visible(false);
@@ -98,15 +75,7 @@ impl Picker {
         // The user may have finished typing while the directory was loading.
         let preview = move |entry: &gtk::Entry| {
             let name = entry.text().to_ascii_lowercase();
-            let color = colors
-                .get(&name)
-                .or_else(|| {
-                    self.assigned
-                        .iter()
-                        .find(|t| t.name == name)
-                        .map(|t| &t.color)
-                })
-                .and_then(Option::as_deref);
+            let color = colors.get(&name).and_then(Option::as_deref);
             tag::entry_dot(entry, color);
         };
         preview(&self.entry);

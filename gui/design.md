@@ -140,11 +140,18 @@ occur after a commit or after a pending transaction was sent again.
 
 ## Record edits
 
-An [edit form](wallet/src/screens/edit.rs) captures the filtered selection
-and its portfolio when opened. Window actions can open a form only.
-The app disables edits while reading, syncing or showing stale data after
-a failed read. The submit button consumes the request before starting a
-worker. A deletion gets `--yes` only after confirmation in that dialog.
+The [inline editor](wallet/src/screens/edit/inline.rs) belongs to one
+address or transaction register. Its write callback captures the portfolio.
+Each selection builds controls for that exact record and discards any
+previous draft. Closing the panel or leaving Summary cancels the draft.
+Escape cancels the open edit before it closes the inspector. Only the
+record's own tags get removal controls.
+
+Window actions can open [dialogs](wallet/src/screens/edit.rs) for coins,
+contacts and tag settings. They cannot submit an edit. A deletion gets
+`--yes` only after confirmation. Disable edits while reading, syncing,
+saving or showing stale data after a failed read. Start one worker per
+submission and keep any notices visible across the resulting refresh.
 
 The [client](hw-client/src/edit.rs) uses full addresses, outpoints and
 transaction hashes. A pending payment uses its unsigned hash. Address and
@@ -159,13 +166,15 @@ unambiguously. A wallet can acquire a contact address between reading
 the directory and running `label`, `tag` or `untag`. A separate ownership
 check cannot prevent that race.
 
-The [tag picker](wallet/src/screens/edit/picker.rs) uses the full directory,
-including unused tags. **Set up tag** reuses the open directory. **Add tag**
-and **New contact** read `tags --json` on a worker when the dialog opens.
-The reply updates the choices and the colour of the current text. It never
-replaces typed text. A failed lookup leaves manual entry available.
-Exclude only the record's own tags. Keep names as plain data for searches
-and commands and draw the colour when presenting each name.
+The [inline suggestions](wallet/src/screens/edit/suggestions.rs) and
+[directory picker](wallet/src/screens/edit/picker.rs) include unused tags.
+**Set up tag** reuses the open directory. **Add tag** and **New contact**
+read `tags --json` on demand. The reply updates choices and colours while
+preserving typed text. A failed lookup leaves manual entry available.
+Keep names as plain data for searches and commands. Choosing a locking
+tag on an address requires a separate confirmation. Removing an address
+tag also requires confirmation because the address listing gives no
+lock setting for individual tags.
 
 Pass user text as separate arguments after `--`. Display notices from a
 successful edit as plain text. A tag lock can stop a pending payment and

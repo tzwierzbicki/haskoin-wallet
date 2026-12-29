@@ -38,7 +38,7 @@ impl Form {
         form.field("Network", &network);
         form.field("Address", &address);
         form.field("Label (optional)", &label);
-        form.picker = Some(form.tag_field("Tag (optional)", &tag, &[]));
+        form.picker = Some(form.tag_field("Tag (optional)", &tag));
         // newcontact parses its label before it can return a JSON refusal.
         // Catch invisible formatting characters here while the text is editable.
         let warning = wrapped(
@@ -173,7 +173,7 @@ impl Form {
             }
         });
         if existing.is_none() {
-            let choices = form.tag_field("Tag name", &name, &[]).choices(tags);
+            let choices = form.tag_field("Tag name", &name).choices(tags);
             follow_name(&name, &colour, choices);
             form.require(&name);
             form.note("An existing tag will take the selected colour. None removes its colour.");

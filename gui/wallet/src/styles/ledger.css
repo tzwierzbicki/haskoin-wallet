@@ -369,3 +369,33 @@
   font-size: 0.94em;
 }
 .transaction-ledger .network-tabs + .ledger-muted { margin-left: 10px; }
+
+.transaction-ledger .address-hero {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+
+.transaction-ledger button.inline-action {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 1px;
+  border-radius: 6px;
+}
+
+.transaction-ledger .editable-tag {
+  padding: 1px 2px 1px 7px;
+  border-radius: 6px;
+}
+
+.transaction-ledger .editable-tag button.inline-action {
+  min-width: 22px;
+  min-height: 22px;
+  color: var(--muted);
+}
+
+.transaction-ledger button.add-tag {
+  padding: 2px 7px;
+  min-height: 22px;
+  color: var(--accent-color);
+  font-size: 0.92em;
+}

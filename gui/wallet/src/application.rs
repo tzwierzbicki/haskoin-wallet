@@ -3,7 +3,10 @@
 mod portfolio;
 
 use portfolio::Preference;
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use adw::prelude::*;
 use gtk::{
@@ -34,6 +37,16 @@ enum Register {
     Addresses(ledger::addresses::Register),
 }
 
+impl Register {
+    fn editor(&self) -> Option<&Rc<screens::edit::Inline>> {
+        match self {
+            Self::Addresses(list) => Some(&list.edits),
+            Self::Transactions(list) => Some(&list.edits),
+            _ => None,
+        }
+    }
+}
+
 struct App {
     client: Client,
     state: RefCell<State>,
@@ -50,6 +63,9 @@ struct App {
     sync: gio::SimpleAction,
     spinner: gtk::Spinner,
     error: adw::Banner,
+    saving: Cell<bool>,
+    notice: gtk::Box,
+    notice_text: gtk::Label,
     units: adw::ToggleGroup,
     status: Rc<sync::Status>,
 }
@@ -105,6 +121,9 @@ fn setup(window: &adw::ApplicationWindow, client: Client, preference: Preference
         sync: gio::SimpleAction::new("sync", None),
         spinner: gtk::Spinner::new(),
         error: adw::Banner::new(""),
+        saving: Cell::new(false),
+        notice: gtk::Box::new(Horizontal, 8),
+        notice_text: screens::wrapped("", "body"),
         units: adw::ToggleGroup::new(),
         status: sync::Status::new(window),
     });
@@ -118,10 +137,19 @@ fn setup(window: &adw::ApplicationWindow, client: Client, preference: Preference
             }
         }
     ));
+    app.setup_notice();
+    window.connect_close_request(glib::clone!(
+        #[weak]
+        app,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
+        move |_| app.saving.get().into()
+    ));
     app.actions(window);
     let root = gtk::Box::new(Vertical, 0);
     root.append(&app.header(window));
     root.append(&app.error);
+    root.append(&app.notice);
     root.append(&app.split);
     root.append(&app.footer());
     window.set_content(Some(&root));
@@ -354,10 +382,6 @@ impl App {
         let active = state.active();
         let network = state.network();
         match self.register.borrow().as_ref()? {
-            Register::Addresses(list) => Form::address(action, active?, network?, list.selected()?),
-            Register::Transactions(list) => {
-                Form::transaction(action, active?, network?, list.selected()?)
-            }
             Register::Coins(list) => Form::coin(
                 action,
                 active?,
@@ -453,7 +477,57 @@ impl App {
         footer
     }
 
+    // Keep edit warnings across a refresh without pushing the controls
+    // out of a short window when hw reports several affected payments.
+    fn setup_notice(&self) {
+        self.notice.set_visible(false);
+        self.notice.add_css_class("edit-notice");
+        self.notice_text.set_selectable(true);
+        let scroll = gtk::ScrolledWindow::builder()
+            .hexpand(true)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .max_content_height(60)
+            .child(&self.notice_text)
+            .build();
+        let dismiss = gtk::Button::builder()
+            .icon_name("window-close-symbolic")
+            .tooltip_text("Dismiss")
+            .css_classes(["flat"])
+            .valign(gtk::Align::Center)
+            .build();
+        dismiss.connect_clicked(glib::clone!(
+            #[weak(rename_to = notice)]
+            self.notice,
+            move |_| notice.set_visible(false)
+        ));
+        self.notice.append(&scroll);
+        self.notice.append(&dismiss);
+    }
+
+    fn save(self: &Rc<Self>, scope: hw_client::PortfolioScope, edit: hw_client::Edit) {
+        if self.saving.get() || !self.state.borrow().can_edit() {
+            return;
+        }
+        self.saving.set(true);
+        self.notice.set_visible(false);
+        self.update_controls();
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            let result = screens::edit::write(app.client.clone(), Some(scope), edit).await;
+            if let Some((title, message)) = result {
+                app.notice_text.set_text(&format!("{title}. {message}"));
+                app.notice.set_visible(true);
+            }
+            app.saving.set(false);
+            app.dispatch(Message::Refresh);
+        });
+    }
+
     fn dispatch(self: &Rc<Self>, message: Message) {
+        if self.saving.get() {
+            return;
+        }
         if matches!(
             message,
             Message::Select(_)
@@ -497,16 +571,22 @@ impl App {
 
     fn update_controls(&self) {
         let state = self.state.borrow();
-        self.refresh.set_enabled(!state.reading());
-        self.receive.set_enabled(state.can_receive());
-        self.edit.set_enabled(state.can_edit());
-        self.identity.set_sensitive(!state.reading());
-        self.sync.set_enabled(state.can_sync());
-        self.spinner.set_spinning(state.reading());
-        self.units
-            .set_sensitive(!state.reading() && state.snapshot.is_some());
+        let saving = self.saving.get();
+        let busy = state.reading() || saving;
+        let editable = state.can_edit() && !saving;
+        self.refresh.set_enabled(!busy);
+        self.receive.set_enabled(!saving && state.can_receive());
+        self.edit.set_enabled(editable);
+        if let Some(editor) = self.register.borrow().as_ref().and_then(Register::editor) {
+            editor.set_enabled(editable);
+        }
+        self.page.set_sensitive(!saving);
+        self.identity.set_sensitive(!busy);
+        self.sync.set_enabled(!saving && state.can_sync());
+        self.spinner.set_spinning(busy);
+        self.units.set_sensitive(!busy && state.snapshot.is_some());
         if let Some(sidebar) = self.split.sidebar() {
-            sidebar.set_sensitive(!state.reading());
+            sidebar.set_sensitive(!busy);
         }
         if let Some(error) = &state.error {
             let title = failure::title(error, "Could not read the wallet");
@@ -545,7 +625,7 @@ impl App {
         });
     }
 
-    fn render(&self) {
+    fn render(self: &Rc<Self>) {
         let state = self.state.borrow();
         let Some(snapshot) = &state.snapshot else {
             if let Some(error) = &state.error {
@@ -662,6 +742,17 @@ impl App {
                 page
             }
         };
+        if let Some(editor) = self.register.borrow().as_ref().and_then(Register::editor)
+            && let Some(portfolio) = state.active()
+        {
+            let scope = portfolio.into();
+            let weak = Rc::downgrade(self);
+            editor.connect(self.client.clone(), move |edit| {
+                if let Some(app) = weak.upgrade() {
+                    app.save(scope, edit);
+                }
+            });
+        }
         self.page.set_child(Some(&page));
         drop(state);
         self.units.set_active(unit as u32);

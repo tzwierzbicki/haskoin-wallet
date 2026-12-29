@@ -95,10 +95,10 @@ three prototypes use invented data and never run `hw`.
 - If following a link selects the right row but hides details in a narrow
   window, wait for the table's first nonzero width as in `Register::inspect`.
   The first allocation applies the breakpoint that closes the sidebar.
-- If the inspector changes width with the selected row, check the horizontal
-  policy of its scrolled window. `Never` passes the minimum width of the
-  contents to the split view, even above its maximum. Use `Automatic` and
-  wrap the fields inside the inspector.
+- An inspector wider than the split view maximum needs horizontal policy
+  `Automatic` and wrapped fields. `Never` passes on the contents’ minimum width.
+- A list inside the scrolling inspector may show just one row despite
+  `propagate_natural_height`. Set `min_content_height` as in `edit/suggestions.rs`.
 - A stray hyphen in a wrapped identifier can come from Pango. Disable
   automatic hyphens as in `wrapped` in the ledger inspector. The label
   text and the clipboard can both be correct while the display is wrong.

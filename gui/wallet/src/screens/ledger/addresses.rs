@@ -9,9 +9,10 @@ use gtk::{
     glib,
 };
 use hw_client::{Address, Network};
-use std::sync::Arc;
+use std::{rc::Rc, sync::Arc};
 
 pub struct Register {
+    pub edits: Rc<crate::screens::edit::Inline>,
     sheet: Sheet,
     chain: adw::ToggleGroup,
     usage: gtk::DropDown,
@@ -77,6 +78,7 @@ pub fn view(
     }
     let table = columns(&rows, &selection, unit, holdings.synced, &chain);
     let currency = format::unit_name(&holdings.network, unit);
+    let edits = crate::screens::edit::Inline::new(&holdings.network);
     let inspector = inspector::listing(
         &selection,
         rows.clone(),
@@ -84,7 +86,10 @@ pub fn view(
         currency,
         &toolbar.close,
         ("Address details", "Select an address to see its details."),
-        inspector::address_details,
+        {
+            let edits = edits.clone();
+            move |row, amounts| inspector::address_details(row, amounts, &edits)
+        },
     );
     let content = gtk::Box::new(Vertical, 0);
     content.append(&toolbar.bar);
@@ -111,17 +116,22 @@ pub fn view(
         search,
         focus: toolbar.close.clone().upcast(),
     };
-    sheet.connect(&toolbar, old);
-    (
-        view.upcast(),
-        Register {
-            sheet,
-            chain,
-            usage,
-            network: holdings.network.clone(),
-            rows,
-        },
-    )
+    sheet.connect(&toolbar, old, Some(&edits));
+    let register = Register {
+        edits,
+        sheet,
+        chain,
+        usage,
+        network: holdings.network.clone(),
+        rows,
+    };
+    if let Some(previous) = previous
+        && let Some((old, new)) = previous.selected().zip(register.selected())
+        && old.address == new.address
+    {
+        register.sheet.reopen(&previous.sheet);
+    }
+    (view.upcast(), register)
 }
 
 pub(super) fn path(a: &Address) -> String {
