@@ -45,22 +45,79 @@ async fn an_unconfirmed_deletion_refreshes_without_a_second_attempt() {
     assert!(!submit.is_visible());
 }
 
+// Enter should rename once and keep the same tag open when it moves to the second row.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn the_details_follow_a_renamed_tag_after_sorting() {
+    let wallet = Wallet::open("win.tags").await;
+    let entry = wallet.rename_tag().await;
+    assert_eq!(entry.text(), "sales");
+    entry.set_text("wages");
+    entry.emit_activate();
+    entry.emit_activate();
+    wallet.ready().await;
+    assert_eq!(wallet.calls().matches("renametag ").count(), 1);
+    assert!(wallet.calls().contains("renametag --json -- sales wages\n"));
+    assert_eq!(wallet.detail_name().await, "wages");
+    assert!(
+        !labels(&wallet.window)
+            .iter()
+            .any(|s| s.contains("Could not confirm"))
+    );
+}
+
+// Enter should do nothing until the draft is a valid, distinct tag name.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn blank_invalid_and_case_only_tag_names_cannot_be_saved() {
+    let wallet = Wallet::open("win.tags").await;
+    let entry = wallet.rename_tag().await;
+    let save = Wallet::icon(&entry.parent().unwrap(), "Save tag name");
+    for name in ["sales", "", "two words", "SALES"] {
+        entry.set_text(name);
+        assert!(!save.is_sensitive());
+        entry.emit_activate();
+    }
+    entry.set_text("sales-2");
+    assert!(save.is_sensitive());
+    assert!(entry.is_mapped());
+    assert!(!wallet.calls().contains("renametag "));
+}
+
+// The colour should stay beside the draft and Cancel should restore the name without a write.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn cancelling_a_tag_rename_keeps_the_original_tag() {
+    let wallet = Wallet::open("win.tags").await;
+    wallet.set_tags(&support::TAGS.replacen("\"color\": null", "\"color\": \"green\"", 1));
+    WidgetExt::activate_action(&wallet.window, "win.refresh", None).unwrap();
+    wallet.ready().await;
+    let entry = wallet.rename_tag().await;
+    entry.set_text("wages");
+    let dot = gtk::EntryIconPosition::Primary;
+    assert!(entry.icon_paintable(dot).is_some());
+    assert_eq!(entry.icon_tooltip_text(dot).as_deref(), Some("green"));
+    Wallet::icon(&entry.parent().unwrap(), "Cancel").emit_clicked();
+    assert_eq!(wallet.detail_name().await, "sales");
+    assert!(!wallet.calls().contains("renametag "));
+}
+
 // A refused rename leaves the old name visible and shows hw's literal explanation.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
 async fn a_refused_rename_keeps_the_original_tag() {
     let wallet = Wallet::open("win.tags").await;
-    let form = wallet.form("rename-tag").await;
-    widgets::<gtk::Entry>(&form)[0].set_text("utilities");
-    Wallet::button(&form, "Rename").emit_clicked();
-    wait_for(|| labels(&form).iter().any(|s| s == "Change refused")).await;
+    let entry = wallet.rename_tag().await;
+    entry.set_text("utilities");
+    Wallet::icon(&entry.parent().unwrap(), "Save tag name").emit_clicked();
     wallet.ready().await;
+    assert_eq!(wallet.detail_name().await, "sales");
+    assert!(wallet.window.visible_dialog().is_none());
     assert!(
-        labels(&form)
+        labels(&wallet.window)
             .iter()
-            .any(|s| s == "Tag <utilities> already exists.")
+            .any(|s| s == "Change refused. Tag <utilities> already exists.")
     );
-    assert!(labels(&wallet.window).iter().any(|s| s == "sales"));
 }
 
 // Each colour name should have its ledger dot, with a hollow circle for None.

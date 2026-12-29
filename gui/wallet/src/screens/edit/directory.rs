@@ -99,18 +99,6 @@ impl Form {
         let tag = row.name.clone();
         let form = match action {
             "color-tag" => Self::colour(Some(row), tags),
-            "rename-tag" => {
-                let name = gtk::Entry::new();
-                tag::entry_dot(&name, row.color.as_deref());
-                let input = name.clone();
-                let form = Self::new("Rename tag", "Rename", move || Edit::RenameTag {
-                    tag,
-                    name: input.text().into(),
-                });
-                form.field("New name", &name);
-                form.require(&name);
-                form
-            }
             "delete-tag" => {
                 let form = Self::new("Delete tag?", "Delete tag", move || Edit::DeleteTag { tag });
                 form.destructive();

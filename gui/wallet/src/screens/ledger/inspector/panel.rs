@@ -34,9 +34,8 @@ impl Content {
             self.footer.remove(&row);
         }
         self.footer.set_visible(!details.edits.is_empty());
-        // Four tag settings need two aligned pairs.
-        let columns = if details.edits.len() > 3 { 2 } else { 3 };
-        for edits in details.edits.chunks(columns) {
+        // Leave deletion below the colour and lock controls.
+        for edits in details.edits.chunks(2) {
             let row = gtk::Box::new(Horizontal, 8);
             row.set_homogeneous(edits.len() == 2);
             for &(label, edit) in edits {

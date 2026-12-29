@@ -53,6 +53,9 @@ case "$*" in
     'renametag --json -- sales utilities')
         echo '{"type":"error","error":"Tag <utilities> already exists."}'
         exit 1;;
+    'renametag --json -- sales wages')
+        echo '{"type":"tags","tags":[{"addresses":0,"color":null,"contacts":1,"lockscoins":false,"name":"utilities","txs":0},{"addresses":1,"color":null,"contacts":0,"lockscoins":false,"name":"wages","txs":0}]}' > tags
+        echo '{"type":"tagrenamed","from":"sales","tag":{"addresses":1,"color":null,"contacts":0,"lockscoins":false,"name":"wages","txs":0}}';;
     *) exit 91;;
 esac"#,
         );
@@ -101,6 +104,28 @@ esac"#,
         assert!(self.window.visible_dialog().is_none());
         assert!(!self.calls().contains("untag "));
         Self::button(pane, "Remove tag")
+    }
+
+    pub async fn rename_tag(&self) -> gtk::Entry {
+        let pane = self.inspector().await;
+        let header = widgets::<gtk::Box>(&pane)
+            .into_iter()
+            .find(|b| b.has_css_class("ledger-inspector-hero"))
+            .unwrap();
+        Self::icon(&header, "Rename tag").emit_clicked();
+        assert!(self.window.visible_dialog().is_none());
+        let entry = widgets::<gtk::Entry>(&header).remove(0);
+        wait_for(|| entry.is_mapped()).await;
+        entry
+    }
+
+    pub async fn detail_name(&self) -> gtk::glib::GString {
+        let name = widgets::<gtk::Label>(&self.window)
+            .into_iter()
+            .find(|l| l.has_css_class("ledger-inspector-description"))
+            .unwrap();
+        wait_for(|| name.is_mapped()).await;
+        name.text()
     }
 
     pub async fn form(&self, action: &str) -> gtk::Widget {

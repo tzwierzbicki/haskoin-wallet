@@ -4,18 +4,33 @@
 use super::{
     Row, Sheet, Toolbar, edit_button, filters, footer, format, inspector, label, panes, table,
 };
+use crate::screens::edit::Inline;
 use adw::prelude::*;
 use gtk::{
     Orientation::{Horizontal, Vertical},
     glib,
 };
 use hw_client::{ContactEntry, Portfolio, TagUsage};
-use std::sync::Arc;
+use std::{rc::Rc, sync::Arc};
 
 pub struct Register<T> {
     sheet: Sheet,
     mode: gtk::DropDown,
     rows: Arc<[T]>,
+    pub edits: Rc<Inline>,
+    renamed: Option<T>,
+}
+
+impl Register<TagUsage> {
+    // The tag name is the selection key. Change it only after hw confirms the rename.
+    pub fn follow_rename(&mut self, from: &str, name: String) {
+        if let Some(tag) = self.selected().filter(|tag| tag.name == from) {
+            self.renamed = Some(TagUsage {
+                name,
+                ..tag.clone()
+            });
+        }
+    }
 }
 
 impl<T> Register<T> {
@@ -44,7 +59,7 @@ pub trait Entry: Sized + 'static {
     fn search(&self) -> String;
     fn matches(mode: u32, row: &Self) -> bool;
     fn columns(table: &gtk::ColumnView, rows: &Arc<[Self]>);
-    fn details(&self, portfolio: Option<&Portfolio>) -> inspector::Details;
+    fn details(&self, portfolio: Option<&Portfolio>, edits: &Rc<Inline>) -> inspector::Details;
 }
 
 pub fn view<T: Entry>(
@@ -80,21 +95,29 @@ pub fn view<T: Entry>(
         T::matches,
     );
     let selection = gtk::SingleSelection::new(Some(model.clone()));
-    if let Some(old) = previous.as_ref().and_then(Register::selected)
+    let mut restored = false;
+    if let Some(old) = previous
+        .as_ref()
+        .and_then(|list| list.renamed.as_ref().or_else(|| list.selected()))
         && let Some(pos) =
             (0..model.n_items()).find(|&i| rows[table::row_index(&model, i)].same_record(old))
     {
         selection.set_selected(pos);
+        restored = true;
     }
     let table = table::new_table(&selection);
     T::columns(&table, &rows);
     let portfolio = portfolio.cloned();
+    let edits = Rc::new(Inline::default());
     let inspector = inspector::selected(
         &selection,
         rows.clone(),
         &toolbar.close,
         (T::DETAILS, "Select a row to see its details."),
-        move |row| row.details(portfolio.as_ref()),
+        {
+            let edits = edits.clone();
+            move |row| row.details(portfolio.as_ref(), &edits)
+        },
     );
     let bar = gtk::Box::new(Horizontal, 8);
     bar.add_css_class("ledger-filters");
@@ -131,8 +154,20 @@ pub fn view<T: Entry>(
         search,
         focus: toolbar.close.clone().upcast(),
     };
-    sheet.connect(&toolbar, old, None);
-    (view.upcast(), Register { sheet, mode, rows })
+    sheet.connect(&toolbar, old, Some(&edits));
+    if restored && let Some(old) = old {
+        sheet.reopen(old);
+    }
+    (
+        view.upcast(),
+        Register {
+            sheet,
+            mode,
+            rows,
+            edits,
+            renamed: None,
+        },
+    )
 }
 
 fn text(label: &gtk::Label, value: &str) {
@@ -212,7 +247,7 @@ impl Entry for ContactEntry {
         );
     }
 
-    fn details(&self, portfolio: Option<&Portfolio>) -> inspector::Details {
+    fn details(&self, portfolio: Option<&Portfolio>, _edits: &Rc<Inline>) -> inspector::Details {
         inspector::directory::contact(self, portfolio)
     }
 }
@@ -228,7 +263,7 @@ impl Entry for TagUsage {
     const CREATE: (&'static str, &'static str) = ("Set up tag", "new-tag");
 
     fn same_record(&self, other: &Self) -> bool {
-        self.name == other.name
+        self.name.eq_ignore_ascii_case(&other.name)
     }
 
     fn search(&self) -> String {
@@ -285,8 +320,8 @@ impl Entry for TagUsage {
         table::align_amount_headers(table, 3);
     }
 
-    fn details(&self, portfolio: Option<&Portfolio>) -> inspector::Details {
-        inspector::directory::tag(self, portfolio)
+    fn details(&self, portfolio: Option<&Portfolio>, edits: &Rc<Inline>) -> inspector::Details {
+        inspector::directory::tag(self, portfolio, edits)
     }
 }
 

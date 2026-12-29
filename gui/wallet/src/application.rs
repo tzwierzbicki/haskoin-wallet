@@ -40,6 +40,7 @@ enum Register {
 impl Register {
     fn editor(&self) -> Option<&Rc<screens::edit::Inline>> {
         match self {
+            Self::Tags(list) => Some(&list.edits),
             Self::Addresses(list) => Some(&list.edits),
             Self::Transactions(list) => Some(&list.edits),
             _ => None,
@@ -505,7 +506,7 @@ impl App {
         self.notice.append(&dismiss);
     }
 
-    fn save(self: &Rc<Self>, scope: hw_client::PortfolioScope, edit: hw_client::Edit) {
+    fn save(self: &Rc<Self>, scope: Option<hw_client::PortfolioScope>, edit: hw_client::Edit) {
         if self.saving.get() || !self.state.borrow().can_edit() {
             return;
         }
@@ -514,10 +515,15 @@ impl App {
         self.update_controls();
         let app = self.clone();
         glib::spawn_future_local(async move {
-            let result = screens::edit::write(app.client.clone(), Some(scope), edit).await;
-            if let Some((title, message)) = result {
+            let result = screens::edit::write(app.client.clone(), scope, edit).await;
+            if let Some((title, message)) = result.notice {
                 app.notice_text.set_text(&format!("{title}. {message}"));
                 app.notice.set_visible(true);
+            }
+            if let Some(hw_client::Edit::RenameTag { tag, name }) = result.saved
+                && let Some(Register::Tags(list)) = app.register.borrow_mut().as_mut()
+            {
+                list.follow_rename(&tag, name);
             }
             app.saving.set(false);
             app.dispatch(Message::Refresh);
@@ -742,10 +748,13 @@ impl App {
                 page
             }
         };
-        if let Some(editor) = self.register.borrow().as_ref().and_then(Register::editor)
-            && let Some(portfolio) = state.active()
+        if let Some(register) = self.register.borrow().as_ref()
+            && let Some(editor) = register.editor()
         {
-            let scope = portfolio.into();
+            let scope = match register {
+                Register::Tags(_) => None,
+                _ => state.active().map(Into::into),
+            };
             let weak = Rc::downgrade(self);
             editor.connect(self.client.clone(), move |edit| {
                 if let Some(app) = weak.upgrade() {

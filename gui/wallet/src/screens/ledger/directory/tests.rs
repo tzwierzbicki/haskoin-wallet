@@ -4,10 +4,10 @@ use crate::test_support::{
 };
 use adw::prelude::*;
 
-// Tag edits should line up in two equal columns below the usage and activity details.
+// Colour and locking should share the footer's first row, with deletion below them.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
-fn tag_edits_form_two_aligned_rows_below_the_details() {
+fn the_tag_footer_keeps_deletion_separate_from_colour_and_locking() {
     let (page, register) = view(tags().into(), Some(&directory_portfolio()), None);
     let window = adw::Window::builder()
         .content(&page)
@@ -20,15 +20,13 @@ fn tag_edits_form_two_aligned_rows_below_the_details() {
     let body = widgets::<gtk::ScrolledWindow>(&pane)[0]
         .compute_bounds(&pane)
         .unwrap();
-    let [rename, colour, lock, delete] = ["Rename tag", "Set colour", "Lock coins", "Delete tag"]
+    let [colour, lock, delete] = ["Set colour", "Lock coins", "Delete tag"]
         .map(|name| Wallet::button(&pane, name).compute_bounds(&pane).unwrap());
-    assert!(body.y() + body.height() <= rename.y());
-    assert!(rename.y() + rename.height() < lock.y());
-    assert_eq!(rename.y() - colour.y(), 0.);
-    assert_eq!(lock.y() - delete.y(), 0.);
-    assert_eq!(rename.x() - lock.x(), 0.);
+    assert!(body.y() + body.height() <= colour.y());
+    assert_eq!(colour.y() - lock.y(), 0.);
+    assert_eq!(colour.width() - lock.width(), 0.);
+    assert!(lock.y() + lock.height() < delete.y());
     assert_eq!(colour.x() - delete.x(), 0.);
-    assert_eq!(rename.width() - colour.width(), 0.);
     window.close();
 }
 

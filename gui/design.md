@@ -141,7 +141,9 @@ occur after a commit or after a pending transaction was sent again.
 ## Record edits
 
 The [inline editor](wallet/src/screens/edit/inline.rs) belongs to one
-address or transaction register. Its write callback captures the portfolio.
+register. The [pencil](wallet/src/screens/edit/inline/name.rs) edits an
+address or transaction label in the selected portfolio, or a shared tag
+name even when no portfolio exists.
 Each selection builds controls for that exact record and discards any
 previous draft. Closing the panel or leaving Summary cancels the draft.
 Escape cancels the open edit before it closes the inspector. Only the
@@ -312,6 +314,8 @@ setting as supplied. A directory read requires no transaction history.
 The [directory views](wallet/src/screens/ledger/directory.rs) share the
 register, keyboard controls and inspector layout with the network lists.
 Restore the selected contact by network and address, and a tag by name.
+After a confirmed rename, follow the new name through sorting. If a filter
+hides it, keep the narrow inspector closed to avoid showing a different tag.
 Offer activity links only for synced networks of the selected portfolio.
 Read the requested ledger afresh and check the selected portfolio as for
 an overview link. A contact link matches a full address in the contact

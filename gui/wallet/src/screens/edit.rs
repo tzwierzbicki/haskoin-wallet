@@ -20,6 +20,9 @@ use hw_client::{Client, Edit, PortfolioScope};
 pub use inline::Inline;
 use std::cell::Cell;
 
+const TAG_RULES: &str =
+    "Start with a letter a–z or a digit. Use up to 32 letters, digits, dashes or underscores.";
+
 pub struct Form {
     title: &'static str,
     subtitle: String,
@@ -163,7 +166,7 @@ impl Form {
                     submit.set_visible(false);
                     scroll.set_sensitive(true);
                     cancel.grab_focus();
-                    match result {
+                    match result.notice {
                         None => {
                             dialog.close();
                         }
@@ -176,25 +179,36 @@ impl Form {
     }
 }
 
-/// Return a notice only when the user needs to review the result. A lost
-/// reply is never evidence that a write failed, so callers always refresh.
-pub async fn write(
-    client: Client,
-    scope: Option<PortfolioScope>,
-    edit: Edit,
-) -> Option<(&'static str, String)> {
-    match gio::spawn_blocking(move || client.edit(scope, &edit)).await {
-        Ok(Ok(notice)) if notice.is_empty() => None,
-        Ok(Ok(notice)) => Some(("Changes saved", notice)),
+/// A confirmed edit may still carry a notice. A lost reply is never
+/// evidence that a write failed, so callers always refresh.
+pub struct Outcome {
+    pub saved: Option<Edit>,
+    pub notice: Option<(&'static str, String)>,
+}
+
+pub async fn write(client: Client, scope: Option<PortfolioScope>, edit: Edit) -> Outcome {
+    let result =
+        gio::spawn_blocking(move || client.edit(scope, &edit).map(|notice| (edit, notice))).await;
+    let warning = match result {
+        Ok(Ok((edit, notice))) => {
+            return Outcome {
+                saved: Some(edit),
+                notice: (!notice.is_empty()).then_some(("Changes saved", notice)),
+            };
+        }
         Ok(Err(error)) if error.edit_refused() => {
             let problem = Problem::from(error);
-            Some((failure::title(&problem, "Change refused"), problem.detail()))
+            (failure::title(&problem, "Change refused"), problem.detail())
         }
-        _ => Some((
+        _ => (
             "Could not confirm the change",
             "The change may have been saved. Check the refreshed records before trying again."
                 .into(),
-        )),
+        ),
+    };
+    Outcome {
+        saved: None,
+        notice: Some(warning),
     }
 }
 

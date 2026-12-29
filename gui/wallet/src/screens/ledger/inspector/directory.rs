@@ -1,10 +1,11 @@
 //! Keep database-wide usage separate from the active portfolio's activity.
 
 use super::{Details, field, identifier, section, tags, wrapped};
-use crate::format::network_name;
+use crate::{format::network_name, screens::edit::Inline};
 use adw::prelude::*;
 use gtk::Orientation::Vertical;
 use hw_client::{ContactEntry, Portfolio, TagUsage};
+use std::rc::Rc;
 
 pub fn contact(c: &ContactEntry, portfolio: Option<&Portfolio>) -> Details {
     let body = gtk::Box::new(Vertical, 0);
@@ -50,13 +51,13 @@ pub fn contact(c: &ContactEntry, portfolio: Option<&Portfolio>) -> Details {
     }
 }
 
-pub fn tag(t: &TagUsage, portfolio: Option<&Portfolio>) -> Details {
+pub fn tag(t: &TagUsage, portfolio: Option<&Portfolio>, edits: &Rc<Inline>) -> Details {
     let body = gtk::Box::new(Vertical, 0);
     let hero = section("");
     hero.add_css_class("ledger-inspector-hero");
     let name = super::super::tag::name_row("ledger-inspector-description", None);
     super::super::tag::bind_name(&name, t, true);
-    hero.append(&name);
+    hero.append(&edits.tag_name(&name, t));
     hero.append(&field("Colour", t.color.as_deref().unwrap_or("None")));
     hero.append(&field(
         "Locks coins",
@@ -75,7 +76,6 @@ pub fn tag(t: &TagUsage, portfolio: Option<&Portfolio>) -> Details {
         ("Lock coins", "lock-tag")
     };
     let edits = vec![
-        ("Rename tag", "rename-tag"),
         ("Set colour", "color-tag"),
         lock,
         ("Delete tag", "delete-tag"),

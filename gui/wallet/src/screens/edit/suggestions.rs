@@ -186,7 +186,7 @@ impl Search {
         let feedback = if attached.is_some() {
             "This tag is already attached."
         } else if !name.is_empty() && !valid {
-            "Start with a letter a–z or a digit. Use up to 32 letters, digits, dashes or underscores."
+            super::TAG_RULES
         } else if loading {
             "Loading tags…"
         } else if matches!(*directory, Directory::Unavailable) {

@@ -307,9 +307,10 @@ lists include a search field. Check the name and colour before saving.
   unavailable because `hw` can apply that edit to a wallet address instead.
 - In **Tags**, select **Set up tag** to create a tag or set its colour.
   Choosing an existing tag loads its current colour. The hollow circle
-  means **None** and removes any existing colour. You can rename a tag
-  or change its colour in its details. **Delete tag** removes
-  it from all records and removes its coin locks.
+  means **None** and removes any existing colour. To rename a tag, select
+  the pencil beside its name at the top of **Details**. Press Enter or
+  select the checkmark to rename it everywhere. Tag names ignore case.
+  **Delete tag** removes it from all records and removes its coin locks.
 
 ### Lock or unlock coins
 
