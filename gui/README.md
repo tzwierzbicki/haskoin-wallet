@@ -18,7 +18,8 @@ requires no Haskell toolchain.
 
 The app starts `hw` from `PATH` with the environment it inherits. Use a
 matching build of `hw` with [portfolio options](../docs/scripts.md#the-portfolio-a-program-names),
-`sync --json --events` and `lastsync` in `portfolios --json`. Start with a fresh, isolated test home. This build
+`label --contact`, `sync --json --events` and `lastsync` in `portfolios --json`.
+Start with a fresh, isolated test home. This build
 changed the database format to save the time of each successful sync.
 Use only synthetic portfolios during development. The GUI reads local
 data through the usual CLI commands. Normal startup work in `hw` still
@@ -312,10 +313,12 @@ arrow beside the tag field. Choose an existing name or type one. Long
 lists include a search field. Check the name and colour before saving.
 
 - In **Contacts**, select **New contact** and choose the network. Enter
-  the address and optionally a label and a tag. **Delete contact** removes
-  the address book entry, including its tags. A wallet that holds the
-  address keeps it. Editing an existing contact's label or tags is
-  unavailable because `hw` can apply that edit to a wallet address instead.
+  the address and optionally a label and a tag. To change the label, select
+  the pencil at the top of **Contact details**. Press Enter to save or
+  save an empty field to clear the label. This changes only the contact
+  on the selected network, even if a wallet holds the address. Existing
+  contact tags are read-only. **Delete contact** removes the address book
+  entry and its tags. A wallet that holds the address keeps it.
 - In **Tags**, select **Set up tag** to create a tag or set its colour.
   Choosing an existing tag loads its current colour. In **Details**,
   select a dot in the **Colour** row to change it immediately. The ring

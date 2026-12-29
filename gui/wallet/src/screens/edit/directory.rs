@@ -1,5 +1,5 @@
-//! Contacts and tag settings belong to the whole database. Never use
-//! `label` or `tag ADDRESS` for a contact. A wallet may now hold it.
+//! Contacts and tag settings belong to the whole database. Only an
+//! explicit address book command can safely edit a contact.
 
 use super::{COLOURS, Form, selected, wrapped};
 use crate::{
@@ -9,6 +9,9 @@ use crate::{
 use adw::prelude::*;
 use gtk::glib::{self, Unichar, UnicodeType};
 use hw_client::{ContactEntry, Edit, TagUsage};
+
+pub(super) const LABEL_RULES: &str =
+    "Remove hidden characters or spaces at either end of the label.";
 
 impl Form {
     pub fn new_contact(networks: &[String]) -> Option<Self> {
@@ -39,10 +42,7 @@ impl Form {
         form.picker = Some(form.tag_field("Tag (optional)", &tag));
         // newcontact parses its label before it can return a JSON refusal.
         // Catch invisible formatting characters here while the text is editable.
-        let warning = wrapped(
-            "Remove hidden characters or spaces at either end of the label.",
-            "error",
-        );
+        let warning = wrapped(LABEL_RULES, "error");
         warning.set_visible(false);
         form.fields.append(&warning);
         form.submit.set_sensitive(false);
@@ -201,7 +201,7 @@ fn colour_factory(menu: Option<&gtk::DropDown>) -> gtk::SignalListItemFactory {
 }
 
 // hw allows both joiners in ordinary text. See checkTypedText and isHidden.
-fn valid_label(text: &str) -> bool {
+pub(super) fn valid_label(text: &str) -> bool {
     text.trim() == text
         && text.chars().all(|c| match c.unicode_type() {
             UnicodeType::Format => matches!(c, '\u{200c}' | '\u{200d}'),

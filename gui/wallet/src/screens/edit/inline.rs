@@ -11,7 +11,7 @@ use gtk::{
     Orientation::{Horizontal, Vertical},
     gio, glib,
 };
-use hw_client::{Client, Coin, Edit, Record, Tag, TagUsage};
+use hw_client::{Client, Coin, ContactEntry, Edit, Record, Tag, TagUsage};
 use name::Name;
 use settings::Settings;
 use std::{
@@ -101,6 +101,14 @@ impl Inline {
         (self.install(title, name, Controls::Tags(chips)), controls)
     }
 
+    pub fn contact_label(self: &Rc<Self>, title: &gtk::Label, contact: &ContactEntry) -> gtk::Box {
+        let name = Name::Contact {
+            network: contact.network.clone(),
+            address: contact.address.clone(),
+        };
+        self.install(title, Some((&contact.label, name)), Controls::LabelOnly)
+    }
+
     pub fn tag_settings(self: &Rc<Self>, title: &gtk::Box, tag: &TagUsage) -> (gtk::Box, gtk::Box) {
         let name = Name::Tag {
             color: tag.color.clone(),
@@ -171,6 +179,7 @@ impl Inline {
 }
 
 enum Controls {
+    LabelOnly,
     Tags(Rc<TagFields>),
     Settings(Settings),
 }
@@ -195,6 +204,7 @@ impl Fields {
             name.pencil.set_sensitive(enabled);
         }
         match &self.controls {
+            Controls::LabelOnly => (),
             Controls::Tags(tags) => tags.chips.set_sensitive(enabled),
             Controls::Settings(settings) => settings.body.set_sensitive(
                 enabled
@@ -219,6 +229,7 @@ impl Fields {
             return Some(name.pencil.clone().upcast());
         }
         match &self.controls {
+            Controls::LabelOnly => None,
             Controls::Tags(tags) => tags.cancel().map(Cast::upcast),
             Controls::Settings(settings) => settings.cancel(),
         }

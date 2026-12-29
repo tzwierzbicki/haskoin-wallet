@@ -41,6 +41,7 @@ enum Register {
 impl Register {
     fn editor(&self) -> Option<&Rc<screens::edit::Inline>> {
         match self {
+            Self::Contacts(list) => Some(&list.edits),
             Self::Tags(list) => Some(&list.edits),
             Self::Addresses(list) => Some(&list.edits),
             Self::Coins(list) => Some(&list.edits),
@@ -766,7 +767,7 @@ impl App {
             && let Some(editor) = register.editor()
         {
             let scope = match register {
-                Register::Tags(_) => None,
+                Register::Contacts(_) | Register::Tags(_) => None,
                 _ => state.active().map(Into::into),
             };
             let weak = Rc::downgrade(self);

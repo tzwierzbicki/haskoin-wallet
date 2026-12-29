@@ -247,8 +247,8 @@ impl Entry for ContactEntry {
         );
     }
 
-    fn details(&self, portfolio: Option<&Portfolio>, _edits: &Rc<Inline>) -> inspector::Details {
-        inspector::directory::contact(self, portfolio)
+    fn details(&self, portfolio: Option<&Portfolio>, edits: &Rc<Inline>) -> inspector::Details {
+        inspector::directory::contact(self, portfolio, edits)
     }
 }
 

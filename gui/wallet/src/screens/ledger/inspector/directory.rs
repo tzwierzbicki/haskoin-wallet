@@ -7,13 +7,16 @@ use gtk::Orientation::Vertical;
 use hw_client::{ContactEntry, Portfolio, TagUsage};
 use std::rc::Rc;
 
-pub fn contact(c: &ContactEntry, portfolio: Option<&Portfolio>) -> Details {
+pub fn contact(c: &ContactEntry, portfolio: Option<&Portfolio>, edits: &Rc<Inline>) -> Details {
     let body = gtk::Box::new(Vertical, 0);
     let hero = section("");
     hero.add_css_class("ledger-inspector-hero");
-    if !c.label.is_empty() {
-        hero.append(&wrapped(&c.label, "ledger-inspector-description"));
-    }
+    let title = if c.label.is_empty() {
+        wrapped("Add label", "inspector-note")
+    } else {
+        wrapped(&c.label, "ledger-inspector-description")
+    };
+    hero.append(&edits.contact_label(&title, c));
     hero.append(&identifier("Address", &c.address));
     body.append(&hero);
     if !c.tags.is_empty() {

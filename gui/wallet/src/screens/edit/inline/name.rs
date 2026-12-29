@@ -1,6 +1,7 @@
 //! The pencil replaces the heading until the user saves or cancels.
 
 use super::{Inline, icon, tag, wrapped};
+use crate::screens::edit::directory::{LABEL_RULES, valid_label};
 use adw::prelude::*;
 use gtk::{
     Orientation::{Horizontal, Vertical},
@@ -12,6 +13,7 @@ use std::rc::Rc;
 #[derive(Clone)]
 pub(super) enum Name {
     Label(Record),
+    Contact { network: String, address: String },
     Tag { color: Option<String> },
 }
 
@@ -22,6 +24,7 @@ impl Name {
                 "Applies across portfolios and networks. Leave blank to clear."
             }
             Self::Label(_) => "Leave blank to clear the label.",
+            Self::Contact { .. } => "Changes only this contact. Leave blank to clear the label.",
             Self::Tag { .. } => "Renames this tag everywhere it is used.",
         }
     }
@@ -30,6 +33,11 @@ impl Name {
         match self {
             Self::Label(record) => Edit::Label {
                 record: record.clone(),
+                label: value,
+            },
+            Self::Contact { network, address } => Edit::ContactLabel {
+                network: network.clone(),
+                address: address.clone(),
                 label: value,
             },
             Self::Tag { .. } => Edit::RenameTag {
@@ -47,7 +55,7 @@ impl Name {
         title: &gtk::Box,
     ) -> gtk::Button {
         let tooltip = match self {
-            Self::Label(_) => "Edit label",
+            Self::Label(_) | Self::Contact { .. } => "Edit label",
             Self::Tag { .. } => "Rename tag",
         };
         let pencil = icon("document-edit-symbolic", tooltip);
@@ -74,7 +82,7 @@ impl Name {
 
     fn form(&self, edits: &Rc<Inline>, text: &str) -> (gtk::Box, gtk::Entry) {
         let (caption, action) = match self {
-            Self::Label(_) => ("Label", "Save label"),
+            Self::Label(_) | Self::Contact { .. } => ("Label", "Save label"),
             Self::Tag { .. } => ("Tag name", "Save tag name"),
         };
         let input = gtk::Entry::builder()
@@ -94,6 +102,7 @@ impl Name {
         let note = wrapped(self.hint(), "inspector-note");
         let original = text.to_owned();
         let is_tag = matches!(self, Self::Tag { .. });
+        let is_contact = matches!(self, Self::Contact { .. });
         let hint = self.hint();
         input.connect_changed(glib::clone!(
             #[weak]
@@ -110,7 +119,11 @@ impl Name {
                         crate::screens::edit::TAG_RULES
                     });
                     save.set_sensitive(valid && !value.eq_ignore_ascii_case(&original));
+                } else if is_contact && !valid_label(&value) {
+                    note.set_text(LABEL_RULES);
+                    save.set_sensitive(false);
                 } else {
+                    note.set_text(hint);
                     save.set_sensitive(value.as_str() != original);
                 }
             }

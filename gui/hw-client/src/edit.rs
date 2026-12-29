@@ -8,8 +8,8 @@ use crate::{
     wire::{HeldTransaction, Reply},
 };
 
-/// A wallet record from a scoped listing. Contact addresses must never go
-/// through label/tag, which would edit a wallet address if it became held.
+/// A wallet record from a scoped listing. Keep contacts out of this type
+/// so a wallet that acquires a contact address cannot receive its edits.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Record {
     Address {
@@ -46,6 +46,12 @@ pub enum Edit {
         address: String,
         label: String,
         tag: Option<String>,
+    },
+    /// Only the address book entry on this network, even for a held address.
+    ContactLabel {
+        network: String,
+        address: String,
+        label: String,
     },
     DeleteContact {
         network: String,
@@ -161,6 +167,18 @@ impl Client {
                     options.push(format!("--tag={tag}"));
                 }
                 ("newcontact", vec![address, label])
+            }
+            ContactLabel {
+                network,
+                address,
+                label,
+            } => {
+                if !plain_address(network, address) {
+                    return Err(Error::InvalidEdit);
+                }
+                options.push("--contact".into());
+                options.push(on_network(network)?);
+                ("label", vec![address, label])
             }
             DeleteContact { network, address } => {
                 if !plain_address(network, address) {
@@ -281,6 +299,17 @@ impl Edit {
                         _ => false,
                     }
             }
+            (
+                ContactLabel {
+                    network,
+                    address,
+                    label,
+                },
+                Reply::Contact {
+                    network: actual,
+                    contact,
+                },
+            ) => network == &actual && contact.address == *address && contact.label == *label,
             (
                 DeleteContact { network, address },
                 Reply::ContactDeleted {

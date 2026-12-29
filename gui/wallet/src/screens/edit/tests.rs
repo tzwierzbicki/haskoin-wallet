@@ -332,6 +332,59 @@ async fn locking_a_tag_preserves_the_pending_payment_notice() {
     );
 }
 
+// Enter should rename only the contact, once, and show the saved label after refresh.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn the_contact_pencil_saves_once_to_the_address_book() {
+    let wallet = Wallet::open("win.contacts").await;
+    let entry = wallet.edit_heading("Edit label").await;
+    assert_eq!(entry.text(), "Landlord");
+    entry.set_text("Rent office");
+    entry.emit_activate();
+    entry.emit_activate();
+    wallet.ready().await;
+    let calls = wallet.calls();
+    assert_eq!(calls.matches("label ").count(), 1);
+    assert!(calls.contains(
+        "label --contact --network=btc --json -- 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU Rent office\n"
+    ));
+    assert_eq!(calls.matches("contacts --json").count(), 2);
+    assert_eq!(wallet.detail_name().await, "Rent office");
+    assert!(
+        !labels(&wallet.window)
+            .iter()
+            .any(|s| s.contains("Could not confirm"))
+    );
+}
+
+// Saving a blank label should leave the contact and its tags in the details.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn clearing_a_contact_label_keeps_the_address_and_tags() {
+    let wallet = Wallet::open("win.contacts").await;
+    let entry = wallet.edit_heading("Edit label").await;
+    entry.set_text("");
+    let save = Wallet::icon(&entry.parent().unwrap(), "Save label");
+    assert!(save.is_sensitive());
+    save.emit_clicked();
+    wallet.ready().await;
+    let pane = wallet.visible_inspector().await;
+    let text = labels(&pane);
+    for expected in [
+        "Add label",
+        "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
+        "utilities",
+    ] {
+        assert!(text.iter().any(|s| s == expected), "{text:?}");
+    }
+    assert!(
+        !widgets::<gtk::Button>(&pane)
+            .iter()
+            .filter_map(|b| b.tooltip_text())
+            .any(|t| t == "Add tag" || t.starts_with("Remove tag "))
+    );
+}
+
 // Even a programmatic edit request cannot use an address editor for a contact.
 #[gtk::test]
 #[ignore = "requires an isolated display"]

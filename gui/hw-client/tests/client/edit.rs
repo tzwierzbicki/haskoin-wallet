@@ -181,6 +181,71 @@ fn a_new_contact_keeps_its_label_and_network_without_a_wallet() {
     assert_eq!(fake.client().edit(None, &edit).unwrap(), "");
 }
 
+const LABEL_CONTACT: &str = include_str!("../fixtures/label-contact.json");
+const LABEL_CONTACT_ARGS: &str =
+    "label --contact --network=btc --json -- 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj Old savings";
+
+// Even with a portfolio selected, rename only the contact and accept its existing tags.
+#[test]
+fn a_contact_label_never_targets_the_selected_wallet() {
+    let fake = FakeHw::serving(&[(LABEL_CONTACT_ARGS, LABEL_CONTACT, 0)]);
+    let edit = Edit::ContactLabel {
+        network: "btc".into(),
+        address: "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj".into(),
+        label: "Old savings".into(),
+    };
+    assert_eq!(fake.client().edit(Some(scope(1, 2)), &edit).unwrap(), "");
+}
+
+// A wallet address or a different network, contact or label cannot confirm a contact edit.
+#[test]
+fn a_mismatched_reply_never_confirms_a_contact_rename() {
+    let edit = Edit::ContactLabel {
+        network: "btc".into(),
+        address: "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj".into(),
+        label: "Old savings".into(),
+    };
+    for reply in [
+        RECEIVED.to_owned(),
+        LABEL_CONTACT.replace("\"btc\"", "\"btctest4\""),
+        LABEL_CONTACT.replace(
+            "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj",
+            "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
+        ),
+        LABEL_CONTACT.replace("Old savings", "Old label"),
+    ] {
+        let fake = FakeHw::serving(&[(LABEL_CONTACT_ARGS, &reply, 0)]);
+        assert!(matches!(
+            fake.client().edit(None, &edit),
+            Err(Error::InvalidResponse { command: "label" })
+        ));
+    }
+}
+
+// A missing contact must be refused once, with no fallback to ordinary label.
+#[test]
+fn a_deleted_contact_cannot_turn_a_rename_into_a_wallet_edit() {
+    let fake = FakeHw::new(
+        r#"
+printf '%s\n' "$*" >> "$0.calls"
+echo '{"type":"error","error":"The address book has no contact 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj. hw contacts lists them."}'
+exit 1"#,
+    );
+    let edit = Edit::ContactLabel {
+        network: "btc".into(),
+        address: "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj".into(),
+        label: "--help".into(),
+    };
+    assert!(matches!(
+        fake.client().edit(None, &edit),
+        Err(Error::Command { .. })
+    ));
+    assert_eq!(
+        std::fs::read_to_string(fake.directory.join("hw fixture.calls")).unwrap(),
+        "label --contact --network=btc --json -- 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj --help\n"
+    );
+}
+
 // Deleting a contact must use its exact address and network even with a selected wallet.
 #[test]
 fn confirmed_deletion_removes_only_the_contact() {

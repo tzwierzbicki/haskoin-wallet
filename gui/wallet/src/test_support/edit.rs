@@ -51,6 +51,11 @@ case "$*" in
         echo '{"type":"error","error":"Cannot remove <sales>."}'
         exit 1;;
     'contacts --json') cat contacts;;
+    'label --contact --network=btc --json -- 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU '*)
+        test "$#" = 7 || exit 90
+        case "$7" in 'Rent office'|'') ;; *) exit 90;; esac
+        sed -i "s/Landlord/$7/" contacts
+        printf '{"type":"contact","network":"btc","contact":{"address":"1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU","created":"2026-12-26T16:57:01Z","label":"%s","tags":[{"name":"utilities","color":null}]}}\n' "$7";;
     'tags --json') cat tags;;
     'tag --lock-coins --json -- sales')
         echo '{"type":"tags","tags":[{"addresses":1,"color":null,"contacts":0,"lockscoins":true,"name":"sales","txs":0}]}' > tags
@@ -178,12 +183,16 @@ esac"#,
     }
 
     pub async fn rename_tag(&self) -> gtk::Entry {
+        self.edit_heading("Rename tag").await
+    }
+
+    pub async fn edit_heading(&self, tooltip: &str) -> gtk::Entry {
         let pane = self.inspector().await;
         let header = widgets::<gtk::Box>(&pane)
             .into_iter()
             .find(|b| b.has_css_class("ledger-inspector-hero"))
             .unwrap();
-        Self::icon(&header, "Rename tag").emit_clicked();
+        Self::icon(&header, tooltip).emit_clicked();
         assert!(self.window.visible_dialog().is_none());
         let entry = widgets::<gtk::Entry>(&header).remove(0);
         wait_for(|| entry.is_mapped()).await;
@@ -219,6 +228,10 @@ esac"#,
             .unwrap();
         wait_for(|| details.is_mapped()).await;
         details.emit_clicked();
+        self.visible_inspector().await
+    }
+
+    pub async fn visible_inspector(&self) -> gtk::Widget {
         let inspector = widgets::<gtk::Box>(&self.window)
             .into_iter()
             .find(|b| b.has_css_class("ledger-inspector"))

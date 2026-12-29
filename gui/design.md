@@ -145,8 +145,8 @@ occur after a commit or after a pending transaction was sent again.
 
 The [inline editor](wallet/src/screens/edit/inline.rs) belongs to one
 register. The [pencil](wallet/src/screens/edit/inline/name.rs) edits an
-address or transaction label in the selected portfolio, or a shared tag
-name even when no portfolio exists.
+address or transaction label in the selected portfolio. It can also edit
+a contact label or a shared tag name without a portfolio.
 Each selection builds controls for that exact record and discards any
 previous draft. Closing the panel or leaving Summary cancels the draft.
 Escape cancels the open edit before it closes the inspector. Only the
@@ -173,10 +173,12 @@ selected portfolio and require the requested network among them.
 
 Tag settings and the address book use database-wide commands. Get the
 available networks for a new contact from `showconfig --host`, even with
-no portfolio. Only `newcontact` and `deletecontact` target contacts
-unambiguously. A wallet can acquire a contact address between reading
-the directory and running `label`, `tag` or `untag`. A separate ownership
-check cannot prevent that race.
+no portfolio. A wallet can acquire a contact address while the editor is
+open. Always use `label --contact` with the contact’s network and full
+address. Check both and the saved label in the reply. Never retry with
+ordinary `label`, which could change the wallet address. Existing contact
+tags stay read-only until `tag` and `untag` can target the address book
+unambiguously.
 
 The [inline suggestions](wallet/src/screens/edit/suggestions.rs) and
 [directory picker](wallet/src/screens/edit/picker.rs) include unused tags.
