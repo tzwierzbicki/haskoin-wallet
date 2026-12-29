@@ -66,6 +66,7 @@ module Haskoin.Wallet.HwTestUtils
     centralEurope,
     hwJson,
     hwJsonValue,
+    jsonOfRun,
     tabAfter,
     bashCompletion,
     bashCompletionIn,
@@ -87,6 +88,7 @@ module Haskoin.Wallet.HwTestUtils
     serverOf,
     storeAddress,
     withChainFailingOn,
+    withChainFailingAt,
     withChainSaying,
     HealthChecks (..),
     sinceLastAnswer,
@@ -99,7 +101,9 @@ module Haskoin.Wallet.HwTestUtils
     withChainAskedToTake,
     withChainAskedToList,
     withChainAskedForBalances,
+    withChainAskedForBalancesLater,
     whileSyncWaits,
+    whileHwWaits,
     withChainLosingAnswer,
     withChainAwayOnceItTook,
     withChainNotPublishing,
@@ -1171,8 +1175,13 @@ hwJsonValue = hwJsonAs
 
 -- | Run hw with --json, and its answer, which must read as the type asked
 hwJsonAs :: (Json.FromJSON a) => FilePath -> [String] -> [Text] -> IO a
-hwJsonAs home args typed = do
-  run <- hw home (args <> ["--json"]) typed
+hwJsonAs home args typed = jsonOfRun args =<< hw home (args <> ["--json"]) typed
+
+-- | The answer that a run of hw with --json wrote, for a test that holds
+-- the run, as one that waited for hw: it must read as the type asked.
+-- The words typed after hw name the run in the failure.
+jsonOfRun :: (Json.FromJSON a) => [String] -> Run -> IO a
+jsonOfRun args run =
   either (\e -> fail $ "hw " <> unwords args <> " did not answer in JSON (" <> e <> "): " <> show run) return $
     Json.eitherDecodeStrict (encodeUtf8 run.runOut)
 
@@ -1467,6 +1476,28 @@ failingAfterHealth failing app req respond
       respond $ responseLBS status502 [] "<html><body><h1>502 Bad Gateway</h1></body></html>"
   | otherwise = app req respond
 
+-- | 'withChain', with a store that fails in the middle of a sync once the
+-- test has it do so. The store answers every question at first, so that a
+-- test sets up its home. The test gets the action that turns the failure
+-- on: from then on, each question that names the address given gets the
+-- error page of 'downOn'. A sync asks for the balances of the addresses of
+-- a portfolio as it starts on that portfolio. So hw finds the network up,
+-- syncs the portfolios before the one that holds the address, and finds
+-- the store failing at that one, which 'withChainFailingOn' cannot show:
+-- its store fails at the first portfolio.
+withChainFailingAt :: Text -> Chain -> (FilePath -> IORef Chain -> IO () -> IO a) -> IO a
+withChainFailingAt address chain test =
+  withChainFlagged (failingWhenNamed address) chain $ \home ref failing -> test home ref (writeIORef failing True)
+
+-- | The server, failing on each question that names the address while the
+-- flag is up: such a question gets the error page of 'downOn'
+failingWhenNamed :: Text -> IORef Bool -> Application -> Application
+failingWhenNamed address failing app req respond = do
+  failingNow <- readIORef failing
+  if failingNow && address `Text.isInfixOf` decodeUtf8 (rawQueryString req)
+    then respond $ responseLBS status502 [] "<html><body><h1>502 Bad Gateway</h1></body></html>"
+    else app req respond
+
 -- | The health checks of the store of 'withChainSaying', which a test
 -- scripts and reads, with the times of its other answers
 data HealthChecks = HealthChecks
@@ -1669,15 +1700,32 @@ withChainHolding alter chain test = do
 -- action that returns once the store was asked, and the action that lets
 -- the store answer, from then on.
 withChainAskedForBalances :: Chain -> (FilePath -> IORef Chain -> IO () -> IO () -> IO a) -> IO a
-withChainAskedForBalances chain test = do
+withChainAskedForBalances chain test =
+  withChainAskedForBalancesLater chain $ \home ref keepNow asked answerNow -> keepNow >> test home ref asked answerNow
+
+-- | 'withChainAskedForBalances', for a test whose home syncs before the
+-- command that must wait: a payment, which needs the coins of a sync,
+-- and waits at the sync that follows its sending. The store answers
+-- every question at first. It keeps the questions about balances once
+-- the test ran the first action it gets. The other two actions are those
+-- of 'withChainAskedForBalances'.
+withChainAskedForBalancesLater :: Chain -> (FilePath -> IORef Chain -> IO () -> IO () -> IO () -> IO a) -> IO a
+withChainAskedForBalancesLater chain test = do
+  keeping <- newIORef False
   asked <- newEmptyMVar
   answering <- newEmptyMVar
   let answerNow = void (tryPutMVar answering ())
       waiting :: Store n -> Store n
-      waiting store = store {storeBalances = \addrs -> liftIO (tryPutMVar asked () >> readMVar answering) >> storeBalances store addrs}
+      waiting store =
+        store
+          { storeBalances = \addrs -> do
+              kept <- liftIO (readIORef keeping)
+              when kept $ liftIO (tryPutMVar asked () >> readMVar answering)
+              storeBalances store addrs
+          }
   -- The store answers at the end whatever the test did, so that no
   -- question keeps the server from closing
-  withChainStore waiting [] 180 chain $ \home ref -> test home ref (readMVar asked) answerNow `finally` answerNow
+  withChainStore waiting [] 180 chain $ \home ref -> test home ref (writeIORef keeping True) (readMVar asked) answerNow `finally` answerNow
 
 -- | Run a test while hw sync runs in a home and waits for its store:
 -- the test starts once the moment given has come, as when the store was
@@ -1687,12 +1735,18 @@ withChainAskedForBalances chain test = do
 -- first let the store answer. A sync that ends before the moment fails
 -- the test.
 whileSyncWaits :: FilePath -> IO () -> (IO Run -> IO a) -> IO a
-whileSyncWaits home moment test =
-  withAsync (hw home ["sync"] []) $ \sync -> do
-    started <- race (wait sync) moment
+whileSyncWaits home = whileHwWaits home ["sync"] []
+
+-- | 'whileSyncWaits', for any command of hw that waits for its store,
+-- with the lines typed as the answers to its questions: a payment waits
+-- at the sync that follows its sending
+whileHwWaits :: FilePath -> [String] -> [Text] -> IO () -> (IO Run -> IO a) -> IO a
+whileHwWaits home args typed moment test =
+  withAsync (hw home args typed) $ \running -> do
+    started <- race (wait running) moment
     case started of
-      Left ended -> fail ("hw sync ended before it waited for the store: " <> show ended)
-      Right () -> test (wait sync)
+      Left ended -> fail ("hw " <> unwords args <> " ended before it waited for the store: " <> show ended)
+      Right () -> test (wait running)
 
 -- | 'withChain', with a store whose answer to a transaction is lost: the
 -- store takes each transaction it is handed, which joins its mempool, and
@@ -1713,14 +1767,19 @@ withChainAwayOnceItTook = withChainThrough (answerLost True)
 -- | 'withChain', with the server altered by the function, which is given
 -- a flag of its own, down at first
 withChainThrough :: (IORef Bool -> Application -> Application) -> Chain -> (FilePath -> IORef Chain -> IO a) -> IO a
-withChainThrough alter chain test = do
+withChainThrough alter chain test = withChainFlagged alter chain $ \home ref _ -> test home ref
+
+-- | 'withChainThrough', for a test that moves the flag itself: it gets the
+-- flag after the chain
+withChainFlagged :: (IORef Bool -> Application -> Application) -> Chain -> (FilePath -> IORef Chain -> IORef Bool -> IO a) -> IO a
+withChainFlagged alter chain test = do
   ref <- newIORef chain
   flag <- newIORef False
   bestTime <- subtract 180 . floor <$> getPOSIXTime
   testWithApplication (return (alter flag (storeApp (chainStore ref bestTime)))) $ \port ->
     withHome $ \home -> do
       useStore home ("http://127.0.0.1:" <> show port <> "/")
-      test home ref
+      test home ref flag
 
 -- | The server, with the answer to each transaction it is handed lost on
 -- its way: the store behind it takes the transaction, and the request
