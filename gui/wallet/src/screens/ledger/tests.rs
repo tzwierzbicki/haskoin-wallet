@@ -23,6 +23,27 @@ fn the_tags_heading_explains_which_tags_the_register_shows() {
     );
 }
 
+// The transaction's own tags and Add tag should share the section immediately after the summary.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn transaction_tags_have_their_own_section_below_the_status() {
+    let (_page, register) = view(&network(), Unit::Coin, ledger_rows(), None);
+    let pane = register.sheet.panes.sidebar().unwrap();
+    let headline = widgets::<gtk::Box>(&pane)
+        .into_iter()
+        .find(|b| b.has_css_class("ledger-inspector-hero"))
+        .unwrap();
+    let tags = headline.next_sibling().unwrap();
+    assert!(tags.has_css_class("inspector-section"));
+    assert!(!labels(&headline).iter().any(|text| text == "repairs"));
+    assert!(labels(&tags).iter().any(|text| text == "repairs"));
+    assert!(
+        widgets::<gtk::Button>(&tags)
+            .iter()
+            .any(|button| button.tooltip_text().as_deref() == Some("Add tag"))
+    );
+}
+
 // A transaction's edits should disappear on Inputs and Outputs and return once on Summary.
 #[gtk::test]
 #[ignore = "requires an isolated display"]

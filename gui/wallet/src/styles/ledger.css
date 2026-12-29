@@ -370,9 +370,14 @@
 }
 .transaction-ledger .network-tabs + .ledger-muted { margin-left: 10px; }
 
-.transaction-ledger .address-hero {
+.transaction-ledger .address-hero,
+.transaction-ledger .inspector-tags {
   padding-top: 7px;
   padding-bottom: 7px;
+}
+
+.transaction-ledger .address-hero .ledger-identifier {
+  font-size: 0.9em;
 }
 
 .transaction-ledger button.inline-action {

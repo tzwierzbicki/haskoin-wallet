@@ -270,6 +270,7 @@ them. These amounts cover only the selected network and portfolio. Use
 ## Edit records
 
 Select a row and open **Details**. For a transaction, choose **Summary**.
+The tag section sits just below the transaction status or address QR code.
 Editing works offline. Wait for any sync or refresh to finish first.
 
 - Select the pencil beside the label. Press Enter or select the checkmark

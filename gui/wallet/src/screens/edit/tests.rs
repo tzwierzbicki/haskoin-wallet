@@ -297,6 +297,34 @@ async fn an_address_tag_requires_confirmation_in_the_panel() {
     );
 }
 
+// In a short window opening Add tag should reveal the search field and the suggested tag.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn address_tag_suggestions_scroll_into_view_below_the_qr_code() {
+    let wallet = Wallet::open("win.addresses").await;
+    wallet.window.set_default_size(640, 480);
+    wait_for(|| wallet.window.height() <= 480).await;
+    let pane = wallet.inspector().await;
+    let scroll = &widgets::<gtk::ScrolledWindow>(&pane)[0];
+    let add = Wallet::icon(&pane, "Add tag");
+    wait_for(|| add.height() > 0).await;
+    let button = add.compute_bounds(scroll).unwrap();
+    assert!(button.y() + button.height() <= scroll.height() as f32);
+    add.emit_clicked();
+    let list = &widgets::<gtk::ListView>(&pane)[0];
+    wait_for(|| {
+        let choices = list.compute_bounds(scroll).unwrap();
+        list.model().unwrap().n_items() == 1
+            && choices.height() > 0.
+            && choices.y() + choices.height() <= scroll.height() as f32
+    })
+    .await;
+    let entry = widgets::<gtk::Entry>(&pane)[0]
+        .compute_bounds(scroll)
+        .unwrap();
+    assert!(entry.y() >= 0.);
+}
+
 // A single click on a suggestion should refresh the open narrow panel with the new tag.
 #[gtk::test]
 #[ignore = "requires an isolated display"]

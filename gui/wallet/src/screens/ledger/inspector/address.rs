@@ -1,7 +1,7 @@
 //! Show the exact address supplied by hw in text, clipboard and QR form.
 
 use super::super::addresses;
-use super::{Amounts, Details, field, identifier, label, section, wrapped};
+use super::{Amounts, Details, field, identifier, label, section, tag_section, wrapped};
 use crate::screens::edit::Inline;
 use adw::prelude::*;
 use gtk::Orientation::Vertical;
@@ -40,12 +40,12 @@ pub(in crate::screens::ledger) fn details(
     if !a.internal || !a.label.is_empty() {
         hero.append(&heading);
     }
-    hero.append(&chips);
     hero.append(&identifier(kind, &a.address));
     let qr = crate::screens::qr::address(&a.address);
     qr.set_margin_top(0);
     hero.append(&qr);
     body.append(&hero);
+    body.append(&tag_section(&chips));
 
     let info = section("");
     let (usage, class) = addresses::status(a);

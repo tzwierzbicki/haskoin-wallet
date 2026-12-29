@@ -303,6 +303,7 @@ impl Fields {
                         Ok(Ok(tags)) => suggestions.populate(&tags),
                         _ => suggestions.failed(),
                     }
+                    reveal(&form);
                 });
             }
         ));
@@ -318,6 +319,7 @@ impl Fields {
         form.append(&row);
         self.add.set_visible(false);
         self.tags.append(&form);
+        reveal(&form);
         form
     }
 
@@ -370,6 +372,25 @@ impl Fields {
         chip.append(&remove);
         chip
     }
+}
+
+// The address QR code can put the tag editor below the fold. Show the
+// whole form, including the choices that arrive after the field gets focus.
+fn reveal(form: &gtk::Box) {
+    // A tick runs before layout. Wait one frame for the new height.
+    let laid_out = Cell::new(false);
+    form.add_tick_callback(move |form, _| {
+        if !laid_out.replace(true) {
+            return glib::ControlFlow::Continue;
+        }
+        if let Some(viewport) = form
+            .ancestor(gtk::Viewport::static_type())
+            .and_downcast::<gtk::Viewport>()
+        {
+            viewport.scroll_to(form, None);
+        }
+        glib::ControlFlow::Break
+    });
 }
 
 fn icon(name: &str, tooltip: &str) -> gtk::Button {

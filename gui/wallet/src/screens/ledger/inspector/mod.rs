@@ -168,6 +168,14 @@ fn section(title: &str) -> gtk::Box {
     body
 }
 
+fn tag_section(chips: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let row = section("");
+    row.add_css_class("inspector-tags");
+    row.update_property(&[gtk::accessible::Property::Label("Tags")]);
+    row.append(chips);
+    row
+}
+
 fn field(name: &str, value: &str) -> gtk::Box {
     let row = gtk::Box::new(Horizontal, 10);
     let key = label(name, "ledger-muted");

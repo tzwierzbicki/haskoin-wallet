@@ -1,10 +1,10 @@
 use super::*;
 use crate::test_support::{funded_network, init, labels, support, widgets};
 
-// A short window should show the full code with edits beside the label and tag.
+// A short window should show the whole QR code followed by the tag controls.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
-fn the_address_code_fits_below_the_label_and_tag_controls() {
+fn the_full_address_code_fits_above_the_tag_controls() {
     init();
     let (page, register) = view(
         &funded_network(),
@@ -36,7 +36,7 @@ fn the_address_code_fits_below_the_label_and_tag_controls() {
     assert!(code.y() >= body.y());
     assert!(code.y() + code.height() <= body.y() + body.height());
     assert!(edit.y() < code.y());
-    assert!(remove.y() + remove.height() <= code.y());
+    assert!(remove.y() >= code.y() + code.height());
     assert!(remove.x() < add.x());
     assert!(remove.y() + remove.height() <= pane.height() as f32);
     window.close();

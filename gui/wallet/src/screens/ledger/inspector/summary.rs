@@ -1,6 +1,9 @@
 //! Wallet status and amounts, followed by the exact transaction identifiers.
 
-use super::{Amounts, Details, field, identifier, label, purpose, record, section, tags, wrapped};
+use super::{
+    Amounts, Details, field, identifier, label, purpose, record, section, tag_section, tags,
+    wrapped,
+};
 use crate::screens::edit::Inline;
 use adw::prelude::*;
 use gtk::Orientation::{Horizontal, Vertical};
@@ -14,7 +17,7 @@ pub(super) fn view(
     edits: &Rc<Inline>,
 ) -> Details {
     let body = gtk::Box::new(Vertical, 0);
-    body.append(&headline(tx, amounts, edits));
+    append_headline(&body, tx, amounts, edits);
     notices(&body, tx);
     if let Some(purpose) = purpose::view(tx, amounts, tabs) {
         body.append(&purpose);
@@ -32,7 +35,7 @@ pub(super) fn view(
     Details::without_footer(body)
 }
 
-fn headline(tx: &Transaction, amounts: Amounts<'_>, edits: &Rc<Inline>) -> gtk::Box {
+fn append_headline(body: &gtk::Box, tx: &Transaction, amounts: Amounts<'_>, edits: &Rc<Inline>) {
     let hero = section("");
     hero.add_css_class("ledger-inspector-hero");
     let title = wrapped(record::description(tx), "ledger-inspector-description");
@@ -42,7 +45,7 @@ fn headline(tx: &Transaction, amounts: Amounts<'_>, edits: &Rc<Inline>) -> gtk::
         .as_ref()
         .map(|pending| &pending.nosighash)
         .or(tx.txid.as_ref());
-    let chips = if let Some(id) = id {
+    let tag_row = if let Some(id) = id {
         let (heading, chips) = edits.fields(
             Record::Transaction {
                 network: edits.network.clone(),
@@ -53,10 +56,10 @@ fn headline(tx: &Transaction, amounts: Amounts<'_>, edits: &Rc<Inline>) -> gtk::
             &tx.tags,
         );
         hero.append(&heading);
-        Some(chips)
+        Some(tag_section(&chips))
     } else {
         hero.append(&title);
-        None
+        (!tx.tags.is_empty()).then(|| tag_section(&tags(&tx.tags)))
     };
     let figure = record::signed_amount(tx.amount, amounts.unit, true);
     let amount = wrapped(
@@ -78,12 +81,10 @@ fn headline(tx: &Transaction, amounts: Amounts<'_>, edits: &Rc<Inline>) -> gtk::
         line.append(&wrapped(&status.detail, "inspector-note"));
     }
     hero.append(&line);
-    if let Some(chips) = chips {
-        hero.append(&chips);
-    } else if !tx.tags.is_empty() {
-        hero.append(&tags(&tx.tags));
+    body.append(&hero);
+    if let Some(row) = tag_row {
+        body.append(&row);
     }
-    hero
 }
 
 fn spends(tx: &Transaction) -> bool {

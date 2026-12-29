@@ -92,16 +92,16 @@ three prototypes use invented data and never run `hw`.
 - Ledger column breakpoints belong on the table's bin in `ledger/table.rs`.
   The inspector can fold or close at the same window width. Use the space
   left for the table to decide which columns fit.
-- If following a link selects the right row but hides details in a narrow
-  window, wait for the table's first nonzero width as in `Register::inspect`.
-  The first allocation applies the breakpoint that closes the sidebar.
+- If the first narrow layout closes details after following a link, wait
+  for nonzero table width before opening them as in `Register::inspect`.
 - An inspector wider than the split view maximum needs horizontal policy
   `Automatic` and wrapped fields. `Never` passes on the contents’ minimum width.
 - A list inside the scrolling inspector may show just one row despite
   `propagate_natural_height`. Set `min_content_height` as in `edit/suggestions.rs`.
-- A stray hyphen in a wrapped identifier can come from Pango. Disable
-  automatic hyphens as in `wrapped` in the ledger inspector. The label
-  text and the clipboard can both be correct while the display is wrong.
+- An inline editor can have focus below the visible area. Wait a frame for
+  layout before calling `Viewport::scroll_to` as in `edit/inline.rs` (`reveal`).
+- If a wrapped identifier shows a hyphen absent from the clipboard, disable
+  automatic Pango hyphens as in `wrapped` in the ledger inspector.
 - A long contact name can squeeze a payment amount onto several lines
   inside a fixed-width inspector. Wrap only the name in that row. Check
   the amount's Pango line count as well as the width of the pane.
