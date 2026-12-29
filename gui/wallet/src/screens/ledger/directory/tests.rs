@@ -1,6 +1,36 @@
 use super::view;
-use crate::test_support::{activity_links, contacts, directory_portfolio, labels, tags};
+use crate::test_support::{
+    activity_links, contacts, directory_portfolio, edit::Wallet, labels, tags, widgets,
+};
 use adw::prelude::*;
+
+// Tag edits should line up in two equal columns below the usage and activity details.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn tag_edits_form_two_aligned_rows_below_the_details() {
+    let (page, register) = view(tags().into(), Some(&directory_portfolio()), None);
+    let window = adw::Window::builder()
+        .content(&page)
+        .default_width(1100)
+        .default_height(480)
+        .build();
+    window.present();
+    gtk::test_widget_wait_for_draw(&window);
+    let pane = register.sheet.panes.sidebar().unwrap();
+    let body = widgets::<gtk::ScrolledWindow>(&pane)[0]
+        .compute_bounds(&pane)
+        .unwrap();
+    let [rename, colour, lock, delete] = ["Rename tag", "Set colour", "Lock coins", "Delete tag"]
+        .map(|name| Wallet::button(&pane, name).compute_bounds(&pane).unwrap());
+    assert!(body.y() + body.height() <= rename.y());
+    assert!(rename.y() + rename.height() < lock.y());
+    assert_eq!(rename.y() - colour.y(), 0.);
+    assert_eq!(lock.y() - delete.y(), 0.);
+    assert_eq!(rename.x() - lock.x(), 0.);
+    assert_eq!(colour.x() - delete.x(), 0.);
+    assert_eq!(rename.width() - colour.width(), 0.);
+    window.close();
+}
 
 #[gtk::test]
 #[ignore = "requires an isolated display"]
@@ -15,9 +45,10 @@ fn the_address_book_works_without_a_portfolio_and_offers_no_ledger() {
     assert!(activity_links(&page, "win.contact-activity").is_empty());
 }
 
+// An empty search should clear every action for the previously selected contact.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
-fn an_empty_search_result_removes_the_old_address_and_activity_link() {
+fn an_empty_search_result_removes_the_old_address_and_its_actions() {
     let (page, register) = view(contacts().into(), Some(&directory_portfolio()), None);
     register.sheet.search.set_text("missing");
     assert!(register.selected().is_none());
@@ -28,6 +59,12 @@ fn an_empty_search_result_removes_the_old_address_and_activity_link() {
             .any(|s| s == "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU")
     );
     assert!(activity_links(&page, "win.contact-activity").is_empty());
+    let pane = register.sheet.panes.sidebar().unwrap();
+    assert!(
+        !widgets::<gtk::Button>(&pane)
+            .iter()
+            .any(|b| b.action_name().as_deref() == Some("win.edit"))
+    );
 }
 
 #[gtk::test]

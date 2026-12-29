@@ -1,12 +1,12 @@
 //! Show the exact address supplied by hw in text, clipboard and QR form.
 
 use super::super::addresses;
-use super::{Amounts, field, identifier, label, label_and_tag_actions, section, tags, wrapped};
+use super::{Amounts, Details, field, identifier, label, section, tags, wrapped};
 use adw::prelude::*;
 use gtk::Orientation::Vertical;
 use hw_client::Address;
 
-pub(in crate::screens::ledger) fn details(a: &Address, amounts: Amounts<'_>) -> gtk::Box {
+pub(in crate::screens::ledger) fn details(a: &Address, amounts: Amounts<'_>) -> Details {
     let body = gtk::Box::new(Vertical, 0);
     let hero = section("");
     hero.add_css_class("ledger-inspector-hero");
@@ -19,8 +19,9 @@ pub(in crate::screens::ledger) fn details(a: &Address, amounts: Amounts<'_>) -> 
         hero.append(&wrapped(&a.label, "ledger-inspector-description"));
     }
     hero.append(&identifier(kind, &a.address));
-    hero.append(&label_and_tag_actions(!a.internal, !a.tags.is_empty()));
-    hero.append(&crate::screens::qr::address(&a.address));
+    let qr = crate::screens::qr::address(&a.address);
+    qr.set_margin_top(0);
+    hero.append(&qr);
     body.append(&hero);
 
     let info = section("");
@@ -54,5 +55,5 @@ pub(in crate::screens::ledger) fn details(a: &Address, amounts: Amounts<'_>) -> 
             "inspector-note",
         ));
     }
-    body
+    Details::label_and_tags(body, !a.internal, !a.tags.is_empty())
 }

@@ -6,6 +6,7 @@ mod coin;
 pub(super) mod directory;
 mod entries;
 mod order;
+mod panel;
 mod purpose;
 mod summary;
 
@@ -20,8 +21,10 @@ use hw_client::{Tag, Transaction};
 
 pub(super) use address::details as address_details;
 pub(super) use coin::details as coin_details;
+pub use panel::Details;
+use panel::panel;
 
-use super::{Row, edit_button, label, record};
+use super::{Row, label, record};
 use crate::{
     format::{self, Unit},
     screens::{copy_button, wrapped},
@@ -47,33 +50,29 @@ pub(super) fn view(
     close: &gtk::Button,
     tabs: &adw::ToggleGroup,
 ) -> gtk::Box {
-    let (inspector, scroll) = panel("Transaction details", close, Some(tabs));
+    let (inspector, content) = panel("Transaction details", close, Some(tabs));
     let unit_name = unit_name.to_owned();
-    let refresh = move |selection: &gtk::SingleSelection, tabs: &adw::ToggleGroup| {
-        let selected = selection
-            .selected_item()
-            .and_downcast::<glib::BoxedAnyObject>();
-        let amounts = Amounts {
-            unit,
-            name: &unit_name,
-        };
-        tabs.set_sensitive(selected.is_some());
-        if let Some(row) = selected {
-            let tx = &rows[row.borrow::<Row>().index];
-            match tabs.active_name().as_deref() {
-                Some("outputs") => entries::outputs(tx, amounts),
-                Some("inputs") => entries::inputs(tx, amounts),
-                _ => summary::view(tx, amounts, tabs),
-            }
-        } else {
-            section("Select a transaction to see its details.")
-        }
-    };
     let render = Rc::new(
         move |selection: &gtk::SingleSelection, tabs: &adw::ToggleGroup| {
-            scroll.set_child(Some(&refresh(selection, tabs)));
-            scroll.vadjustment().set_value(0.);
-            scroll.hadjustment().set_value(0.);
+            let selected = selection
+                .selected_item()
+                .and_downcast::<glib::BoxedAnyObject>();
+            let amounts = Amounts {
+                unit,
+                name: &unit_name,
+            };
+            tabs.set_sensitive(selected.is_some());
+            let details = if let Some(row) = selected {
+                let tx = &rows[row.borrow::<Row>().index];
+                match tabs.active_name().as_deref() {
+                    Some("outputs") => Details::read_only(entries::outputs(tx, amounts)),
+                    Some("inputs") => Details::read_only(entries::inputs(tx, amounts)),
+                    _ => summary::view(tx, amounts, tabs),
+                }
+            } else {
+                Details::read_only(section("Select a transaction to see its details."))
+            };
+            content.show(details);
         },
     );
     render(selection, tabs);
@@ -103,7 +102,7 @@ pub(super) fn listing<T: 'static>(
     currency: &str,
     close: &gtk::Button,
     (title, empty): (&str, &'static str),
-    details: fn(&T, Amounts<'_>) -> gtk::Box,
+    details: fn(&T, Amounts<'_>) -> Details,
 ) -> gtk::Box {
     let currency = currency.to_owned();
     selected(selection, rows, close, (title, empty), move |row| {
@@ -122,54 +121,22 @@ pub(super) fn selected<T: 'static>(
     rows: Arc<[T]>,
     close: &gtk::Button,
     (title, empty): (&str, &'static str),
-    details: impl Fn(&T) -> gtk::Box + 'static,
+    details: impl Fn(&T) -> Details + 'static,
 ) -> gtk::Box {
-    let (panel, scroll) = panel(title, close, None);
+    let (inspector, content) = panel(title, close, None);
     let update = move |selection: &gtk::SingleSelection| {
-        let content = match selection
+        let details = match selection
             .selected_item()
             .and_downcast::<glib::BoxedAnyObject>()
         {
             Some(row) => details(&rows[row.borrow::<Row>().index]),
-            None => section(empty),
+            None => Details::read_only(section(empty)),
         };
-        scroll.set_child(Some(&content));
-        scroll.vadjustment().set_value(0.);
-        scroll.hadjustment().set_value(0.);
+        content.show(details);
     };
     update(selection);
     selection.connect_selected_item_notify(update);
-    panel
-}
-
-fn panel(
-    title: &str,
-    close: &gtk::Button,
-    tabs: Option<&adw::ToggleGroup>,
-) -> (gtk::Box, gtk::ScrolledWindow) {
-    let heading = label(title, "ledger-inspector-title");
-    heading.set_hexpand(true);
-    let header = gtk::Box::new(Horizontal, 8);
-    header.add_css_class("ledger-inspector-header");
-    header.append(&heading);
-    header.append(close);
-
-    // Never propagate an identifier's minimum width to the split view.
-    let scroll = gtk::ScrolledWindow::builder()
-        .vexpand(true)
-        .hscrollbar_policy(gtk::PolicyType::Automatic)
-        .build();
-    let overlay = adw::ToastOverlay::new();
-    overlay.set_child(Some(&scroll));
-    overlay.set_vexpand(true);
-    let inspector = gtk::Box::new(Vertical, 0);
-    inspector.add_css_class("ledger-inspector");
-    inspector.append(&header);
-    if let Some(tabs) = tabs {
-        inspector.append(tabs);
-    }
-    inspector.append(&overlay);
-    (inspector, scroll)
+    inspector
 }
 
 pub(super) fn tabs(previous: Option<&adw::ToggleGroup>) -> adw::ToggleGroup {
@@ -242,25 +209,4 @@ fn tags(tags: &[Tag]) -> adw::WrapBox {
         list.append(&badge);
     }
     list
-}
-
-fn actions(edits: impl IntoIterator<Item = (&'static str, &'static str)>) -> adw::WrapBox {
-    let row = adw::WrapBox::builder()
-        .child_spacing(6)
-        .line_spacing(6)
-        .build();
-    for (label, edit) in edits {
-        row.append(&edit_button(label, edit));
-    }
-    row
-}
-
-fn label_and_tag_actions(can_label: bool, has_tags: bool) -> adw::WrapBox {
-    actions(
-        can_label
-            .then_some(("Edit label", "label"))
-            .into_iter()
-            .chain([("Add tag", "tag")])
-            .chain(has_tags.then_some(("Remove tag", "untag"))),
-    )
 }

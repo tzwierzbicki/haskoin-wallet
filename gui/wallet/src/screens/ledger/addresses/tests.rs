@@ -1,5 +1,45 @@
 use super::*;
-use crate::test_support::{funded_network, init, labels, support, widgets};
+use crate::test_support::{edit::Wallet, funded_network, init, labels, support, widgets};
+
+// In a short window the QR code should fit above one fixed row of evenly spaced edits.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn a_tagged_address_keeps_the_qr_code_above_a_single_row_of_edits() {
+    init();
+    let (page, register) = view(
+        &funded_network(),
+        Unit::Sat,
+        support::address_rows(false).into(),
+        None,
+    );
+    let window = adw::Window::builder()
+        .content(&page)
+        .default_width(1100)
+        .default_height(400)
+        .build();
+    window.present();
+    gtk::test_widget_wait_for_draw(&window);
+    let pane = register.sheet.panes.sidebar().unwrap();
+    let scroll = &widgets::<gtk::ScrolledWindow>(&pane)[0];
+    let body = scroll.compute_bounds(&pane).unwrap();
+    let code = widgets::<gtk::DrawingArea>(&pane)[0]
+        .compute_bounds(&pane)
+        .unwrap();
+    let [edit, add, remove] = ["Edit label", "Add tag", "Remove tag"].map(|name| {
+        let button = Wallet::button(&pane, name);
+        assert!(button.is_mapped());
+        button.compute_bounds(&pane).unwrap()
+    });
+    assert!(code.y() >= body.y());
+    assert!(code.y() + code.height() <= body.y() + body.height());
+    assert!(body.y() + body.height() <= edit.y());
+    assert_eq!(edit.y() - add.y(), 0.);
+    assert_eq!(add.y() - remove.y(), 0.);
+    assert_eq!(add.x() - edit.x() - edit.width(), 8.);
+    assert_eq!(remove.x() - add.x() - add.width(), 8.);
+    assert!(remove.y() + remove.height() <= pane.height() as f32);
+    window.close();
+}
 
 #[gtk::test]
 #[ignore = "requires an isolated display"]

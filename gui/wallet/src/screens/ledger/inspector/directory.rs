@@ -1,12 +1,12 @@
 //! Keep database-wide usage separate from the active portfolio's activity.
 
-use super::{actions, field, identifier, section, tags, wrapped};
+use super::{Details, field, identifier, section, tags, wrapped};
 use crate::format::network_name;
 use adw::prelude::*;
 use gtk::Orientation::Vertical;
 use hw_client::{ContactEntry, Portfolio, TagUsage};
 
-pub fn contact(c: &ContactEntry, portfolio: Option<&Portfolio>) -> gtk::Box {
+pub fn contact(c: &ContactEntry, portfolio: Option<&Portfolio>) -> Details {
     let body = gtk::Box::new(Vertical, 0);
     let hero = section("");
     hero.add_css_class("ledger-inspector-hero");
@@ -14,7 +14,6 @@ pub fn contact(c: &ContactEntry, portfolio: Option<&Portfolio>) -> gtk::Box {
         hero.append(&wrapped(&c.label, "ledger-inspector-description"));
     }
     hero.append(&identifier("Address", &c.address));
-    hero.append(&actions([("Delete contact", "delete-contact")]));
     body.append(&hero);
     let info = section("");
     info.append(&field("Network", network_name(&c.network)));
@@ -45,10 +44,13 @@ pub fn contact(c: &ContactEntry, portfolio: Option<&Portfolio>) -> gtk::Box {
         "win.contact-activity",
         &c.address,
     ));
-    body
+    Details {
+        body,
+        edits: vec![("Delete contact", "delete-contact")],
+    }
 }
 
-pub fn tag(t: &TagUsage, portfolio: Option<&Portfolio>) -> gtk::Box {
+pub fn tag(t: &TagUsage, portfolio: Option<&Portfolio>) -> Details {
     let body = gtk::Box::new(Vertical, 0);
     let hero = section("");
     hero.add_css_class("ledger-inspector-hero");
@@ -63,17 +65,6 @@ pub fn tag(t: &TagUsage, portfolio: Option<&Portfolio>) -> gtk::Box {
         "Locks coins",
         if t.locks_coins { "Yes" } else { "No" },
     ));
-    let lock = if t.locks_coins {
-        ("Unlock coins", "unlock-tag")
-    } else {
-        ("Lock coins", "lock-tag")
-    };
-    hero.append(&actions([
-        ("Rename tag", "rename-tag"),
-        ("Set colour", "color-tag"),
-        lock,
-        ("Delete tag", "delete-tag"),
-    ]));
     body.append(&hero);
     let usage = section("All wallets and portfolios");
     usage.append(&field("Addresses", &t.addresses.to_string()));
@@ -81,7 +72,18 @@ pub fn tag(t: &TagUsage, portfolio: Option<&Portfolio>) -> gtk::Box {
     usage.append(&field("Transactions", &t.txs.to_string()));
     body.append(&usage);
     body.append(&activity(portfolio, None, "win.tag-activity", &t.name));
-    body
+    let lock = if t.locks_coins {
+        ("Unlock coins", "unlock-tag")
+    } else {
+        ("Lock coins", "lock-tag")
+    };
+    let edits = vec![
+        ("Rename tag", "rename-tag"),
+        ("Set colour", "color-tag"),
+        lock,
+        ("Delete tag", "delete-tag"),
+    ];
+    Details { body, edits }
 }
 
 fn activity(

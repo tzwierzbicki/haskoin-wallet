@@ -87,8 +87,8 @@ three prototypes use invented data and never run `hw`.
 - An `AdwBreakpoint` of a window or `AdwBreakpointBin` applies one at a time:
   the narrower one must repeat every setter of the wider one, or the wider
   one's changes come back below it.
-- "GtkBox exceeds AdwBreakpointBin width" on stderr: a page is wider than
-  its pane at some width. Fold or drop columns at a breakpoint.
+- "GtkBox exceeds AdwBreakpointBin": match the address to `as_ptr()` before
+  folding columns. At 300 px high the list needed 336 px. The inspector fit.
 - Ledger column breakpoints belong on the table's bin in `ledger/table.rs`.
   The inspector can fold or close at the same window width. Use the space
   left for the table to decide which columns fit.

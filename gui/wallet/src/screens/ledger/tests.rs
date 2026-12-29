@@ -5,6 +5,27 @@ use crate::test_support::{labels, ledger_rows, network, widgets};
 use adw::prelude::*;
 use gtk::glib;
 
+// A transaction's edits should disappear on Inputs and Outputs and return once on Summary.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn transaction_edits_are_only_available_on_the_summary() {
+    let (_page, register) = view(&network(), Unit::Coin, ledger_rows(), None);
+    let pane = register.sheet.panes.sidebar().unwrap();
+    for tab in ["inputs", "outputs", "summary"] {
+        register.inspector_tabs.set_active_name(Some(tab));
+        let edits: Vec<_> = widgets::<gtk::Button>(&pane)
+            .into_iter()
+            .filter(|b| b.action_name().as_deref() == Some("win.edit"))
+            .map(|b| b.label().unwrap())
+            .collect();
+        if tab == "summary" {
+            assert_eq!(edits, ["Edit label", "Add tag", "Remove tag"]);
+        } else {
+            assert!(edits.is_empty(), "{tab}: {edits:?}");
+        }
+    }
+}
+
 #[gtk::test]
 #[ignore = "requires an isolated display and clipboard"]
 async fn copying_a_wrapped_transaction_id_preserves_every_character() {

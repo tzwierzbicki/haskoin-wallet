@@ -44,7 +44,7 @@ pub trait Entry: Sized + 'static {
     fn search(&self) -> String;
     fn matches(mode: u32, row: &Self) -> bool;
     fn columns(table: &gtk::ColumnView, rows: &Arc<[Self]>);
-    fn details(&self, portfolio: Option<&Portfolio>) -> gtk::Box;
+    fn details(&self, portfolio: Option<&Portfolio>) -> inspector::Details;
 }
 
 pub fn view<T: Entry>(
@@ -212,7 +212,7 @@ impl Entry for ContactEntry {
         );
     }
 
-    fn details(&self, portfolio: Option<&Portfolio>) -> gtk::Box {
+    fn details(&self, portfolio: Option<&Portfolio>) -> inspector::Details {
         inspector::directory::contact(self, portfolio)
     }
 }
@@ -286,7 +286,7 @@ impl Entry for TagUsage {
         table::align_amount_headers(table, 3);
     }
 
-    fn details(&self, portfolio: Option<&Portfolio>) -> gtk::Box {
+    fn details(&self, portfolio: Option<&Portfolio>) -> inspector::Details {
         inspector::directory::tag(self, portfolio)
     }
 }

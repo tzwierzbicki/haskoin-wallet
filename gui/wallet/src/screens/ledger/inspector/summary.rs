@@ -1,14 +1,11 @@
 //! Wallet status and amounts, followed by the exact transaction identifiers.
 
-use super::{
-    Amounts, field, identifier, label, label_and_tag_actions, purpose, record, section, tags,
-    wrapped,
-};
+use super::{Amounts, Details, field, identifier, label, purpose, record, section, tags, wrapped};
 use adw::prelude::*;
 use gtk::Orientation::{Horizontal, Vertical};
 use hw_client::{BlockRef, CoinHold, Transaction};
 
-pub(super) fn view(tx: &Transaction, amounts: Amounts<'_>, tabs: &adw::ToggleGroup) -> gtk::Box {
+pub(super) fn view(tx: &Transaction, amounts: Amounts<'_>, tabs: &adw::ToggleGroup) -> Details {
     let body = gtk::Box::new(Vertical, 0);
     body.append(&headline(tx, amounts));
     notices(&body, tx);
@@ -25,7 +22,11 @@ pub(super) fn view(tx: &Transaction, amounts: Amounts<'_>, tabs: &adw::ToggleGro
     }
     body.append(&ids);
     body.append(&technical(tx, amounts));
-    body
+    if tx.txid.is_some() || tx.pending.is_some() {
+        Details::label_and_tags(body, true, !tx.tags.is_empty())
+    } else {
+        Details::read_only(body)
+    }
 }
 
 fn headline(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
@@ -56,9 +57,6 @@ fn headline(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
     hero.append(&line);
     if !tx.tags.is_empty() {
         hero.append(&tags(&tx.tags));
-    }
-    if tx.txid.is_some() || tx.pending.is_some() {
-        hero.append(&label_and_tag_actions(true, !tx.tags.is_empty()));
     }
     hero
 }

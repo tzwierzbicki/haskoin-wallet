@@ -268,6 +268,7 @@ them. These amounts cover only the selected network and portfolio. Use
 ## Edit records
 
 Select a row and open **Details**. For a transaction, choose **Summary**.
+The edit buttons stay at the bottom of the panel while you scroll.
 Check the record and scope in the dialog before you save. **Cancel**
 leaves the wallet unchanged. Editing works offline. Wait for any sync or
 refresh to finish first.
