@@ -17,7 +17,10 @@ fn change_has_its_own_selection_and_total_after_a_unit_change() {
     old.chain.set_active_name(Some("Change"));
     assert_eq!(old.sheet.selection.n_items(), 1);
     let (page, new) = view(&funded_network(), Unit::Sat, rows.into(), Some(old));
-    assert_eq!(new.selected(), Some("17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn"));
+    assert_eq!(
+        new.selected().unwrap().address,
+        "17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn"
+    );
     assert!(
         labels(&page)
             .windows(3)
@@ -48,8 +51,8 @@ fn an_emptied_address_still_appears_under_used() {
     register.usage.set_selected(2);
     assert_eq!(register.sheet.selection.n_items(), 1);
     assert_eq!(
-        register.selected(),
-        Some("bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc")
+        register.selected().unwrap().address,
+        "bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc"
     );
 }
 
@@ -107,8 +110,8 @@ fn refresh_follows_the_full_address_when_two_accounts_share_a_derivation() {
     assert_eq!(new.sheet.selection.n_items(), 2);
     assert_eq!(new.sheet.selection.selected(), 0);
     assert_eq!(
-        new.selected(),
-        Some("bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc")
+        new.selected().unwrap().address,
+        "bc1qynnywxcvs9dwuqk8h53xzn9kpeyprgqeacxwtc"
     );
 }
 

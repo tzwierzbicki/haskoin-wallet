@@ -84,7 +84,7 @@ pub struct Coin {
 }
 
 impl Coin {
-    fn is_consistent(&self) -> bool {
+    pub(crate) fn is_consistent(&self) -> bool {
         let held = matches!(
             self.lock,
             Some(CoinLock::Transaction | CoinLock::Replacement)

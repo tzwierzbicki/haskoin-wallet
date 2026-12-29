@@ -1,4 +1,4 @@
-//! Local reads, receiving addresses, report exports and interactive sync through the JSON commands of `hw`.
+//! Reads, record edits, receiving addresses, reports and interactive sync through the JSON commands of `hw`.
 //!
 //! The client runs the given executable with the caller's environment. Use a
 //! worker thread for these blocking calls. Each call waits for its subprocess
@@ -7,6 +7,7 @@
 mod activity;
 mod addresses;
 mod directory;
+mod edit;
 mod failure;
 mod holdings;
 mod monthly;
@@ -23,6 +24,7 @@ use std::process::{Command, Stdio};
 
 pub use addresses::{Address, AddressBalance};
 pub use directory::{ContactEntry, ContactHolder, TagUsage};
+pub use edit::{Edit, Record};
 pub use failure::{CommandFailure, FailedNetwork, Reason};
 pub use holdings::{Coin, CoinBalance, CoinLock};
 pub use monthly::{BalancePoint, Day, Month, MonthFigures, ParseDayError, Summary, Unconfirmed};
@@ -62,6 +64,12 @@ pub enum Error {
     InvalidAccountType,
     /// The report uses an unsupported filter or an unsuitable output path.
     InvalidReport,
+    /// A scoped edit needs a portfolio and an unambiguous target.
+    InvalidEdit,
+    /// A tag the command-line parser would reject before producing JSON.
+    InvalidTag,
+    /// An unsuitable contact label.
+    InvalidLabel,
     /// Pending payments changed while the client was reading history.
     PendingChanged,
     /// This client stopped the sync and received no final result.
@@ -118,6 +126,9 @@ impl fmt::Debug for Error {
             Self::InvalidNetwork => out.write_str("InvalidNetwork"),
             Self::InvalidAccountType => out.write_str("InvalidAccountType"),
             Self::InvalidReport => out.write_str("InvalidReport"),
+            Self::InvalidEdit => out.write_str("InvalidEdit"),
+            Self::InvalidTag => out.write_str("InvalidTag"),
+            Self::InvalidLabel => out.write_str("InvalidLabel"),
             Self::PendingChanged => out.write_str("PendingChanged"),
             Self::Stopped => out.write_str("Stopped"),
         }
@@ -143,6 +154,9 @@ impl fmt::Display for Error {
             Self::InvalidNetwork => out.write_str("Invalid network name."),
             Self::InvalidAccountType => out.write_str("Invalid account type for this network."),
             Self::InvalidReport => out.write_str("Invalid report request."),
+            Self::InvalidEdit => out.write_str("Invalid wallet edit."),
+            Self::InvalidTag => out.write_str("Use up to 32 letters (a–z), digits, hyphens or underscores. Start with a letter or digit."),
+            Self::InvalidLabel => out.write_str("Use a single line without control characters or spaces at either end."),
             Self::PendingChanged => {
                 out.write_str("Pending payments changed. Refresh to read them again.")
             }
@@ -157,6 +171,8 @@ impl std::error::Error for Error {}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Overview {
     pub unit: String,
+    /// Shown networks in configuration order, even without a portfolio.
+    pub networks: Vec<String>,
     /// Shown networks configured without a server. Local reads still work.
     pub offline_networks: BTreeSet<String>,
     pub portfolios: Vec<Portfolio>,
@@ -204,6 +220,7 @@ impl Client {
                 command: "showconfig",
             })?;
         let mut hosts = BTreeMap::new();
+        let mut networks = Vec::new();
         for setting in &settings {
             if let Some(network) = setting.key.strip_prefix("host-") {
                 let value = setting.value.as_str().filter(|value| !value.is_empty());
@@ -215,9 +232,12 @@ impl Client {
                         command: "showconfig",
                     });
                 }
+                if value != Some("none") {
+                    networks.push(network.to_owned());
+                }
             }
         }
-        if hosts.is_empty() {
+        if networks.is_empty() {
             return Err(Error::InvalidResponse {
                 command: "showconfig",
             });
@@ -252,7 +272,7 @@ impl Client {
                     command: "portfolios",
                 });
             }
-            if !hosts.contains_key(network.network.as_str()) {
+            if !networks.contains(&network.network) {
                 return Err(Error::InvalidResponse {
                     command: "showconfig",
                 });
@@ -261,6 +281,7 @@ impl Client {
 
         Ok(Overview {
             unit: unit.to_owned(),
+            networks,
             offline_networks: hosts
                 .into_iter()
                 .filter(|(_, offline)| *offline)
@@ -299,13 +320,27 @@ impl Client {
         command: &'static str,
         args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
     ) -> Result<T, Error> {
-        let output = Command::new(&self.executable)
-            .arg(command)
-            .args(args)
-            .arg("--json")
+        self.run_json(command, args, &[]).map(|(answer, _)| answer)
+    }
+
+    // Edits put all positional text after --, including option-like labels.
+    // Keep stderr for their notices, e.g. a lock that stops a pending payment.
+    fn run_json<T: serde::de::DeserializeOwned>(
+        &self,
+        command: &'static str,
+        args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
+        words: &[&str],
+    ) -> Result<(T, Vec<u8>), Error> {
+        let mut process = Command::new(&self.executable);
+        process.arg(command).args(args).arg("--json");
+        if words.is_empty() {
+            process.stderr(Stdio::null());
+        } else {
+            process.arg("--").args(words).stderr(Stdio::piped());
+        }
+        let output = process
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
             .output()
             .map_err(|error| Error::Process {
                 command,
@@ -321,6 +356,8 @@ impl Client {
         if !output.status.success() {
             return Err(Error::Exit { command, code });
         }
-        serde_json::from_slice(&output.stdout).map_err(|_| Error::InvalidResponse { command })
+        let reply = serde_json::from_slice(&output.stdout)
+            .map_err(|_| Error::InvalidResponse { command })?;
+        Ok((reply, output.stderr))
     }
 }

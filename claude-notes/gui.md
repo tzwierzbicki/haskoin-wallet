@@ -20,10 +20,9 @@ three prototypes use invented data and never run `hw`.
 - An unpresented Adwaita dialog can give an empty widget walk. Start at
   `dialog.child()`. For checks on the page's buttons, use the toolbar's
   content as in `test_support::sync_dialog`. Its header adds a Back action.
-- A scan question can inherit the height of a short progress view. A
-  widget test can click both answers even if they are below the fold.
-  Check a 640 × 480 capture after the question opens and keep room for
-  the choices as in `screens/sync/run.rs`.
+- Check scan questions at 640 × 480. A short progress view can hide
+  both answers below the fold even when a widget test clicks them.
+  Reserve space as in `screens/sync/run.rs`.
 - A startup failure with the sidebar hidden can trigger a GTK critical in
   `gtk_widget_is_ancestor` when the selectable explanation appears. Return
   focus to Refresh as it becomes enabled. Check repeated failures with
@@ -53,9 +52,10 @@ three prototypes use invented data and never run `hw`.
   can be absent from `contacts` (see `address-book.md`). On receipts skip
   `otheroutputs` as in `counterpartAddresses` in `Database/TxInfo.hs`.
   Keep explicit `contacts` for payments in preparation (`shownCounterparts`).
-- Check deferred reads with the frame clock's `after-paint` signal, as in
-  `application.rs`. A GTK tick runs before paint. In a live check, mark
-  the first painted overview and check the marker when `hw activity` starts.
+- A GTK tick runs before paint. For deferred reads, mark the overview at
+  `after-paint` and check the marker when `hw activity` starts.
+- To check tag lock warnings, prepare a payment first and lock a tag on
+  its input address. A successful JSON reply can have a warning on stderr.
 - For month boundaries use the portfolio's statement, including blocks
   of other portfolios. In the two-portfolio trial a higher block dated
   31 October put a 1 November receipt in October. See `activity.md`.

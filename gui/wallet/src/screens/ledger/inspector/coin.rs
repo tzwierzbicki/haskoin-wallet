@@ -2,7 +2,7 @@
 //! imposed a lock. A pending holder is identified by its complete hash.
 
 use super::super::coins;
-use super::{Amounts, field, identifier, label, section, tags, wrapped};
+use super::{Amounts, actions, field, identifier, label, section, tags, wrapped};
 use adw::prelude::*;
 use gtk::Orientation::Vertical;
 use hw_client::{BlockRef, Coin, CoinLock};
@@ -29,6 +29,14 @@ pub(in crate::screens::ledger) fn details(coin: &Coin, amounts: Amounts<'_>) -> 
     hero.append(&status);
     if let Some(reason) = reason(coin) {
         hero.append(&wrapped(&reason, "inspector-note"));
+    }
+    let edit = match coin.lock {
+        None | Some(CoinLock::Tag) => Some(("Lock coin", "lock-coin")),
+        Some(CoinLock::User) => Some(("Unlock coin", "unlock-coin")),
+        _ => None,
+    };
+    if let Some(edit) = edit {
+        hero.append(&actions([edit]));
     }
     body.append(&hero);
     if let Some(hash) = &coin.locked_by {
@@ -83,7 +91,7 @@ fn reason(coin: &Coin) -> Option<String> {
             Some(CoinLock::Replacement) => {
                 "A pending payment replaces the transaction that created this coin."
             }
-            Some(CoinLock::User) => "You locked this coin in hw.",
+            Some(CoinLock::User) => "You locked this coin.",
             Some(CoinLock::Tag) => "A tag on this address locks its coins.",
             Some(CoinLock::Tokens) => {
                 "This coin holds Bitcoin Cash tokens. The wallet protects them from spending."

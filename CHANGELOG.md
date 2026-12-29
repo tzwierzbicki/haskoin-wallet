@@ -273,6 +273,9 @@ Using `hw`:
   report down to one wallet or to one portfolio. `--holder` names the holder,
   and `--price` with `--currency` adds values at prices you give. The file
   carries its fonts.
+- **Desktop record editing.** [Edit labels and tags](gui/README.md#edit-records)
+  on addresses and transactions, add or delete contacts, and lock or
+  unlock individual coins or all coins at addresses with a given tag.
 - **Desktop Receive.** [Receive a payment](gui/README.md#receive-a-payment)
   in the selected portfolio. Show the latest address and its QR code or
   request a new address for the chosen network and account.

@@ -1,6 +1,6 @@
 # Haskoin Wallet desktop design
 
-The [desktop app](README.md) supports local reads, manual sync and receiving payments.
+The [desktop app](README.md) supports local reads, manual sync, receiving payments and record edits.
 [Prototype 3](prototype3/README.md) is the visual reference. Each prototype
 keeps its own demonstration data. The application uses the JSON answers of
 `hw` and has no dependency on the prototypes.
@@ -136,6 +136,34 @@ occur after a commit or after a pending transaction was sent again.
   GTK column view and a fixed 340sp inspector. In a narrow window the inspector and navigation
   slide over the page. Keyboard shortcuts and the unit selector remain
   available. [Formatting](wallet/src/format.rs) is independent of GTK.
+
+## Record edits
+
+An [edit form](wallet/src/screens/edit.rs) captures the filtered selection
+and its portfolio when opened. Window actions can open a form only.
+The app disables edits while reading, syncing or showing stale data after
+a failed read. The submit button consumes the request before starting a
+worker. A deletion gets `--yes` only after confirmation in that dialog.
+
+The [client](hw-client/src/edit.rs) uses full addresses, outpoints and
+transaction hashes. A pending payment uses its unsigned hash. Address and
+coin edits specify the network. Transaction labels and tags are shared,
+so `hw` rejects a network option. Check every returned view against the
+selected portfolio and require the requested network among them.
+
+Tag settings and the address book use database-wide commands. Get the
+available networks for a new contact from `showconfig --host`, even with
+no portfolio. Only `newcontact` and `deletecontact` target contacts
+unambiguously. A wallet can acquire a contact address between reading
+the directory and running `label`, `tag` or `untag`. A separate ownership
+check cannot prevent that race.
+
+Pass user text as separate arguments after `--`. Display notices from a
+successful edit as plain text. A tag lock can stop a pending payment and
+`hw` reports that on stderr. A missing or mismatched reply leaves the
+outcome uncertain. Never repeat the write. Refresh after each attempt to
+replace the portfolio figures and active page together. Other listings
+are read on demand and a fresh snapshot invalidates the monthly cache.
 
 ## Report files
 

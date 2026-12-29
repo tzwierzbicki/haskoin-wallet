@@ -1,4 +1,5 @@
 //! Exercise the real GTK widgets with the same synthetic CLI as the client.
+pub mod edit;
 pub mod receive;
 pub mod sync;
 

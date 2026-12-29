@@ -1,7 +1,7 @@
 use serde::{Deserialize, Deserializer};
 
 use crate::directory::{ContactGroup, TagUsage};
-use crate::{Address, AddressBalance, Coin, CoinBalance, Transaction};
+use crate::{Address, AddressBalance, Coin, CoinBalance, Contact, Transaction};
 
 /// A portfolio from the current listing. Only the fingerprint and portfolio
 /// index identify it across wallet renumbering.
@@ -169,6 +169,24 @@ impl From<&Portfolio> for PortfolioRef {
 #[derive(Deserialize)]
 #[serde(tag = "type")]
 pub(crate) enum Reply {
+    #[serde(rename = "contact")]
+    Contact { network: String, contact: Contact },
+    #[serde(rename = "contactdeleted")]
+    ContactDeleted { network: String, contact: Contact },
+    #[serde(rename = "tagrenamed")]
+    TagRenamed { from: String, tag: TagUsage },
+    #[serde(rename = "tagdeleted")]
+    TagDeleted { tag: TagUsage },
+    #[serde(rename = "labelledtxs")]
+    LabelledTxs {
+        edit: String,
+        txs: Vec<HeldTransaction>,
+    },
+    #[serde(rename = "coin")]
+    Coin {
+        account: AddressAccount,
+        coin: Box<Coin>,
+    },
     #[serde(rename = "contacts")]
     Contacts { groups: Vec<ContactGroup> },
     #[serde(rename = "tags")]

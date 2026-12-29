@@ -141,12 +141,18 @@ impl State {
         true
     }
 
-    // Offline accounts can receive too. Avoid opening a second writer
-    // while this window's sync may be waiting for a scan decision.
-    pub fn can_receive(&self) -> bool {
+    // A database can have contacts and tags before it has a portfolio.
+    pub fn can_edit(&self) -> bool {
         !self.reading()
             && matches!(self.sync, SyncState::Idle)
             && self.error.is_none()
+            && self.snapshot.is_some()
+    }
+
+    // Offline accounts can receive too. Avoid opening a second writer
+    // while this window's sync may be waiting for a scan decision.
+    pub fn can_receive(&self) -> bool {
+        self.can_edit()
             && self
                 .active()
                 .is_some_and(|p| p.networks.iter().any(|n| !n.accounts.is_empty()))
@@ -154,9 +160,7 @@ impl State {
 
     // A manual sync covers all portfolios, including inactive ones.
     pub fn can_sync(&self) -> bool {
-        !self.reading()
-            && matches!(self.sync, SyncState::Idle)
-            && self.error.is_none()
+        self.can_edit()
             && self.snapshot.as_ref().is_some_and(|snapshot| {
                 let data = &snapshot.overview;
                 data.portfolios

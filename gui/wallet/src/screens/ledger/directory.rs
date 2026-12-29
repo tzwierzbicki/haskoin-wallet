@@ -1,7 +1,9 @@
 //! Database-wide contacts and tags share the ledger's selection,
 //! keyboard controls and inspector, but never show portfolio totals.
 
-use super::{Row, Sheet, Toolbar, filters, footer, format, inspector, label, panes, table};
+use super::{
+    Row, Sheet, Toolbar, edit_button, filters, footer, format, inspector, label, panes, table,
+};
 use adw::prelude::*;
 use gtk::{
     Orientation::{Horizontal, Vertical},
@@ -17,7 +19,7 @@ pub struct Register<T> {
 }
 
 impl<T> Register<T> {
-    fn selected(&self) -> Option<&T> {
+    pub fn selected(&self) -> Option<&T> {
         let item = self
             .sheet
             .selection
@@ -36,6 +38,7 @@ pub trait Entry: Sized + 'static {
     const MODES: &'static [&'static str];
     const SEARCH: &'static str;
     const FOLDS: &'static [(i32, &'static [u32])];
+    const CREATE: (&'static str, &'static str);
 
     fn same_record(&self, other: &Self) -> bool;
     fn search(&self) -> String;
@@ -97,6 +100,11 @@ pub fn view<T: Entry>(
     bar.add_css_class("ledger-filters");
     bar.append(&mode);
     bar.append(&clear);
+    let (title, edit) = T::CREATE;
+    let create = edit_button(title, edit);
+    create.set_hexpand(true);
+    create.set_halign(gtk::Align::End);
+    bar.append(&create);
     let content = gtk::Box::new(Vertical, 0);
     content.append(&toolbar.bar);
     content.append(&bar);
@@ -141,6 +149,7 @@ impl Entry for ContactEntry {
         &["All contacts", "Tagged", "Untagged", "Held by a wallet"];
     const SEARCH: &'static str = "Search labels, addresses, networks and tags (Ctrl+F)";
     const FOLDS: &'static [(i32, &'static [u32])] = &[(620, &[3])];
+    const CREATE: (&'static str, &'static str) = ("New contact", "new-contact");
 
     fn same_record(&self, other: &Self) -> bool {
         self.network == other.network && self.address == other.address
@@ -216,6 +225,7 @@ impl Entry for TagUsage {
     const MODES: &'static [&'static str] = &["All tags", "Locks coins", "Unused"];
     const SEARCH: &'static str = "Search tag names and colours (Ctrl+F)";
     const FOLDS: &'static [(i32, &'static [u32])] = &[(630, &[2, 3])];
+    const CREATE: (&'static str, &'static str) = ("Set up tag", "new-tag");
 
     fn same_record(&self, other: &Self) -> bool {
         self.name == other.name

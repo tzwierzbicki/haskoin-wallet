@@ -50,6 +50,7 @@ mod tests {
             let previous = Rc::downgrade(&state.monthly);
             let snapshot = Snapshot {
                 overview: Overview {
+                    networks: vec!["btc".into(), "bch".into()],
                     offline_networks: Default::default(),
                     unit: "btc".into(),
                     portfolios: vec![directory_portfolio()],

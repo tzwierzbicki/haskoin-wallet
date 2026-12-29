@@ -3,9 +3,9 @@
 The [desktop app](wallet/) remembers [your portfolio](#choose-a-portfolio). It shows
 balances, monthly activity, issued addresses, unspent coins and the
 transaction ledger, including pending payments. You can
-[receive a payment](#receive-a-payment), [sync all wallets](#sync-all-wallets), browse
-contacts and tags across all wallets and portfolios, and
-[preview and save reports](#preview-and-save-reports).
+[receive a payment](#receive-a-payment), [sync all wallets](#sync-all-wallets),
+[edit records](#edit-records), [lock or unlock coins](#lock-or-unlock-coins)
+and [preview and save reports](#preview-and-save-reports).
 [Prototype 3](prototype3/README.md) is the visual reference. The prototypes
 remain standalone demonstrations with invented data.
 
@@ -72,8 +72,9 @@ delete that portfolio, choose another one. A new wallet can have the
 same wallet number. The app will ask you to choose again even then.
 
 The choice applies to balances, monthly activity, transactions, coins,
-addresses, Receive and PDF statements. Contacts, tags, sync, the journal and
-the spreadsheet still cover all portfolios.
+addresses, Receive and PDF statements. The app also checks the selected
+portfolio when you edit a transaction, address or coin. Contacts, tag
+settings, sync, the journal and the spreadsheet cover all portfolios.
 
 ## Sync all wallets
 
@@ -263,6 +264,48 @@ itself has no tags.
 The ledger shows the filter above the rows and the matching amounts below
 them. These amounts cover only the selected network and portfolio. Use
 **Clear** to return to the full ledger.
+
+## Edit records
+
+Select a row and open **Details**. For a transaction, choose **Summary**.
+Check the record and scope in the dialog before you save. **Cancel**
+leaves the wallet unchanged. Editing works offline. Wait for any sync or
+refresh to finish first.
+
+- **Addresses** lets you edit or clear a receiving address label. You
+  can add or remove tags on both receiving and change addresses. Adding
+  or removing a tag can change which coins you can spend.
+- **Transactions** lets you edit the label and tags of a posted or
+  pending transaction. The change applies everywhere the same transaction
+  appears, across portfolios and networks. **Remove tag** lists only the
+  transaction's own tags.
+- In **Contacts**, select **New contact** and choose the network. Enter
+  the address and optionally a label and a tag. **Delete contact** removes
+  the address book entry, including its tags. A wallet that holds the
+  address keeps it. Editing an existing contact's label or tags is
+  unavailable because `hw` can apply that edit to a wallet address instead.
+- In **Tags**, select **Set up tag** to create a tag or set its colour.
+  An existing tag takes the colour you choose, including **None**. You can
+  rename a tag or change its colour in its details. **Delete tag** removes
+  it from all records and removes its coin locks.
+
+### Lock or unlock coins
+
+In **Coins**, **Lock coin** keeps one coin out of payments. **Unlock
+coin** removes a manual lock. A pending payment, a tag or another
+restriction can still keep the coin unavailable.
+
+In **Tags**, **Lock coins** applies to current and future coins at all
+addresses with that tag, across all wallets. Tags on contacts and
+transactions do not lock coins. A new lock can prevent signing or
+sending a pending payment. It cannot stop a payment already sent.
+Read any warning from `hw` before closing the dialog. **Unlock coins**
+removes only that tag's lock. Check **Spendable** after the refresh.
+
+After each request the app reloads the portfolio figures and the current
+list. A filter can hide a changed row. Use **Clear** to see all rows.
+If the app cannot confirm a change, check the refreshed records before
+trying again. If the refresh failed, select **Refresh** first.
 
 ## Preview and save reports
 

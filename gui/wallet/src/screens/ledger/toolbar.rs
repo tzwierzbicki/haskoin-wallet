@@ -1,4 +1,4 @@
-//! Network navigation and table controls shared by the read-only listings.
+//! Network navigation and table controls shared by the ledger listings.
 
 use super::{Unit, format, label};
 use adw::prelude::*;

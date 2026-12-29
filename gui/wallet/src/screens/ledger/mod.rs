@@ -75,7 +75,7 @@ impl Register {
         });
     }
 
-    fn selected(&self) -> Option<&Transaction> {
+    pub fn selected(&self) -> Option<&Transaction> {
         let item = self
             .sheet
             .selection
@@ -84,6 +84,14 @@ impl Register {
             .ok()?;
         Some(&self.rows[item.borrow::<Row>().index])
     }
+}
+
+fn edit_button(label: &str, edit: &str) -> gtk::Button {
+    gtk::Button::builder()
+        .label(label)
+        .action_target(&edit.to_variant())
+        .action_name("win.edit")
+        .build()
 }
 
 /// Build a register for the rows returned by the wallet in their supplied order.

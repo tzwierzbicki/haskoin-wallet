@@ -21,7 +21,7 @@ use hw_client::{Tag, Transaction};
 pub(super) use address::details as address_details;
 pub(super) use coin::details as coin_details;
 
-use super::{Row, label, record};
+use super::{Row, edit_button, label, record};
 use crate::{
     format::{self, Unit},
     screens::{copy_button, wrapped},
@@ -242,4 +242,25 @@ fn tags(tags: &[Tag]) -> adw::WrapBox {
         list.append(&badge);
     }
     list
+}
+
+fn actions(edits: impl IntoIterator<Item = (&'static str, &'static str)>) -> adw::WrapBox {
+    let row = adw::WrapBox::builder()
+        .child_spacing(6)
+        .line_spacing(6)
+        .build();
+    for (label, edit) in edits {
+        row.append(&edit_button(label, edit));
+    }
+    row
+}
+
+fn label_and_tag_actions(can_label: bool, has_tags: bool) -> adw::WrapBox {
+    actions(
+        can_label
+            .then_some(("Edit label", "label"))
+            .into_iter()
+            .chain([("Add tag", "tag")])
+            .chain(has_tags.then_some(("Remove tag", "untag"))),
+    )
 }

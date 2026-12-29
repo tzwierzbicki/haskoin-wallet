@@ -1,6 +1,9 @@
 //! Wallet status and amounts, followed by the exact transaction identifiers.
 
-use super::{Amounts, field, identifier, label, purpose, record, section, tags, wrapped};
+use super::{
+    Amounts, field, identifier, label, label_and_tag_actions, purpose, record, section, tags,
+    wrapped,
+};
 use adw::prelude::*;
 use gtk::Orientation::{Horizontal, Vertical};
 use hw_client::{BlockRef, CoinHold, Transaction};
@@ -53,6 +56,9 @@ fn headline(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
     hero.append(&line);
     if !tx.tags.is_empty() {
         hero.append(&tags(&tx.tags));
+    }
+    if tx.txid.is_some() || tx.pending.is_some() {
+        hero.append(&label_and_tag_actions(true, !tx.tags.is_empty()));
     }
     hero
 }

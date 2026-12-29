@@ -20,14 +20,14 @@ pub struct Register {
 }
 
 impl Register {
-    fn selected(&self) -> Option<&str> {
+    pub fn selected(&self) -> Option<&Address> {
         let row = self
             .sheet
             .selection
             .selected_item()?
             .downcast::<glib::BoxedAnyObject>()
             .ok()?;
-        Some(&self.rows[row.borrow::<Row>().index].address)
+        Some(&self.rows[row.borrow::<Row>().index])
     }
 }
 
@@ -69,9 +69,9 @@ pub fn view(
     let toolbar = Toolbar::new(holdings, unit, Tab::Addresses, &search);
     let (bar, model) = filter_bar(&rows, &chain, &search, &usage);
     let selection = gtk::SingleSelection::new(Some(model.clone()));
-    if let Some(address) = previous.and_then(Register::selected)
+    if let Some(old) = previous.and_then(Register::selected)
         && let Some(index) =
-            (0..model.n_items()).find(|&i| rows[table::row_index(&model, i)].address == address)
+            (0..model.n_items()).find(|&i| rows[table::row_index(&model, i)].address == old.address)
     {
         selection.set_selected(index);
     }

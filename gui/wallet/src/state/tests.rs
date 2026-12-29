@@ -40,6 +40,7 @@ fn a_saved_fingerprint_selects_the_same_portfolio_after_the_wallet_is_renumbered
             &fake.client(),
             Overview {
                 unit: "sat".into(),
+                networks: vec!["btc".into(), "bch".into()],
                 offline_networks: Default::default(),
                 portfolios: vec![terminal, saved],
             },
@@ -71,6 +72,7 @@ fn a_deleted_saved_portfolio_does_not_select_the_reused_wallet_number() {
             &fake.client(),
             Overview {
                 unit: "sat".into(),
+                networks: vec!["btc".into(), "bch".into()],
                 offline_networks: Default::default(),
                 portfolios: vec![replacement],
             },
@@ -113,6 +115,7 @@ fn a_failed_selection_read_keeps_the_previous_page_and_selection() {
     state.load_fixture(Snapshot {
         overview: Overview {
             unit: "sat".into(),
+            networks: vec!["btc".into(), "bch".into()],
             offline_networks: Default::default(),
             portfolios: vec![current, alternate],
         },
@@ -138,6 +141,7 @@ fn an_old_read_cannot_publish_when_a_new_selection_is_loading() {
     let choice = PortfolioScope::from(&alternate);
     let overview = Overview {
         unit: "sat".into(),
+        networks: vec!["btc".into(), "bch".into()],
         offline_networks: Default::default(),
         portfolios: vec![current, alternate],
     };
@@ -180,6 +184,7 @@ fn an_offline_portfolio_can_receive_before_its_first_sync() {
     let mut state = State::default();
     state.load_fixture(Snapshot {
         overview: Overview {
+            networks: vec!["btc".into(), "bch".into()],
             offline_networks: ["btc".into(), "bch".into()].into(),
             unit: "sat".into(),
             portfolios: vec![portfolio],
@@ -194,6 +199,7 @@ fn receive_waits_for_sync_and_its_followup_read_to_finish() {
     let snapshot = Snapshot {
         overview: Overview {
             unit: "sat".into(),
+            networks: vec!["btc".into(), "bch".into()],
             offline_networks: Default::default(),
             portfolios: vec![directory_portfolio()],
         },
@@ -225,6 +231,7 @@ fn sync_is_available_when_only_an_inactive_portfolio_has_a_server() {
     let mut state = State::default();
     state.load_fixture(Snapshot {
         overview: Overview {
+            networks: vec!["btc".into(), "bch".into()],
             offline_networks: ["btc".into()].into(),
             unit: "sat".into(),
             portfolios: vec![active, other],
@@ -240,6 +247,7 @@ fn sync_needs_at_least_one_portfolio_with_an_online_network() {
         let mut state = State::default();
         state.load_fixture(Snapshot {
             overview: Overview {
+                networks: vec!["btc".into(), "bch".into()],
                 offline_networks: ["btc".into(), "bch".into()].into(),
                 unit: "sat".into(),
                 portfolios,
@@ -254,6 +262,7 @@ fn sync_needs_at_least_one_portfolio_with_an_online_network() {
 fn sync_can_start_again_after_the_current_page_is_refreshed() {
     let overview = Overview {
         unit: "sat".into(),
+        networks: vec!["btc".into(), "bch".into()],
         offline_networks: Default::default(),
         portfolios: vec![crate::test_support::directory_portfolio()],
     };
@@ -287,6 +296,7 @@ fn a_read_pending_when_sync_finishes_is_repeated_with_its_original_filter() {
     state.load_fixture(Snapshot {
         overview: Overview {
             unit: "sat".into(),
+            networks: vec!["btc".into(), "bch".into()],
             offline_networks: Default::default(),
             portfolios: vec![crate::test_support::directory_portfolio()],
         },
@@ -323,6 +333,7 @@ fn sync_completion_invalidates_a_pending_monthly_read() {
     state.load_fixture(Snapshot {
         overview: Overview {
             unit: "sat".into(),
+            networks: vec!["btc".into(), "bch".into()],
             offline_networks: Default::default(),
             portfolios: vec![crate::test_support::directory_portfolio()],
         },
@@ -357,6 +368,7 @@ fn cancelling_or_declining_keeps_the_last_view_without_a_warning() {
     let mut state = State::default();
     state.load_fixture(Snapshot {
         overview: Overview {
+            networks: vec!["btc".into(), "bch".into()],
             offline_networks: Default::default(),
             unit: "sat".into(),
             portfolios: vec![],
@@ -401,6 +413,7 @@ fn a_failed_refresh_keeps_the_last_successful_view() {
     state.update(Message::Refresh);
     state.load_fixture(Snapshot {
         overview: Overview {
+            networks: vec!["btc".into(), "bch".into()],
             offline_networks: Default::default(),
             unit: "bit".into(),
             portfolios: vec![],

@@ -153,3 +153,7 @@ overlay-split-view > .sidebar-pane.end:dir(ltr) {
 .receive-choices dropdown:disabled, .receive-choices dropdown:disabled > button { color: var(--ink); opacity: 1; }
 .receive-address { font-family: monospace; font-size: 0.96em; }
 .receive-result button.copy-value { padding: 5px 10px; background: var(--row-selected); }
+
+.edit-fields { padding: 12px 24px; }
+.edit-actions { padding: 12px 24px 18px; }
+.edit-id { font-family: monospace; font-size: 0.96em; }

@@ -6,6 +6,8 @@ mod activity;
 mod addresses;
 #[path = "client/directory.rs"]
 mod directory;
+#[path = "client/edit.rs"]
+mod edit;
 #[path = "client/holdings.rs"]
 mod holdings;
 #[path = "client/last_sync.rs"]
@@ -72,10 +74,10 @@ fn a_wallet_with_no_portfolios_still_reports_its_unit() {
     assert!(overview.portfolios.is_empty());
 }
 
-// Offline host settings must be preserved without retaining any server URL.
+// Keep shown networks in configuration order and their offline state, without server URLs.
 #[test]
-fn the_overview_keeps_only_offline_network_names_from_host_settings() {
-    let config = r#"{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"},{"key":"host-bch","value":"https://synthetic.example/server"},{"key":"host-btcreg","value":"local"}]}"#;
+fn the_overview_keeps_visible_networks_even_without_a_portfolio() {
+    let config = r#"{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"},{"key":"host-bch","value":"https://synthetic.example/server"},{"key":"host-btcreg","value":"local"},{"key":"host-bchreg","value":"none"}]}"#;
     let fake = FakeHw::serving(&[
         (CONFIG_ARGS, config, 0),
         (
@@ -93,6 +95,7 @@ fn the_overview_keeps_only_offline_network_names_from_host_settings() {
             .collect::<Vec<_>>(),
         ["btc"]
     );
+    assert_eq!(overview.networks, ["btc", "bch", "btcreg"]);
     assert!(!format!("{overview:?}").contains("synthetic.example"));
 }
 

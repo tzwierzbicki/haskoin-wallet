@@ -1,7 +1,7 @@
 //! Show the exact address supplied by hw in text, clipboard and QR form.
 
 use super::super::addresses;
-use super::{Amounts, field, identifier, label, section, tags, wrapped};
+use super::{Amounts, field, identifier, label, label_and_tag_actions, section, tags, wrapped};
 use adw::prelude::*;
 use gtk::Orientation::Vertical;
 use hw_client::Address;
@@ -19,6 +19,7 @@ pub(in crate::screens::ledger) fn details(a: &Address, amounts: Amounts<'_>) -> 
         hero.append(&wrapped(&a.label, "ledger-inspector-description"));
     }
     hero.append(&identifier(kind, &a.address));
+    hero.append(&label_and_tag_actions(!a.internal, !a.tags.is_empty()));
     hero.append(&crate::screens::qr::address(&a.address));
     body.append(&hero);
 

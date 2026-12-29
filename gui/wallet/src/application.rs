@@ -46,6 +46,7 @@ struct App {
     identity: adw::Bin,
     refresh: gio::SimpleAction,
     receive: gio::SimpleAction,
+    edit: gio::SimpleAction,
     sync: gio::SimpleAction,
     spinner: gtk::Spinner,
     error: adw::Banner,
@@ -99,6 +100,7 @@ fn setup(window: &adw::ApplicationWindow, client: Client, preference: Preference
         split,
         identity: adw::Bin::new(),
         refresh: gio::SimpleAction::new("refresh", None),
+        edit: gio::SimpleAction::new("edit", Some(glib::VariantTy::STRING)),
         receive: gio::SimpleAction::new("receive", None),
         sync: gio::SimpleAction::new("sync", None),
         spinner: gtk::Spinner::new(),
@@ -200,6 +202,30 @@ impl App {
             }
         ));
         window.add_action(&self.receive);
+        self.edit.connect_activate(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            #[weak]
+            window,
+            move |_, target| {
+                if window.visible_dialog().is_some() || !app.state.borrow().can_edit() {
+                    return;
+                }
+                let Some(action) = target.and_then(|t| t.str()) else {
+                    return;
+                };
+                let Some(form) = app.edit_form(action) else {
+                    return;
+                };
+                let weak = Rc::downgrade(&app);
+                form.present(&window, app.client.clone(), move || {
+                    if let Some(app) = weak.upgrade() {
+                        app.dispatch(Message::Refresh);
+                    }
+                });
+            }
+        ));
+        window.add_action(&self.edit);
         self.sync.connect_activate(glib::clone!(
             #[weak(rename_to = app)]
             self,
@@ -313,6 +339,36 @@ impl App {
             }
         });
         window.add_action(&coins);
+    }
+
+    // Resolve the current filtered row here. A window action can request
+    // a form, but it cannot supply the record or authorize a write.
+    fn edit_form(&self, action: &str) -> Option<screens::edit::Form> {
+        use screens::edit::Form;
+        let state = self.state.borrow();
+        let active = state.active();
+        let network = state.network();
+        match self.register.borrow().as_ref()? {
+            Register::Addresses(list) => Form::address(action, active?, network?, list.selected()?),
+            Register::Transactions(list) => {
+                Form::transaction(action, active?, network?, list.selected()?)
+            }
+            Register::Coins(list) => Form::coin(
+                action,
+                active?,
+                network?,
+                list.selected()?,
+                state.display_unit(),
+            ),
+            Register::Contacts(_) if action == "new-contact" => {
+                Form::new_contact(&state.snapshot.as_ref()?.overview.networks)
+            }
+            Register::Contacts(list) if action == "delete-contact" => {
+                Some(Form::delete_contact(list.selected()?))
+            }
+            Register::Tags(list) => Form::tag(action, list.selected()),
+            _ => None,
+        }
     }
 
     fn header(&self, window: &adw::ApplicationWindow) -> adw::HeaderBar {
@@ -456,6 +512,7 @@ impl App {
         let state = self.state.borrow();
         self.refresh.set_enabled(!state.reading());
         self.receive.set_enabled(state.can_receive());
+        self.edit.set_enabled(state.can_edit());
         self.identity.set_sensitive(!state.reading());
         self.sync.set_enabled(state.can_sync());
         self.spinner.set_spinning(state.reading());

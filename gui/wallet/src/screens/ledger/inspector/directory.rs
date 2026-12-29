@@ -1,6 +1,6 @@
 //! Keep database-wide usage separate from the active portfolio's activity.
 
-use super::{field, identifier, section, tags, wrapped};
+use super::{actions, field, identifier, section, tags, wrapped};
 use crate::format::network_name;
 use adw::prelude::*;
 use gtk::Orientation::Vertical;
@@ -14,6 +14,7 @@ pub fn contact(c: &ContactEntry, portfolio: Option<&Portfolio>) -> gtk::Box {
         hero.append(&wrapped(&c.label, "ledger-inspector-description"));
     }
     hero.append(&identifier("Address", &c.address));
+    hero.append(&actions([("Delete contact", "delete-contact")]));
     body.append(&hero);
     let info = section("");
     info.append(&field("Network", network_name(&c.network)));
@@ -62,6 +63,17 @@ pub fn tag(t: &TagUsage, portfolio: Option<&Portfolio>) -> gtk::Box {
         "Locks coins",
         if t.locks_coins { "Yes" } else { "No" },
     ));
+    let lock = if t.locks_coins {
+        ("Unlock coins", "unlock-tag")
+    } else {
+        ("Lock coins", "lock-tag")
+    };
+    hero.append(&actions([
+        ("Rename tag", "rename-tag"),
+        ("Set colour", "color-tag"),
+        lock,
+        ("Delete tag", "delete-tag"),
+    ]));
     body.append(&hero);
     let usage = section("All wallets and portfolios");
     usage.append(&field("Addresses", &t.addresses.to_string()));
