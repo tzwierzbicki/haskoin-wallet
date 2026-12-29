@@ -375,6 +375,11 @@ switching chains is local. Check their combined total and spendable
 amount against the network. The store supplies the confirmation amounts
 separately. Before the first sync, ignore the zero placeholders in JSON.
 
+Sort each chain by creation time across account types so a new address
+appears at the top even when its account comes last in the reply. The
+timestamps have one-second precision. Break ties by account type, then
+by descending address index. Keep the type and usage filters local.
+
 The [address list](wallet/src/screens/ledger/addresses.rs) follows the
 CLI in using the transaction count for usage. A spent address can have
 zero balance. Restore selection by the full address within the network

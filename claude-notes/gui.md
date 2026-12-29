@@ -84,12 +84,12 @@ three prototypes use invented data and never run `hw`.
 - To check a wallet name in the footer, wait for layout and check both
   `label.is_mapped()` and `!label.layout().is_ellipsized()`. The label's
   text still includes the portfolio when only the wallet number fits.
-- An `AdwBreakpoint` of a window or `AdwBreakpointBin` applies one at a time:
-  the narrower one must repeat every setter of the wider one, or the wider
-  one's changes come back below it.
+- Only one `AdwBreakpoint` applies per window or `AdwBreakpointBin`.
+  Repeat the wider breakpoint's setters in the narrower one.
 - For "GtkBox exceeds AdwBreakpointBin", match `as_ptr()` and measure each
   child. At 300 px high the list needed 336 px. At 640 px wide and 120 dpi
   the toolbar needed 676 px until search could shrink to one character.
+  Resize from wide to 640 px too. The toolbar can be clipped while Details folds.
 - Put column breakpoints on the table's bin in `ledger/table.rs`. Folding or
   closing the inspector changes the table width at the same window width.
 - Narrow details from a link need nonzero table width (`Register::inspect`).

@@ -11,10 +11,13 @@ use gtk::{
 use hw_client::{Address, Network};
 use std::{rc::Rc, sync::Arc};
 
+const TYPES: [&str; 3] = ["All types", "bip44", "bip84"];
+
 pub struct Register {
     pub edits: Rc<crate::screens::edit::Inline>,
     sheet: Sheet,
     chain: adw::ToggleGroup,
+    kind: gtk::DropDown,
     usage: gtk::DropDown,
     network: String,
     rows: Arc<[Address]>,
@@ -58,18 +61,24 @@ pub fn view(
                 .build(),
         );
     }
+    let kind = gtk::DropDown::from_strings(&TYPES);
+    kind.update_property(&[gtk::accessible::Property::Label("Address type")]);
+    kind.set_visible(holdings.accounts.len() > 1);
     let usage = gtk::DropDown::from_strings(&["All addresses", "Used", "Unused"]);
     usage.update_property(&[gtk::accessible::Property::Label("Address usage")]);
     usage.set_visible(holdings.synced);
     if let Some(old) = previous {
         search.set_text(&old.sheet.search.text());
         chain.set_active(old.chain.active());
+        if kind.is_visible() {
+            kind.set_selected(old.kind.selected());
+        }
         if holdings.synced {
             usage.set_selected(old.usage.selected());
         }
     }
     let toolbar = Toolbar::new(holdings, unit, Tab::Addresses, &search);
-    let (bar, model) = filter_bar(&rows, &chain, &search, &usage);
+    let (bar, model) = filter_bar(&rows, &chain, &search, &kind, &usage);
     let selection = gtk::SingleSelection::new(Some(model.clone()));
     if let Some(old) = previous.and_then(Register::selected)
         && let Some(index) =
@@ -122,6 +131,7 @@ pub fn view(
         edits,
         sheet,
         chain,
+        kind,
         usage,
         network: holdings.network.clone(),
         rows,
@@ -162,6 +172,7 @@ fn filter_bar(
     rows: &Arc<[Address]>,
     chain: &adw::ToggleGroup,
     search: &gtk::SearchEntry,
+    kind: &gtk::DropDown,
     usage: &gtk::DropDown,
 ) -> (adw::WrapBox, gtk::FilterListModel) {
     let filter = gtk::CustomFilter::default();
@@ -183,14 +194,24 @@ fn filter_bar(
     };
     select(chain);
     chain.connect_active_notify(select);
-    let (model, clear) = filters::listing(source, rows, search, usage, |mode, address| {
-        match (mode, &address.balance) {
-            (0, _) => true,
-            (1, Some(b)) => b.txs > 0,
-            (2, Some(b)) => b.txs == 0,
-            _ => false,
-        }
-    });
+    let (model, clear) = filters::listing(
+        source,
+        rows,
+        search,
+        [kind, usage],
+        |[kind, mode], address| {
+            if kind != 0 && TYPES.get(kind as usize).copied() != Some(address.account_type.as_str())
+            {
+                return false;
+            }
+            match (mode, &address.balance) {
+                (0, _) => true,
+                (1, Some(b)) => b.txs > 0,
+                (2, Some(b)) => b.txs == 0,
+                _ => false,
+            }
+        },
+    );
     let bar = adw::WrapBox::builder()
         .child_spacing(8)
         .line_spacing(6)
@@ -200,6 +221,7 @@ fn filter_bar(
     chain.set_halign(gtk::Align::Start);
     bar.append(chain);
     let options = gtk::Box::new(Horizontal, 6);
+    options.append(kind);
     options.append(usage);
     options.append(&clear);
     bar.append(&options);

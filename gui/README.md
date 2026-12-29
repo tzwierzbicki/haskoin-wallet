@@ -221,9 +221,13 @@ Select **Addresses** beside the network name on the overview or open
 the **Addresses** tab. Browsing, refreshing and copying never issue an
 address. You can do all three before the first sync.
 
-- Switch between **Receiving** and **Change**. The counts include every
-  address in each list. Ctrl+F searches addresses, labels, tags and paths
-  such as `bip84/0/1`. **Clear** keeps you on the same list.
+- Switch between **Receiving** and **Change**. Each list shows the newest
+  addresses first, across account types. The counts include every
+  address in each list.
+- When the network has both account types, use **All types** to show
+  only **bip44** or **bip84** addresses. Ctrl+F searches addresses,
+  labels, tags and paths such as `bip84/0/1`. **Clear** resets the
+  filters and search while keeping you on the same list.
 - On a synced network, filter by **Used** or **Unused**. An address
   remains used after its coins are spent. **Received** shows how much
   came in over time. **Balance** shows how much remains. The footer

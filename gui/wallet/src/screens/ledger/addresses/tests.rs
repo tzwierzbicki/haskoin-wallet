@@ -1,6 +1,90 @@
 use super::*;
 use crate::test_support::{funded_network, init, labels, support, widgets};
 
+// Refresh should keep the used bip84 address alone in the list and the balance.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn address_type_and_usage_still_filter_the_list_and_balance_after_refresh() {
+    init();
+    let rows: Arc<[Address]> = support::address_rows(false).into();
+    let (_page, old) = view(
+        &funded_network(),
+        Unit::Sat,
+        rows.clone(),
+        TagLocks::default(),
+        None,
+    );
+    assert!(old.kind.is_visible());
+    old.kind.set_selected(2);
+    old.usage.set_selected(1);
+    let (page, new) = view(
+        &funded_network(),
+        Unit::Sat,
+        rows,
+        TagLocks::default(),
+        Some(old),
+    );
+    assert_eq!(new.selected().unwrap().label, "Invoice 16");
+    assert!(
+        labels(&page)
+            .windows(3)
+            .any(|l| l == ["1 of 4 addresses", "Balance", "0 sat"])
+    );
+}
+
+// Clear should restore all change addresses even if the chosen type has no change.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn clear_removes_the_address_type_filter_without_switching_to_receiving() {
+    init();
+    let mut rows = support::address_rows(false);
+    rows.extend(support::address_rows(true));
+    let (page, register) = view(
+        &funded_network(),
+        Unit::Sat,
+        rows.into(),
+        TagLocks::default(),
+        None,
+    );
+    register.kind.set_selected(2);
+    register.chain.set_active_name(Some("Change"));
+    assert!(labels(&page).iter().any(|s| s == "0 of 1 address"));
+    let clear = crate::test_support::edit::Wallet::button(&page, "Clear");
+    assert!(clear.is_sensitive());
+    clear.emit_clicked();
+    assert!(!clear.is_sensitive());
+    assert_eq!(register.sheet.selection.n_items(), 1);
+    assert_eq!(register.selected().unwrap().derivation, "/1/0");
+}
+
+// If only one account remains, a hidden choice must not hide its addresses.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn a_single_account_has_no_address_type_filter() {
+    init();
+    let (_page, old) = view(
+        &funded_network(),
+        Unit::Sat,
+        support::address_rows(false).into(),
+        TagLocks::default(),
+        None,
+    );
+    old.kind.set_selected(1);
+    let mut btc = funded_network();
+    btc.accounts = vec!["bip84".into()];
+    btc.synced = false;
+    btc.last_sync = None;
+    let (_page, new) = view(
+        &btc,
+        Unit::Sat,
+        support::unsynced_addresses().into(),
+        TagLocks::default(),
+        Some(old),
+    );
+    assert!(!new.kind.is_visible());
+    assert_eq!(new.selected().unwrap().label, "Invoice 17");
+}
+
 // Cancelling a lock check or switching addresses should leave only the final request to save.
 #[gtk::test]
 #[ignore = "requires an isolated display"]

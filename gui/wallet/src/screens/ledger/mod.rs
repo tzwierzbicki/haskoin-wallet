@@ -183,7 +183,9 @@ fn layout(
 ) -> (adw::BreakpointBin, adw::OverlaySplitView) {
     let content = adw::BreakpointBin::builder()
         .child(content)
-        .width_request(470)
+        // Keep the toolbar at the app's minimum width while Details folds
+        // over the list during a resize. The table alone can be narrower.
+        .width_request(640)
         .height_request(300)
         .build();
     let short = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-height: 430sp").unwrap());

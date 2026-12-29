@@ -347,15 +347,14 @@ fn tag_menu(rows: &[Transaction], previous: Option<&Controls>) -> (gtk::DropDown
 #[cfg(test)]
 mod tests;
 
-/// Coins and addresses both combine a single choice with a word search.
-/// The first option shows every item in the source, which can itself be
-/// limited to one address chain. Clear never changes the chain.
-pub(super) fn listing<T: 'static>(
+/// Combine dropdowns with a word search. Clear restores the first choice
+/// in each dropdown without changing the source (such as the address chain).
+pub(super) fn listing<T: 'static, const N: usize>(
     source: impl IsA<gio::ListModel>,
     rows: &Arc<[T]>,
     search: &gtk::SearchEntry,
-    option: &gtk::DropDown,
-    matches: fn(u32, &T) -> bool,
+    options: [&gtk::DropDown; N],
+    matches: fn([u32; N], &T) -> bool,
 ) -> (gtk::FilterListModel, gtk::Button) {
     let clear = gtk::Button::with_label("Clear");
     clear.set_css_classes(&["flat", "ledger-clear"]);
@@ -363,28 +362,29 @@ pub(super) fn listing<T: 'static>(
     let filter = gtk::CustomFilter::default();
     let model = gtk::FilterListModel::new(Some(source), Some(filter.clone()));
     let rows = rows.clone();
+    let choices = options.map(|choice| choice.downgrade());
     let update = glib::clone!(
         #[weak]
         search,
         #[weak]
-        option,
-        #[weak]
         clear,
         move || {
-            let mode = option.selected();
+            let modes = choices
+                .each_ref()
+                .map(|c| c.upgrade().map_or(0, |o| o.selected()));
             let words: Vec<_> = search
                 .text()
                 .split_whitespace()
                 .map(str::to_lowercase)
                 .collect();
-            clear.set_sensitive(mode != 0 || !search.text().is_empty());
+            clear.set_sensitive(modes != [0; N] || !search.text().is_empty());
             let rows = rows.clone();
             filter.set_filter_func(move |item| {
                 let row = item
                     .downcast_ref::<glib::BoxedAnyObject>()
                     .unwrap()
                     .borrow::<Row>();
-                matches(mode, &rows[row.index])
+                matches(modes, &rows[row.index])
                     && words.iter().all(|word| row.search.contains(word))
             });
         }
@@ -392,14 +392,18 @@ pub(super) fn listing<T: 'static>(
     update();
     let refresh = update.clone();
     search.connect_changed(move |_| refresh());
-    option.connect_selected_notify(move |_| update());
+    for option in options {
+        let update = update.clone();
+        option.connect_selected_notify(move |_| update());
+    }
+    let choices = options.map(Clone::clone);
     clear.connect_clicked(glib::clone!(
         #[weak]
         search,
-        #[weak]
-        option,
         move |_| {
-            option.set_selected(0);
+            for choice in &choices {
+                choice.set_selected(0);
+            }
             search.set_text("");
             search.grab_focus();
         }

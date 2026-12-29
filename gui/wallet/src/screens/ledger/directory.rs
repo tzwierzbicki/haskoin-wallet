@@ -91,8 +91,8 @@ pub fn view<T: Entry>(
         filters::indexed(&rows, T::search),
         &rows,
         &search,
-        &mode,
-        T::matches,
+        [&mode],
+        |[mode], row| T::matches(mode, row),
     );
     let selection = gtk::SingleSelection::new(Some(model.clone()));
     let mut restored = false;

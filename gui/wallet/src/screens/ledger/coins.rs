@@ -167,8 +167,8 @@ fn filter_bar(
         filters::indexed(coins, search_text),
         coins,
         search,
-        reason,
-        |mode, coin| {
+        [reason],
+        |[mode], coin| {
             Filter::OPTIONS
                 .get(mode as usize)
                 .is_some_and(|(filter, ..)| filter.matches(coin))
