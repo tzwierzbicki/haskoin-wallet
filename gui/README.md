@@ -78,8 +78,9 @@ settings, sync, the journal and the spreadsheet cover all portfolios.
 
 ## Sync all wallets
 
-**Refresh** reads the local wallet. Select **Sync** once to start a
-background sync immediately. `hw` contacts the configured servers for
+**Refresh** in the header reads the local wallet. Select **Sync** beside
+the unit selector at the bottom of the window to start a background
+sync immediately. `hw` contacts the configured servers for
 **all portfolios**, including inactive ones. If a server has dropped a
 pending payment you sent, `hw` may send it again. Sync never starts
 automatically. It needs a successful wallet read and at least one
@@ -96,8 +97,9 @@ gives a total for that step. It can start over for another batch.
   **Yes** to keep looking or
   **No** to decline. The question can come up again. Closing the question
   cancels it without an answer.
-- Select **Stop** to interrupt the run. This cannot undo a payment sent
-  again or changes that `hw` has already saved.
+- **Stop** replaces **Sync** during the run. Select it to interrupt the
+  sync. This cannot undo a payment sent again or changes that `hw` has
+  already saved.
 
 When sync ends, the bottom left shows the selected wallet and portfolio
 again. After a full sync, **Synced just now** changes to the elapsed

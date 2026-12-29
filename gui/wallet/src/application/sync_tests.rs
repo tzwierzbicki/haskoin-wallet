@@ -92,6 +92,28 @@ async fn closing_details_lets_sync_finish_and_keeps_partial_results_available() 
 
 #[gtk::test]
 #[ignore = "requires an isolated display"]
+async fn stop_replaces_sync_in_the_footer_only_while_sync_is_running() {
+    let wallet = Wallet::open().await;
+    let footer = widgets::<gtk::Box>(&wallet.window)
+        .into_iter()
+        .find(|widget| widget.has_css_class("status-strip"))
+        .unwrap();
+    let controls = || {
+        widgets::<gtk::Button>(&footer)
+            .into_iter()
+            .filter(WidgetExt::is_mapped)
+            .filter_map(|button| button.label())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(controls(), ["Sync", "Coin", "bit", "sat"]);
+    wallet.reading_balances().await;
+    assert_eq!(controls(), ["Details", "Stop", "Coin", "bit", "sat"]);
+    wallet.finish().await;
+    assert_eq!(controls(), ["Details", "Sync", "Coin", "bit", "sat"]);
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
 async fn stop_in_the_footer_interrupts_a_run_without_opening_a_dialog() {
     let wallet = Wallet::open().await;
     wallet.reading_balances().await;

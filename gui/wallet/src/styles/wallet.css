@@ -52,12 +52,11 @@ button.portfolio-choice:hover { background: var(--band); }
 .identity-detail { color: #bbccdc; font-size: 0.9em; }
 .masthead button.secondary { color: #fff; background: #ffffff1c; padding: 5px 12px; }
 .masthead button.secondary:hover { background: #ffffff30; }
-.masthead button.sync { background: #64dec5; color: #0c303a; padding: 5px 16px; }
-.masthead button.sync:hover { background: #86ead6; }
-.masthead button.sync:disabled { background: #ffffff1c; color: #bbccdc; opacity: 1; }
 .status-strip { background: var(--band); border-top: 1px solid var(--hairline); padding: 3px 18px; }
-.status-strip toggle { border-radius: 4px; padding: 0 10px; min-height: 27px; }
+.status-strip toggle, .status-strip stack button { border-radius: 4px; padding: 0 10px; min-height: 27px; }
 .status-strip toggle:checked { color: var(--accent-color); }
+.status-strip button.sync:not(:disabled) { background: #64dec5; color: #0c303a; }
+.status-strip button.sync:not(:disabled):hover { background: #86ead6; }
 
 .status-strip .sync-mark {
   min-width: 8px;

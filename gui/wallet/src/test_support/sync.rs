@@ -105,7 +105,7 @@ esac"#,
             include_str!("../../../hw-client/tests/fixtures/reasons/partial-sync.json"),
         )
         .unwrap();
-        self.start();
+        self.click("Sync").await;
         wait_for(|| {
             labels(&self.window)
                 .iter()

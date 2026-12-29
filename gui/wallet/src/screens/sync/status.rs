@@ -45,12 +45,14 @@ fn the_sync_age_uses_whole_minutes_hours_and_days() {
 
 pub struct Status {
     pub widget: gtk::Box,
+    captions: gtk::Box,
     wallet: gtk::Label,
     line: gtk::Box,
     mark: gtk::Box,
     bar: gtk::ProgressBar,
     text: gtk::Label,
     scope: gtk::Label,
+    control: gtk::Stack,
     pub(super) stop: gtk::Button,
     details: gtk::Button,
     dialog: RefCell<Option<adw::Dialog>>,
@@ -70,7 +72,6 @@ impl Status {
             .visible(false)
             .build();
         let wallet = flexible("Local wallet data", "caption");
-        wallet.set_hexpand(false);
         // Reserve room for the default wallet and portfolio names beside a warning.
         wallet.set_width_chars(34);
         let text = flexible("", "caption");
@@ -78,34 +79,52 @@ impl Status {
         let scope = flexible("", "caption");
         scope.set_hexpand(false);
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        line.set_hexpand(true);
+        line.set_visible(false);
         line.set_halign(gtk::Align::Start);
         line.append(&text);
         line.append(&scope);
+        let captions = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        captions.set_hexpand(true);
+        captions.set_valign(gtk::Align::Center);
+        captions.append(&wallet);
+        captions.append(&line);
         widget.append(&mark);
-        widget.append(&wallet);
         widget.append(&bar);
-        widget.append(&line);
-        let button = |name: &str, tooltip: &str| {
-            let button = gtk::Button::builder()
-                .label(name)
-                .tooltip_text(tooltip)
-                .css_classes(["flat", "caption"])
-                .visible(false)
-                .build();
-            widget.append(&button);
-            button
-        };
-        let details = button("Details", "Show sync details");
-        let stop = button("Stop", "Stop sync");
+        widget.append(&captions);
+        let details = gtk::Button::builder()
+            .label("Details")
+            .tooltip_text("Show sync details")
+            .css_classes(["flat", "caption"])
+            .visible(false)
+            .build();
+        widget.append(&details);
+
+        // Reserve the same space for both actions, even when their labels differ.
+        let control = gtk::Stack::new();
+        control.set_valign(gtk::Align::Center);
+        let sync = gtk::Button::builder()
+            .label("Sync")
+            .action_name("win.sync")
+            .css_classes(["sync"])
+            .tooltip_text("Sync all portfolios with their servers. A pending payment you sent may be sent again if the server no longer lists it.")
+            .build();
+        let stop = gtk::Button::builder()
+            .label("Stop")
+            .tooltip_text("Stop sync")
+            .build();
+        control.add_named(&sync, Some("sync"));
+        control.add_named(&stop, Some("stop"));
+        widget.append(&control);
         let status = Rc::new(Self {
             widget,
+            captions,
             wallet,
             line,
             mark,
             bar,
             text,
             scope,
+            control,
             stop,
             details,
             dialog: RefCell::default(),
@@ -129,6 +148,13 @@ impl Status {
         rule.add_setter(&self.widget, "spacing", Some(&6.to_value()));
         rule.add_setter(&self.scope, "visible", Some(&false.to_value()));
         rule.add_setter(&self.bar, "width-request", Some(&60.to_value()));
+        // Stack the wallet and result within the height of the unit selector.
+        rule.add_setter(
+            &self.captions,
+            "orientation",
+            Some(&gtk::Orientation::Vertical.to_value()),
+        );
+        rule.add_setter(&self.captions, "spacing", Some(&0.to_value()));
     }
 
     pub fn set_wallet(&self, caption: &str) {
@@ -154,12 +180,12 @@ impl Status {
             clock.remove();
         }
         self.wallet.set_visible(false);
-        self.line.set_halign(gtk::Align::Start);
+        self.line.set_visible(true);
         self.dialog.replace(Some(dialog.clone()));
         self.message("Starting sync…", false);
         self.details.set_visible(true);
         self.stop.set_sensitive(true);
-        self.stop.set_visible(true);
+        self.control.set_visible_child(&self.stop);
     }
 
     pub(super) fn step(&self, progress: &Progress) {
@@ -205,8 +231,7 @@ impl Status {
         warning: Option<&'static str>,
     ) {
         self.wallet.set_visible(true);
-        self.line.set_halign(gtk::Align::End);
-        self.stop.set_visible(false);
+        self.control.set_visible_child_name("sync");
         let title = dialog.title();
         self.dialog.replace(Some(dialog));
         if !matches!(report, Report::Complete) {

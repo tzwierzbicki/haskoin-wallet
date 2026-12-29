@@ -146,19 +146,14 @@ fn after_paint(widget: &impl IsA<gtk::Widget>, start: impl FnOnce() + 'static) {
     });
 }
 
-fn header_action(
-    action: &str,
-    text: &str,
-    icon: &str,
-    style: &str,
-) -> (gtk::Button, adw::ButtonContent) {
+fn header_action(action: &str, text: &str, icon: &str) -> (gtk::Button, adw::ButtonContent) {
     let content = adw::ButtonContent::builder()
         .label(text)
         .icon_name(icon)
         .build();
     let button = gtk::Button::builder()
         .action_name(action)
-        .css_classes([style])
+        .css_classes(["secondary"])
         .child(&content)
         .build();
     button.update_property(&[gtk::accessible::Property::Label(text)]);
@@ -390,19 +385,10 @@ impl App {
         let brand = screens::brand();
         bar.pack_start(&brand);
         bar.pack_start(&self.identity);
-        let (receive, _) = header_action(
-            "win.receive",
-            "Receive",
-            "folder-download-symbolic",
-            "secondary",
-        );
+        let (receive, _) = header_action("win.receive", "Receive", "folder-download-symbolic");
         receive.set_tooltip_text(Some("Show or create a receiving address"));
-        let (refresh, refresh_content) = header_action(
-            "win.refresh",
-            "Refresh",
-            "view-refresh-symbolic",
-            "secondary",
-        );
+        let (refresh, refresh_content) =
+            header_action("win.refresh", "Refresh", "view-refresh-symbolic");
         refresh.set_tooltip_text(Some("Read local data again (F5)"));
         // While navigation is absent, give focus back to Refresh after
         // a failed read. GTK otherwise tries to focus the new text with
@@ -418,14 +404,6 @@ impl App {
                 }
             }
         ));
-        let (sync, sync_content) = header_action(
-            "win.sync",
-            "Sync",
-            "network-transmit-receive-symbolic",
-            "sync",
-        );
-        sync.set_tooltip_text(Some("Sync all portfolios with their servers. A pending payment you sent may be sent again if the server no longer lists it."));
-        bar.pack_end(&sync);
         bar.pack_end(&refresh);
         bar.pack_end(&receive);
         bar.pack_end(&self.spinner);
@@ -439,7 +417,6 @@ impl App {
             rule.add_setter(&brand, "visible", Some(&false.to_value()));
             if compact {
                 rule.add_setter(&refresh_content, "label", Some(&"".to_value()));
-                rule.add_setter(&sync_content, "label", Some(&"".to_value()));
             }
             window.add_breakpoint(rule);
         }

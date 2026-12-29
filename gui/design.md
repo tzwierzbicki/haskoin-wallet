@@ -83,10 +83,11 @@ separately from local reads.
 
 ## Manual sync
 
-The Sync button starts one [background sync](wallet/src/screens/sync/run.rs)
-for all portfolios. Its tooltip explains that a pending payment can be
-sent again. The [footer](wallet/src/screens/sync/status.rs) stays in place
-as the user browses. Progress temporarily replaces the wallet label. The
+The Sync button beside the unit selector starts one
+[background sync](wallet/src/screens/sync/run.rs) for all portfolios.
+Stop takes its place during the run. The Sync tooltip explains that a
+pending payment can be sent again. The [footer](wallet/src/screens/sync/status.rs)
+stays in place as the user browses. Progress temporarily replaces the wallet label. The
 result appears beside Details so the wallet label can follow the selected
 portfolio even while the previous report is available. After a full
 sync the footer updates the elapsed time once a minute without polling
