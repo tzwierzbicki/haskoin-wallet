@@ -1,3 +1,5 @@
+{-# LANGUAGE OverloadedRecordDot #-}
+
 -- | The program hw, from the command line to the answer. 'clientMain' is
 -- all of it: it protects the memory of the process, runs the setup of a
 -- first run, reads the command, the configuration and the database, which
@@ -6,11 +8,43 @@
 -- answer is read whole, then printed, on the screen or in JSON
 -- ('jsonPrinter').
 --
--- A command that may change the database opens it to write, under the
--- lock of the commands, before it runs. A command that only reads
--- ('onlyReads') opens no connection that writes when the database file is
--- ready (the type t'FileState'): it then takes no lock at all, and
--- answers while another command holds the database.
+-- What a command does with the lock of the commands, which keeps two
+-- commands from changing the wallet at the same time
+-- ("Haskoin.Wallet.Database.CommandLock"), is decided here, by its kind
+-- ('lockKind'), and nowhere else for a command that may change the
+-- wallet:
+--
+-- * A command that may change the wallet holds the lock for all its work
+--   (@walletWork@): it opens the database to write, which makes or
+--   migrates its tables, writes a missing journal, runs, with its
+--   questions and its saves, and writes the copies, the journal and the
+--   accounts of the indexer. The lock is released before the answer is
+--   printed and before an indexer is restarted: a pager or a pipe that
+--   nobody reads must not keep the wallet held.
+--
+-- * A command that only reads ('Haskoin.Wallet.Cli.Command.onlyReads')
+--   takes no lock when the database file is ready (the type
+--   t'FileState'), and answers while
+--   another command holds the wallet. It takes the lock for a moment in
+--   two cases, and lets go of it before it prints: for a file that needs
+--   work before it can be read, which it waits for as any command, and
+--   for a journal that is missing or behind, which it leaves alone when
+--   the lock is taken (@readStart@).
+--
+-- * A command of the indexer holds the lock while the database is
+--   opened to write, not for its run: it may wait on its user and
+--   download for minutes. startindexer reads the accounts of the wallet
+--   in that same hold (@startIndexerWork@), and takes the lock a second
+--   time, for its last step: the write of the accounts that the indexer
+--   follows ("Haskoin.Wallet.Commands.Indexer"). runindexer takes no
+--   lock at all.
+--
+-- Whatever hw does under the lock, it does with the configuration as its
+-- file has it then, read again under the lock (@underLockOf@): the
+-- command that held the lock before may have changed it, and a command
+-- that waited must not act on what it read before the wait. So it
+-- writes no journal that setconfig --no-journal has just removed, and
+-- does not go on with a --network that setconfig has just hidden.
 --
 -- Help, --version and a usage error stop before the configuration is
 -- read: they work without a wallet, and leave the data directory as it is.
@@ -21,14 +55,16 @@ import Control.Concurrent (myThreadId, throwTo)
 import Control.Exception (AsyncException (UserInterrupt), Exception (..), IOException, SomeException, asyncExceptionFromException, asyncExceptionToException, catch, evaluate, mask, throwIO, try, uninterruptibleMask_)
 import Control.Monad (unless, void, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
+import Control.Monad.IO.Class (liftIO)
 import qualified Data.ByteString.Char8 as C8
 import qualified Data.ByteString.Lazy as BL
 import Data.Foldable (forM_)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.Maybe (isJust, isNothing, maybeToList)
+import Data.Text (Text)
 import GHC.IO.Encoding (setFileSystemEncoding, setLocaleEncoding, utf8)
 import Haskoin.Wallet.Amounts (UnitChoice)
-import Haskoin.Wallet.Cli.Command (Command (..), addressCodeOf, coinsListedOf, csvFileOf, namesFirstStep, onlyReads, txShownOf, viewOf, wordsLayoutOf, wrapsLines, writesEvents)
+import Haskoin.Wallet.Cli.Command (Command (..), LockKind (..), addressCodeOf, coinsListedOf, csvFileOf, lockKind, namesFirstStep, txShownOf, viewOf, wordsLayoutOf, wrapsLines, writesEvents)
 import Haskoin.Wallet.Cli.Events.Channel (writeNotice)
 import Haskoin.Wallet.Cli.HiddenInput (forgetTypedSecrets, hideInputAgain, stoppedWithInputShown)
 import Haskoin.Wallet.Cli.Listing (ChunkAt (..), KeptTags, Sections, configListingOrder, streamListing)
@@ -41,14 +77,16 @@ import Haskoin.Wallet.Cli.Response (Response (..), responseFailed)
 import Haskoin.Wallet.Cli.Setup (needsSetup, setupMain)
 import Haskoin.Wallet.Cli.Style (Style, renderWithin)
 import Haskoin.Wallet.Cli.Wrap (dieWith, screenWidthOf, warn, warningsThrough)
-import Haskoin.Wallet.Commands (answerWalletNaming, commandListing, commandResponse, journalBeforeCommand, keptTagsOfListing, listingTagWidths, listingWalletNaming, refusedNetwork, runsOnDamagedDatabase)
+import Haskoin.Wallet.Commands (answerWalletNaming, commandListing, commandResponse, journalBeforeCommand, journalBehind, keptTagsOfListing, listingTagWidths, listingWalletNaming, refusedNetwork, restartForNewAccounts, runsOnDamagedDatabase)
+import Haskoin.Wallet.Commands.Indexer (cmdStartIndexer, startIndexerAccounts)
 import Haskoin.Wallet.Commands.MessageSigning (showCheckedMessage)
-import Haskoin.Wallet.Config (Config (..), commandUnit, databaseFile, initConfig)
+import Haskoin.Wallet.Config (Config (..), commandUnit, configUnderLock, databaseFile, initConfig, realDatabaseFile)
 import Haskoin.Wallet.Config.View (View (..))
 import Haskoin.Wallet.Database (DB, DatabaseFailure (..), runDB, tryDatabase)
 import Haskoin.Wallet.Database.Backup (backupDatabase, migrationBackupDirectory)
-import Haskoin.Wallet.Database.Failure (databaseFailureExplained)
-import Haskoin.Wallet.Database.Migration (FileState (..), Hooks (..), checkDatabaseFile, migrateDB)
+import Haskoin.Wallet.Database.CommandLock (LockWait (..), holdingCommandLock, underCommandLock)
+import Haskoin.Wallet.Database.Failure (Busy (..), databaseFailureExplained)
+import Haskoin.Wallet.Database.Migration (FileState (..), Hooks (..), checkDatabaseNamed, migrateDB)
 import Haskoin.Wallet.Database.Portfolio (WalletNaming)
 import Haskoin.Wallet.Database.Tag (TagWidths)
 import Haskoin.Wallet.Failure (Failure, failureSaying, failureText)
@@ -179,96 +217,289 @@ runCommand = do
   -- parser says that the command is missing.
   optionsOnly <- generalOptionsAlone <$> getArgs
   when optionsOnly $ either (dieWith . failureText) (const (return ())) =<< initConfig
-  (cmd, globals@(GlobalOptions unitGiven json noPager _ _)) <- parserMain
+  (cmd, globals) <- parserMain
+  let line = Line cmd globals
   -- sync --events: from here on stderr holds events alone, so each
   -- warning of this run is a notice among them
   when (writesEvents cmd) $ warningsThrough writeNotice
   -- Only a command reads the configuration and touches the database:
   -- help, --version and usage errors leave ~/.hw as it is, and a
   -- database newer than this hw still gets help. A command run before
-  -- hw was set up is refused here, and told to run plain hw.
-  (fileConfig, warnings) <- either (refuseWith json) return =<< initConfig
-  -- What the command line says of one command, and no key of the file
-  let cfg = fileConfig {configNoPager = noPager, configInPortfolio = namedInPortfolio globals}
+  -- hw was set up is refused here, and told to run plain hw: it takes
+  -- no lock, and creates no file.
+  (fileConfig, warnings) <- orRefuse line =<< initConfig
   forM_ warnings warn
-  let choice = commandUnit cfg unitGiven
-      -- The view an option asks for, or that of the configuration
-      view = viewOf (configListingView cfg) cmd
-      -- An answer on the screen, or in JSON. One that says the command
-      -- failed exits as a failure. The screen names the wallet of each
-      -- portfolio when the database has several. JSON always gives the
-      -- wallet.
-      answer res
-        | json = jsonPrinter res
-        | otherwise = do
-            naming <- answerWalletNaming cfg res
-            showCheckedMessage cmd res
-            prettyPrinter choice view naming (addressCodeOf cmd) (txShownOf cmd) (coinsListedOf cmd) (wordsLayoutOf cmd) res
-            printNextSteps cmd res
-  -- A --network the configuration hides is refused before the command
-  -- runs and before the database is opened: nothing but the
-  -- configuration says so. The refusal is an answer, in JSON too.
-  forM_ (refusedNetwork cfg cmd) $ \refusal -> do
-    answer (ResponseError refusal)
-    exitFailure
-  -- runindexer runs for days, and holds no database, so that the other
-  -- commands run beside it. It ends here.
-  case cmd of
-    CommandRunIndexer netM -> runIndexerMain json cfg netM
-    _ -> return ()
-  -- A database of an earlier version is refused, untouched, and the
-  -- refusal names its file. Its version is read without a connection
-  -- that writes, which would change the journal mode of its file.
-  --
-  -- The database is then opened to write, under the lock of the
-  -- commands: its tables are made, or migrated, and its file is put in
-  -- WAL mode. A command that only reads skips that when the file needs
-  -- none of it, so that it takes no lock and answers beside a command
-  -- that holds the database. On a file that is not ready it waits for
-  -- the lock as any command, and is refused when the database stays held.
+  -- What the command line says of one command, and no key of the file
+  let cfg = fileConfig {configNoPager = globals.globalNoPager, configInPortfolio = namedInPortfolio globals}
+      -- The work under the lock of the commands, which reads the
+      -- configuration again, and refuses a network that it hides now
+      locked :: (Config -> IO (Either Failure a)) -> IO a
+      locked work = do
+        outcome <- orRefuse line =<< underLockOf line cfg warnings work
+        either (uncurry (answerHidden line)) return outcome
+  case lockKind cmd of
+    ChangesWallet -> finish line =<< locked (walletWork line)
+    RunsIndexer -> do
+      -- Before the wait for the lock, which checks again: a network
+      -- hidden already is refused at once
+      refuseHidden line cfg
+      case cmd of
+        -- runindexer runs for days, and holds no database, so that the
+        -- other commands run beside it
+        CommandRunIndexer netM -> runIndexerMain globals.globalJson cfg netM
+        -- startindexer reads the accounts of the wallet in the hold
+        -- that opens the database, and runs with them
+        CommandStartIndexer netM yes -> do
+          (now, accountsRead) <- locked (startIndexerWork line netM)
+          printAnswer line now =<< cmdStartIndexer now netM yes accountsRead
+        _ -> runUnlocked line =<< locked (startUp line BusyUnderLock (const True))
+    ReadsOnly -> do
+      refuseHidden line cfg
+      runUnlocked line =<< readStart line cfg locked
+
+{- A command and the lock of the commands -}
+
+-- | What the command line of a run of hw says: its command, and the
+-- options that go with any command. It is one value because every step
+-- of a run needs both.
+data Line = Line
+  { lineCommand :: !Command,
+    lineOptions :: !GlobalOptions
+  }
+
+-- | What a command that may change the wallet leaves to do once the
+-- lock of the commands is released: its answer to print, with the
+-- configuration that it ran with, and the indexers to restart
+-- ('commandResponse')
+data Done = Done !Config !Response ![AnyNetwork]
+
+-- | Run the work of a command under the lock of the commands, which hw
+-- waits for as a command does, with the configuration read again under
+-- the lock ('configUnderLock'). The work starts from the configuration
+-- given, which found the database, and from the warnings told already.
+-- A lock that another command still holds after the wait is the failure
+-- with the reason databasebusy: nothing was done.
+--
+-- A --network that the configuration read under the lock hides is
+-- refused here, before any work: the answer is then that refusal, with
+-- the configuration that hides the network, and the work does not run
+-- ('refusedNetwork'). It is the one place where a command under the
+-- lock is checked, whatever its kind. The check before the lock
+-- (@refuseHidden@) is not enough for a command that waited: setconfig
+-- may have hidden the network meanwhile, and the command then set up an
+-- index, or made a database, for a network that hw no longer shows. The
+-- caller prints the refusal once the lock is released (@answerHidden@).
+underLockOf :: Line -> Config -> [String] -> (Config -> IO (Either Failure a)) -> IO (Either Failure (Either (Config, Failure) a))
+underLockOf line cfg told work =
+  underCommandLock cfg . runExceptT $ do
+    (now, warnings) <- ExceptT (configUnderLock cfg told)
+    liftIO (forM_ warnings warn)
+    case refusedNetwork now line.lineCommand of
+      Just refusal -> return (Left (now, refusal))
+      Nothing -> Right <$> ExceptT (work now)
+
+-- | All the work of a command that may change the wallet, under the lock
+-- of the commands, which the caller holds from before this to after it
+-- (@underLockOf@). It is the one place where such a command runs.
+--
+-- First comes 'startUp', then the command, and what hw does by itself
+-- after it ('commandResponse'). What is left is printed once the lock is
+-- released (@finish@).
+walletWork :: Line -> Config -> IO (Either Failure Done)
+walletWork line cfg = runExceptT $ do
+  _ <- ExceptT (startUp line BusyUnderLock (const True) cfg)
+  (response, followed) <- liftIO (commandResponse cfg (commandUnit cfg line.lineOptions.globalUnit) line.lineCommand)
+  return (Done cfg response followed)
+
+-- | What startindexer does under the lock of the commands before its
+-- question, in one hold, which the caller has (@underLockOf@): 'startUp',
+-- then the read of the accounts that it starts from
+-- ('startIndexerAccounts'). The answer is the configuration for the
+-- command to run with, and those accounts, or the failure of SQLite on
+-- their read. That failure is no refusal of this hold: the command
+-- answers it itself, after its refusals that need no account
+-- ('cmdStartIndexer').
+--
+-- Both are one hold so that the command waits for the lock once before
+-- its question. A wait that fails with the reason databasebusy then did
+-- nothing, and what the command reads is read under the configuration
+-- that the hold checked: a network that setconfig hid meanwhile is
+-- refused before either. The read once had a hold of its own, in the
+-- code of the command, after this one. A setconfig between the two went
+-- unseen, and a second wait that timed out said databasebusy once the
+-- first hold had made the database.
+startIndexerWork :: Line -> Maybe AnyNetwork -> Config -> IO (Either Failure (Config, Either Failure [Text]))
+startIndexerWork line netM cfg = runExceptT $ do
+  now <- ExceptT (startUp line BusyUnderLock (const True) cfg)
+  accountsRead <- liftIO (startIndexerAccounts now netM)
+  return (now, accountsRead)
+
+-- | What hw does on the database before a command, under the lock of
+-- the commands, which the caller holds: the configuration given, for the
+-- command to run with, or the refusal of a database that hw does not
+-- open.
+--
+-- The database is opened to write when the function says so of its file
+-- ('openDatabase'). Then the journal hw keeps for ledger is written
+-- when the configuration asks for one and the file is not there: the
+-- key was set by hand or in the setup, or the file was deleted. It is
+-- also written when the accounts of the tags changed in the
+-- configuration file since it was written ('journalBeforeCommand'). A
+-- damaged database that the command runs on has no journal to write.
+startUp :: Line -> Busy -> (FileState -> Bool) -> Config -> IO (Either Failure Config)
+startUp line busy writes cfg = runExceptT $ do
+  opened <- ExceptT (openDatabase line busy writes cfg)
+  liftIO $ when (isJust opened) (journalBeforeCommand cfg line.lineCommand)
+  return cfg
+
+-- | Look at the database file before a command, and open it to write
+-- when the function says so of its state: its tables are then made, or
+-- migrated, and its file is put in WAL mode. The caller holds the lock
+-- of the commands when the function may say so. The answer is the state
+-- of the file as it was found, or Nothing for a damaged database that
+-- the command runs on.
+--
+-- A database of an earlier version is refused, untouched, and the
+-- refusal names its file. Its version is read without a connection that
+-- writes, which would change the journal mode of its file.
+--
+-- A database SQLite cannot read stops every command but those that
+-- bring a backup back, and show of a database file, which says what a
+-- backup holds ('runsOnDamagedDatabase'). They run without it. Any
+-- other failure of SQLite stops the command, with a sentence that says
+-- what to do.
+openDatabase :: Line -> Busy -> (FileState -> Bool) -> Config -> IO (Either Failure (Maybe FileState))
+openDatabase line busy writes cfg = do
   let database = databaseFile cfg
   opened <- tryDatabase . runExceptT $ do
-    state <- ExceptT (checkDatabaseFile database)
-    unless (onlyReads cmd && state == ReadyToRead) $
-      ExceptT (runDB cfg (migrateDB (migrationHooks json cfg) database))
+    state <- ExceptT (checkDatabaseNamed database (realDatabaseFile cfg))
+    when (writes state) $
+      ExceptT (runDB cfg (migrateDB (migrationHooks line.lineOptions.globalJson cfg) database))
+    return state
   case opened of
-    -- The journal hw keeps for ledger is written now when the
-    -- configuration asks for one and the file is not there: the key
-    -- was set by hand or in the setup, or the file was deleted. It is
-    -- also written now when the accounts of the tags changed in the
-    -- configuration file since it was written. Every command passes
-    -- here, a listing too, which leaves the journal alone while another
-    -- command holds the database.
-    Right checked -> either (refuseWith json) return checked >> journalBeforeCommand cfg cmd
-    -- A database SQLite cannot read stops every command but those that
-    -- bring a backup back, and show of a database file, which says what a
-    -- backup holds. They run without it. Any other failure of SQLite
-    -- stops the command, with a sentence that says what to do.
+    Right checked -> return (Just <$> checked)
     Left failure -> do
       runs <- case failure of
-        DatabaseDamaged _ -> runsOnDamagedDatabase cmd
+        DatabaseDamaged _ -> runsOnDamagedDatabase line.lineCommand
         _ -> return False
-      unless runs $ refuseWith json =<< databaseFailureExplained cfg failure
-  -- A listing goes to the screen, unless --json or --csv asks for it
-  -- whole: then it is an answer as any other. On the screen, a listing
-  -- that asks for no order takes that of the configuration.
-  case commandListing cfg (configListingOrder cfg) cmd of
-    Just listing
-      | not json,
-        Nothing <- csvFileOf cmd -> do
-          pager <- pagerCommand stdout noPager
-          naming <- listingWalletNaming cfg
-          tagsWide <- listingTagWidths cfg
-          -- The tags the listing keeps the rows of, which its first line
-          -- names. A word that is no tag is refused, as any answer is.
-          kept <- keptTagsOfListing cfg cmd
-          case kept of
-            Left refusal -> answer (ResponseError refusal)
-            Right keptM -> do
-              let firstStep = if namesFirstStep cmd then firstStepDoc else const Nothing
-              failure <- printListing cfg pager choice view naming tagsWide (wrapsLines view) keptM firstStep listing
-              forM_ failure $ \refusal -> answer (ResponseError refusal)
-    _ -> answer =<< commandResponse cfg choice cmd
+      if runs then return (Right Nothing) else Left <$> databaseFailureExplained busy cfg failure
+
+-- | What a command that only reads does before it reads, with the
+-- function that runs work under the lock of the commands: the
+-- configuration for the command to run with.
+--
+-- A database file that is ready is read as it is, and the command takes
+-- no lock for it, so that it answers beside a command that holds the
+-- wallet. A journal that is missing or behind is then written when the
+-- lock is free at once, and left to the next command when it is not:
+-- the command must answer now, and the command that holds the lock
+-- passed here as it began.
+--
+-- Whether the journal is behind is asked two times. The first time
+-- costs no lock, and goes by the configuration that the command read as
+-- it started. The second time is under the lock, and goes by the
+-- configuration read again there ('configUnderLock'): a setconfig
+-- --no-journal that ended in between removed the journal, and the first
+-- configuration would write it again. That second reading serves the
+-- journal alone. The command runs with the configuration it had, tells
+-- no warning of the second reading, and leaves the journal alone,
+-- without a word, when the second reading fails: the journal is no part
+-- of its answer.
+--
+-- A file that is not ready, a new one, one to migrate or one that is not
+-- in WAL mode, is opened to write under the lock, which the command
+-- waits for as any command. The file is looked at again under the lock:
+-- the command that held it may have done the work.
+--
+-- SQLite that says the database is busy keeps the reason databasebusy
+-- here, under the lock too ('BusyToRead'): the command changes nothing
+-- of the wallet, so to run it again is always safe.
+readStart :: Line -> Config -> ((Config -> IO (Either Failure Config)) -> IO Config) -> IO Config
+readStart line cfg locked = do
+  found <- orRefuse line =<< openDatabase line BusyToRead (const False) cfg
+  if found == Just NeedsPreparing
+    then locked (startUp line BusyToRead (/= ReadyToRead))
+    else do
+      behind <- journalBehind cfg
+      when behind . void . holdingCommandLock TryOnce (realDatabaseFile cfg) $
+        configUnderLock cfg [] >>= mapM_ (\(now, _) -> journalBeforeCommand now line.lineCommand)
+      return cfg
+
+-- | Refuse a command whose --network names a network that the
+-- configuration hides, before the database is looked at and before any
+-- lock, for a command that holds no lock for its run ('refusedNetwork').
+-- A command that only reads most often takes no lock at all: this is
+-- then its one check. A command that goes on to the lock is checked
+-- again there, with the configuration of that moment (@underLockOf@).
+refuseHidden :: Line -> Config -> IO ()
+refuseHidden line cfg = forM_ (refusedNetwork cfg line.lineCommand) (answerHidden line cfg)
+
+-- | End hw with the refusal of a --network that the configuration given
+-- hides. The refusal is the answer of the command, in JSON too, with the
+-- reason hiddennetwork: it goes where an answer goes, and not where the
+-- refusal of a database does (@refuseWith@). No lock is held here.
+answerHidden :: Line -> Config -> Failure -> IO a
+answerHidden line cfg refusal = printAnswer line cfg (ResponseError refusal) >> exitFailure
+
+-- | Run a command that holds no lock of the commands for its run, one
+-- that only reads or one of the indexer, and print its answer.
+--
+-- A listing goes to the screen, unless --json or --csv asks for it
+-- whole: then it is an answer as any other. On the screen, a listing
+-- that asks for no order takes that of the configuration.
+runUnlocked :: Line -> Config -> IO ()
+runUnlocked line cfg = case commandListing cfg (configListingOrder cfg) cmd of
+  Just listing
+    | not globals.globalJson,
+      Nothing <- csvFileOf cmd -> do
+        pager <- pagerCommand stdout globals.globalNoPager
+        naming <- listingWalletNaming cfg
+        tagsWide <- listingTagWidths cfg
+        -- The tags the listing keeps the rows of, which its first line
+        -- names. A word that is no tag is refused, as any answer is.
+        kept <- keptTagsOfListing cfg cmd
+        case kept of
+          Left refusal -> printAnswer line cfg (ResponseError refusal)
+          Right keptM -> do
+            let firstStep = if namesFirstStep cmd then firstStepDoc else const Nothing
+                view = viewOf (configListingView cfg) cmd
+            failure <- printListing cfg pager (commandUnit cfg globals.globalUnit) view naming tagsWide (wrapsLines view) keptM firstStep listing
+            forM_ failure (printAnswer line cfg . ResponseError)
+  _ -> do
+    (response, followed) <- commandResponse cfg (commandUnit cfg globals.globalUnit) cmd
+    finish line (Done cfg response followed)
+  where
+    cmd = line.lineCommand
+    globals = line.lineOptions
+
+-- | What is left of a command once its work is done and the lock of the
+-- commands released: the indexers restart when the command gave them
+-- accounts to follow, and the answer is printed.
+finish :: Line -> Done -> IO ()
+finish line (Done cfg response followed) = do
+  restartForNewAccounts followed
+  printAnswer line cfg response
+
+-- | Print the answer of a command, on the screen or in JSON, in the
+-- unit and the view that an option asks for, or those of the
+-- configuration. An answer that says the command failed exits as a
+-- failure. The screen names the wallet of each portfolio when the
+-- database has several. JSON always gives the wallet.
+printAnswer :: Line -> Config -> Response -> IO ()
+printAnswer line cfg res
+  | line.lineOptions.globalJson = jsonPrinter res
+  | otherwise = do
+      naming <- answerWalletNaming cfg res
+      showCheckedMessage cmd res
+      prettyPrinter (commandUnit cfg line.lineOptions.globalUnit) (viewOf (configListingView cfg) cmd) naming (addressCodeOf cmd) (txShownOf cmd) (coinsListedOf cmd) (wordsLayoutOf cmd) res
+      printNextSteps cmd res
+  where
+    cmd = line.lineCommand
+
+-- | The value that a step before the command gave, or the end of hw
+-- with its refusal ('refuseWith')
+orRefuse :: Line -> Either Failure a -> IO a
+orRefuse line = either (refuseWith line.lineOptions.globalJson) return
 
 -- | Print a listing on the screen, chunk by chunk, through the pager when
 -- there is one, its elements in the view given. The pager keeps the rows
@@ -340,7 +571,7 @@ migrationHooks json cfg =
       backup = \version stamp -> do
         let database = databaseFile cfg
         -- Without its backup, the database is not migrated
-        copy <- either (refuseWith json . failureSaying) return =<< backupDatabase database (migrationBackupDirectory database) version stamp
+        copy <- either (refuseWith json . failureSaying) return =<< backupDatabase database (realDatabaseFile cfg) (migrationBackupDirectory database) version stamp
         warn $ "The database at version " <> show version <> " was backed up to " <> copy
     }
 

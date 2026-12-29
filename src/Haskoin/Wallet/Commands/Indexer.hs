@@ -38,6 +38,7 @@
 -- move to the indexer once it ends.
 module Haskoin.Wallet.Commands.Indexer
   ( cmdStartIndexer,
+    startIndexerAccounts,
     cmdStopIndexer,
     cmdIndexerStatus,
     cmdResyncIndexer,
@@ -51,7 +52,7 @@ module Haskoin.Wallet.Commands.Indexer
 where
 
 import Control.Monad (filterM, forM, unless, when)
-import Control.Monad.Except (ExceptT (..), withExceptT)
+import Control.Monad.Except (ExceptT (..), liftEither, withExceptT)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bifunctor (first)
 import Data.Maybe (fromMaybe, isJust, isNothing)
@@ -68,11 +69,12 @@ import Haskoin.Wallet.Cli.Response (Response (..))
 import Haskoin.Wallet.Commands.Run (runResponse)
 import Haskoin.Wallet.Config
 import Haskoin.Wallet.Database (runDB)
-import Haskoin.Wallet.Database.Failure (catchDatabaseFailure)
+import Haskoin.Wallet.Database.CommandLock (LockWait (..), NotHeld (..), holdingCommandLock, lockUnusable)
+import Haskoin.Wallet.Database.Failure (Busy (..), catchDatabaseFailure, databaseFailureExplained)
 import Haskoin.Wallet.Database.Portfolio (noWallets)
 import Haskoin.Wallet.Failure (Failure, Reason (Declined), failBecause, failWith, failureSaying, orFail)
 import Haskoin.Wallet.FileIO (privateDirectory)
-import Haskoin.Wallet.Indexer.Accounts (networkDescriptors, writeAccounts)
+import Haskoin.Wallet.Indexer.Accounts (networkDescriptors, writeDatabaseAccounts)
 import Haskoin.Wallet.Indexer.Address (indexerAddress, indexerNetworks, indexerPort, runsIndexer)
 import Haskoin.Wallet.Indexer.Answer
 import Haskoin.Wallet.Indexer.Files hiding (newSyncAdvice)
@@ -99,15 +101,49 @@ import Prelude hiding (log)
 -- the programs been emptied. startindexer then downloads one, after its
 -- own question, as runindexer says it does, and keeps the index.
 --
--- The accounts are read from the database in a transaction of their own,
--- which ends before the question: a set-up may wait on its user, and
--- download for minutes, while other commands of hw run.
-cmdStartIndexer :: Config -> Maybe AnyNetwork -> Bool -> IO Response
-cmdStartIndexer cfg netM yes =
+-- The command takes the lock of the commands two times, each for a
+-- moment, and holds it over no question and no download: a set-up may
+-- wait on its user, and download for minutes, while other commands of
+-- hw run.
+--
+-- The first hold is that of "Haskoin.Wallet.Main", which opens the
+-- database there, and reads the accounts in the same hold
+-- ('startIndexerAccounts'): what is given last is that reading, or the
+-- failure of SQLite on it, which is answered here, after the refusals
+-- that need no account. This code takes no lock for it. A second hold
+-- for the read was turned down. It acted on the configuration of the
+-- first one, so a network that setconfig hid between the two was set up
+-- all the same. And a second wait that timed out answered databasebusy,
+-- which says that the command did nothing, after the first hold had
+-- made the database.
+--
+-- One of the other commands may add a portfolio while startindexer is
+-- at its question, and write the file of the accounts itself when the
+-- index is there ('Haskoin.Wallet.Indexer.Accounts.writeNewAccounts').
+-- So the file is never written from the accounts read at the start,
+-- which would take that portfolio out of it again: the accounts are
+-- read a second time right before the write, in the second hold of the
+-- lock, with the write (@writeAccountsNow@).
+--
+-- The configuration is not read again for that last hold, nor after the
+-- question. A network that setconfig hides while startindexer waits on
+-- its user ends as one hidden after startindexer: with an index, which
+-- setconfig never removes.
+--
+-- The first reading still serves: it refuses a database without a
+-- wallet and an account that the indexer does not take before the
+-- question, and a new index is set up with it. An account added since
+-- is not in that index, and needs not be: the start that follows reads
+-- the file, and adds each account of it that the index does not follow.
+-- No block was read by then, so the index answers such an account
+-- whole, as it does the accounts of the set-up. It is the way a
+-- portfolio added after the set-up reaches the index too.
+cmdStartIndexer :: Config -> Maybe AnyNetwork -> Bool -> Either Failure [Text] -> IO Response
+cmdStartIndexer cfg netM yes accountsRead =
   runResponse $ do
     AnyNetwork net <- indexerNetwork cfg netM
     manager <- reachableManager net
-    descriptors <- ExceptT (catchDatabaseFailure cfg (runDB cfg (networkDescriptors net)))
+    descriptors <- liftEither accountsRead
     when (null descriptors) $ failWith noWallets
     accounts <- orFail (first (accountsRefusal net) (mapM (parseDescriptor net) descriptors))
     hw <- liftIO hwPath
@@ -125,9 +161,67 @@ cmdStartIndexer cfg netM yes =
           return True
         WalletIndex _ -> False <$ nodeOfIndex cfg net yes
         other -> failWith (unusableIndex cfg net other)
-    added <- liftEitherIO (writeAccounts cfg net descriptors)
+    added <- writeAccountsNow cfg net
     runner <- startRunner net manager hw (not setUp && not (null added))
     return (ResponseIndexer (IndexerStarted (AnyNetwork net) setUp runner (hostOf cfg net)))
+
+-- | The accounts that startindexer starts from: the descriptor of every
+-- account of the database on the network of the command, read in a
+-- transaction of its own. The caller holds the lock of the commands,
+-- and opened the database in the same hold ("Haskoin.Wallet.Main"):
+-- what startindexer does before its question is then one wait for the
+-- lock, under one reading of the configuration, which is the one given.
+--
+-- The network is that of the command as the configuration given has it,
+-- which 'cmdStartIndexer' works out the same way. One that runs no
+-- indexer is read all the same, and refused there, with the other
+-- refusals of the command. A failure of SQLite on the read is for
+-- 'cmdStartIndexer' too, which answers it in its turn, as a failure of
+-- the command: the caller hands it over with the accounts.
+startIndexerAccounts :: Config -> Maybe AnyNetwork -> IO (Either Failure [Text])
+startIndexerAccounts cfg netM =
+  catchDatabaseFailure BusyUnderLock cfg (runDB cfg (networkDescriptors (commandNetwork cfg netM)))
+
+-- | Write the file of the accounts of a network as the database holds
+-- them now, in one hold of the lock of the commands: the accounts that
+-- the file did not hold before. The read and the write share the hold,
+-- so that no other command adds an account between them
+-- ('writeDatabaseAccounts'). The hold is short, and comes after the
+-- question and the download, which ran without the lock.
+--
+-- Without the lock, the accounts are not written, and the failure says
+-- what stays done (@accountsNotWritten@): startindexer may have set an
+-- index up and downloaded a node by now.
+writeAccountsNow :: (NetworkRecord net) => Config -> net -> ExceptT Failure IO [Text]
+writeAccountsNow cfg net =
+  ExceptT $ either (Left . accountsNotWritten database) id <$> holdingCommandLock WaitForCommands database write
+  where
+    database = realDatabaseFile cfg
+    write =
+      writeDatabaseAccounts cfg net >>= \case
+        Left failure -> Left <$> databaseFailureExplained BusyUnderLock cfg failure
+        Right written -> return (first failureSaying written)
+
+-- | The failure of startindexer when it does not get the lock of the
+-- commands of the database file given for its last step, the write of
+-- the accounts that the indexer follows. It has no reason, whatever kept
+-- the lock from startindexer, and says what to run. The reason
+-- databasebusy tells a program that the command did nothing
+-- ('Haskoin.Wallet.Database.CommandLock.notHeldFailure'), and so do the
+-- words \"the command did not run\" of a lock file that cannot be opened:
+-- neither is true here. The question was answered, and an index may be
+-- set up and a node downloaded. The next startindexer finds them, and
+-- goes on to this write.
+--
+-- A lock that another command holds, and a lock file that the system
+-- does not open, with its reason, end the same way: with what was not
+-- done, what stays done, and when to run startindexer again.
+accountsNotWritten :: FilePath -> NotHeld -> Failure
+accountsNotWritten database notHeld = failureSaying $ case notHeld of
+  HeldByCommand -> "Another hw command holds the wallet, so " <> notWritten <> "when the other command has finished"
+  LockUnusable reason -> lockUnusable database reason <> notWritten <> "once the lock file can be opened"
+  where
+    notWritten = "the accounts that the indexer follows were not written. What startindexer did before that stays done: run it again "
 
 -- | The program of the node that a set-up runs, found or downloaded,
 -- after the question of the set-up: the room it needs, the node it runs,

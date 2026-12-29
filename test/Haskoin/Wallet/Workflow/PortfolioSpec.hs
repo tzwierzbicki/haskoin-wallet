@@ -37,6 +37,7 @@ import qualified Data.Bytewise.Json.KeyMap as KeyMap
 import Data.IORef (IORef, modifyIORef, readIORef, writeIORef)
 import Data.List (isSuffixOf, nub, sort, (\\))
 import qualified Data.Map.Strict as Map
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import qualified Data.Text as Text
 import qualified Data.Text.IO as TextIO
@@ -57,10 +58,10 @@ import Haskoin.Wallet.Testnet3 (btcTestnet3)
 import Haskoin.Wallet.Tx.SignData (TxFile (..), TxSignData (..))
 import Haskoin.Wallet.Workflow.TestUtils
 import Numeric.Natural (Natural)
-import System.Directory (copyFile, createDirectory, createDirectoryLink, createFileLink, doesDirectoryExist, doesFileExist, doesPathExist, listDirectory, pathIsSymbolicLink, removeDirectoryRecursive, removeFile, renameFile)
+import System.Directory (copyFile, createDirectory, createDirectoryLink, createFileLink, doesDirectoryExist, doesFileExist, doesPathExist, getSymbolicLinkTarget, listDirectory, pathIsSymbolicLink, removeDirectoryRecursive, removeFile, renameFile)
 import System.Exit (ExitCode (..))
 import System.FilePath (takeDirectory, (</>))
-import System.Posix.Files (fileMode, getFileStatus, setFileMode)
+import System.Posix.Files (fileID, fileMode, getFileStatus, setFileMode)
 import Test.Hspec
 import qualified Toml
 
@@ -1862,6 +1863,19 @@ descriptionSpec = do
         (errorOf <$> hwJson home ["label", "bip84/0/3"] [])
           `shouldReturn` Right "bip84/0/3 reads as a path. To label it, give the label after it: hw label bip84/0/3 LABEL"
 
+    -- The options say which address is meant: the command to type keeps them
+    it "is told the command to type with the --network it was typed with" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        (errorOf <$> hwJson home ["label", "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj", "--network", "btc"] [])
+          `shouldReturn` Right "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj reads as an address. To label it, give the label after it: hw label 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj LABEL --network btc"
+
+    it "is told the command to type with the --type it was typed with, for a path without its type" $
+      withHome $ \home -> do
+        newTestPortfolio home
+        (errorOf <$> hwJson home ["label", "/0/3", "--type", "bip84"] [])
+          `shouldReturn` Right "/0/3 reads as a path. To label it, give the label after it: hw label /0/3 LABEL --type bip84"
+
     it "is told to take the description after it when it is the word portfolio or wallet" $
       withHome $ \home -> do
         newTestPortfolio home
@@ -3306,13 +3320,13 @@ otherVersionSpec = do
         inDatabaseFile (databaseOf home) version4Database
         (errorOf <$> hwJson home ["portfolios"] []) `shouldReturn` Right (Text.stripEnd (version4Refusal home))
 
-    it "is left byte for byte as it was, with no copy of it and no other file beside it" $
+    it "is left byte for byte as it was, with no copy of it, and no file beside it but the lock of the commands" $
       withHome $ \home -> do
         inDatabaseFile (databaseOf home) version4Database
         stored <- BS.readFile (databaseOf home)
         forM_ commandsOfEachKind $ \(args, typed) -> hw home args typed
         BS.readFile (databaseOf home) `shouldReturn` stored
-        sort <$> listDirectory (home </> ".hw") `shouldReturn` ["config.toml", "portfolios.sqlite"]
+        sort <$> listDirectory (home </> ".hw") `shouldReturn` ["config.toml", "portfolios.sqlite", "portfolios.sqlite.lock"]
 
     it "is refused before hw asks for a mnemonic" $
       withHome $ \home -> do
@@ -3343,13 +3357,13 @@ otherVersionSpec = do
                            <> "\n"
                        )
 
-    it "is left byte for byte as it was, with no copy of it and no other file beside it" $
+    it "is left byte for byte as it was, with no copy of it, and no file beside it but the lock of the commands" $
       withHome $ \home -> do
         inDatabaseFile (databaseOf home) otherProgramDatabase
         stored <- BS.readFile (databaseOf home)
         forM_ commandsOfEachKind $ \(args, typed) -> hw home args typed
         BS.readFile (databaseOf home) `shouldReturn` stored
-        sort <$> listDirectory (home </> ".hw") `shouldReturn` ["config.toml", "portfolios.sqlite"]
+        sort <$> listDirectory (home </> ".hw") `shouldReturn` ["config.toml", "portfolios.sqlite", "portfolios.sqlite.lock"]
 
   describe "A database of a newer version of hw, at version 6" $ do
     it "is refused by every command, which says it is newer than this hw and exits with 1" $
@@ -3360,13 +3374,13 @@ otherVersionSpec = do
           runExit run `shouldBe` ExitFailure 1
           runErr run `shouldBe` "The database is at version 6, newer than the version 5 of this hw\n"
 
-    it "is left byte for byte as it was, with no copy of it and no other file beside it" $
+    it "is left byte for byte as it was, with no copy of it, and no file beside it but the lock of the commands" $
       withHome $ \home -> do
         inDatabaseFile (databaseOf home) version6Database
         stored <- BS.readFile (databaseOf home)
         forM_ commandsOfEachKind $ \(args, typed) -> hw home args typed
         BS.readFile (databaseOf home) `shouldReturn` stored
-        sort <$> listDirectory (home </> ".hw") `shouldReturn` ["config.toml", "portfolios.sqlite"]
+        sort <$> listDirectory (home </> ".hw") `shouldReturn` ["config.toml", "portfolios.sqlite", "portfolios.sqlite.lock"]
 
 {- A database SQLite cannot read -}
 
@@ -3384,7 +3398,7 @@ damagedRefusal home reason backup =
     <> Text.pack backup
     <> "\n\
        \\n\
-       \restoredatabase first moves the damaged database into the directory "
+       \restoredatabase moves the damaged database into the directory "
     <> Text.pack (home </> ".hw" </> "broken-databases")
     <> ". hw showbackups shows the other backups.\n"
 
@@ -3458,12 +3472,12 @@ damagedDatabaseSpec = do
         BS.writeFile (databaseOf home) (BS.take 8192 whole)
         (unwrappedParagraphs . runErr <$> hw home ["portfolios"] []) `shouldReturn` damagedRefusal home "database disk image is malformed" backup
 
-    it "is left byte for byte as it was, with no other file beside it" $
+    it "is left byte for byte as it was, with no file beside it but the lock of the commands" $
       withHome $ \home -> do
         _ <- damagedAfterPortfolio home
         forM_ commandsOfEachKind $ \(args, typed) -> hw home args typed
         BS.readFile (databaseOf home) `shouldReturn` notADatabase
-        sort <$> listDirectory (home </> ".hw") `shouldReturn` ["auto-backups", "config.toml", "portfolios.sqlite"]
+        sort <$> listDirectory (home </> ".hw") `shouldReturn` ["auto-backups", "config.toml", "portfolios.sqlite", "portfolios.sqlite.lock"]
 
     it "is refused before hw asks for a mnemonic" $
       withHome $ \home -> do
@@ -3595,7 +3609,7 @@ damagedDatabaseSpec = do
       withHome $ \home -> do
         backup <- damagedAfterPortfolio home
         _ <- hw home ["restoredatabase", backup] []
-        sort <$> listDirectory (home </> ".hw") `shouldReturn` ["auto-backups", "broken-databases", "config.toml", "portfolios.sqlite"]
+        sort <$> listDirectory (home </> ".hw") `shouldReturn` ["auto-backups", "broken-databases", "config.toml", "portfolios.sqlite", "portfolios.sqlite.lock"]
 
     -- The user gave the notes in place of a backup
     it "stays where it is when the file given is no database" $
@@ -3605,7 +3619,122 @@ damagedDatabaseSpec = do
         run <- hw home ["restoredatabase", home </> "notes.txt"] []
         run `shouldSatisfy` printed (Text.pack (home </> "notes.txt") <> " is not an SQLite database.")
         BS.readFile (databaseOf home) `shouldReturn` notADatabase
-        sort <$> listDirectory (home </> ".hw") `shouldReturn` ["auto-backups", "config.toml", "portfolios.sqlite"]
+        sort <$> listDirectory (home </> ".hw") `shouldReturn` ["auto-backups", "config.toml", "portfolios.sqlite", "portfolios.sqlite.lock"]
+
+    -- The other home has a wallet to replace, so its restore waits at
+    -- its question, in its transaction, with the backup open. Both only
+    -- read the backup.
+    it "is replaced from a backup that a restore in another home reads at the same time" $
+      withHome $ \home -> withHome $ \other -> do
+        backup <- damagedAfterPortfolio home
+        newTestPortfolio other
+        restored <- whileHwWaitsAt other ["restoredatabase", backup] "[y/N] " $ \_ ->
+          hwJson home ["restoredatabase", backup] []
+        refs <- portfolioRefsOf <$> hwJson home ["portfolios"] []
+        (isJust <$> movedOf restored, refs) `shouldBe` (Right True, Right [PortfolioRef 0 0])
+
+    it "leaves the backup byte for byte as it was, and no file beside it" $
+      withHome $ \home -> do
+        backup <- damagedAfterPortfolio home
+        untouched <- BS.readFile backup
+        beside <- sort <$> listDirectory (takeDirectory backup)
+        _ <- hw home ["restoredatabase", backup] []
+        same <- (== untouched) <$> BS.readFile backup
+        besideNow <- sort <$> listDirectory (takeDirectory backup)
+        (same, besideNow == beside) `shouldBe` (True, True)
+
+  -- hw builds the new database in a file beside the damaged one. It once
+  -- gave that file the name of the database and .tmp, and removed what
+  -- had that name first: the backup itself, when the user had named it
+  -- so, with the database damaged.
+  describe "A damaged database with a file named portfolios.sqlite.tmp beside it, which restoredatabase replaces" $ do
+    it "gives way to a backup of that name: the restore succeeds, and the database holds the portfolios of the backup" $
+      withHome $ \home -> do
+        backup <- damagedAfterBackupTo home (databaseOf home <> ".tmp")
+        run <- hw home ["restoredatabase", backup] []
+        refs <- portfolioRefsOf <$> hwJson home ["portfolios"] []
+        (runExit run, refs) `shouldBe` (ExitSuccess, Right [PortfolioRef 0 0])
+
+    -- backup writes a copy that keeps a rollback journal, which a
+    -- restore only reads
+    it "leaves a backup of that name where it is, byte for byte as it was" $
+      withHome $ \home -> do
+        backup <- damagedAfterBackupTo home (databaseOf home <> ".tmp")
+        untouched <- BS.readFile backup
+        _ <- hw home ["restoredatabase", backup] []
+        there <- doesFileExist backup
+        same <- if there then (== untouched) <$> BS.readFile backup else return False
+        (there, same) `shouldBe` (True, True)
+
+    -- The notes of the user have that name, and the backup is the copy
+    -- that hw made by itself
+    it "leaves a file of that name which is not the backup where it is, byte for byte as it was" $
+      withHome $ \home -> do
+        backup <- damagedAfterPortfolio home
+        BS.writeFile (databaseOf home <> ".tmp") "The notes of the user on the wallet\n"
+        run <- hw home ["restoredatabase", backup] []
+        there <- doesFileExist (databaseOf home <> ".tmp")
+        left <- if there then BS.readFile (databaseOf home <> ".tmp") else return ""
+        (runExit run, left) `shouldBe` (ExitSuccess, "The notes of the user on the wallet\n")
+
+  -- A user keeps the database on another drive, with a link to it in the
+  -- data directory. The directory drive of the home stands for that
+  -- drive.
+  describe "A damaged database that is a link to a file on another drive, which restoredatabase replaces" $ do
+    it "gives way to the backup in the file that the link leads to: that file is a database with the portfolios of the backup" $
+      withHome $ \home -> do
+        backup <- damagedBehindLink home
+        _ <- hw home ["restoredatabase", backup] []
+        refs <- portfolioRefsOf <$> hwJson home ["portfolios"] []
+        start <- BS.take 16 <$> BS.readFile (onDrive home)
+        (refs, start) `shouldBe` (Right [PortfolioRef 0 0], "SQLite format 3\NUL")
+
+    it "stays a link to that file" $
+      withHome $ \home -> do
+        backup <- damagedBehindLink home
+        _ <- hw home ["restoredatabase", backup] []
+        getSymbolicLinkTarget (databaseOf home) `shouldReturn` onDrive home
+
+    -- On the drive of the database: the move is then a rename, whole or
+    -- not at all
+    it "is moved byte for byte into broken-databases next to that file, and not into the data directory" $
+      withHome $ \home -> do
+        backup <- damagedBehindLink home
+        _ <- hw home ["restoredatabase", backup] []
+        moved <- onlyDatabaseCopyIn (home </> "drive" </> "broken-databases")
+        kept <- BS.readFile moved
+        inHome <- doesPathExist (home </> ".hw" </> "broken-databases")
+        (kept, inHome) `shouldBe` (notADatabase, False)
+
+    it "is named in the answer, with where it was moved" $
+      withHome $ \home -> do
+        backup <- damagedBehindLink home
+        answered <- hwJson home ["restoredatabase", backup] []
+        moved <- onlyDatabaseCopyIn (home </> "drive" </> "broken-databases")
+        movedOf answered `shouldBe` Right (Just moved)
+
+    -- The lock is one file for the whole command, the one that it took
+    -- as it started: the system tells a file by its number
+    it "keeps its lock of the commands beside that file, the same file before and after, and none in the data directory" $
+      withHome $ \home -> do
+        backup <- damagedBehindLink home
+        lockBefore <- fileID <$> getFileStatus (onDrive home <> ".lock")
+        _ <- hw home ["restoredatabase", backup] []
+        lockAfter <- fileID <$> getFileStatus (onDrive home <> ".lock")
+        inHome <- doesPathExist (databaseOf home <> ".lock")
+        (lockAfter == lockBefore, inHome) `shouldBe` (True, False)
+
+    it "leaves the drive with the database, its lock and the directory broken-databases, and nothing else" $
+      withHome $ \home -> do
+        backup <- damagedBehindLink home
+        _ <- hw home ["restoredatabase", backup] []
+        sort <$> listDirectory (home </> "drive") `shouldReturn` ["broken-databases", "portfolios.sqlite", "portfolios.sqlite.lock"]
+
+    it "is told with the directory next to that file, where restoredatabase moves it" $
+      withHome $ \home -> do
+        _ <- damagedBehindLink home
+        run <- hw home ["balances"] []
+        run `shouldSatisfy` printedSentence ("restoredatabase moves the damaged database into the directory " <> Text.pack (home </> "drive" </> "broken-databases") <> ". hw showbackups shows the other backups.")
   where
     -- Make portfolio0, then put a file that is no database in place of
     -- the database. The answer is the copy of the database hw made by
@@ -3615,6 +3744,30 @@ damagedDatabaseSpec = do
       backup <- onlyDatabaseCopy home
       BS.writeFile (databaseOf home) notADatabase
       return backup
+    -- Make portfolio0, write a backup of its database to the file given
+    -- with the backup command, then put a file that is no database in
+    -- place of the database. The answer is that backup.
+    damagedAfterBackupTo home file = do
+      newTestPortfolio home
+      _ <- answer home ["backup", file] []
+      BS.writeFile (databaseOf home) notADatabase
+      return file
+    -- Make portfolio0, move its database to the directory drive of the
+    -- home, with a link to it in the data directory, and run a command
+    -- there, which makes the lock of the commands beside the file. Then
+    -- put a file that is no database in place of the database on the
+    -- drive. The answer is the copy of the database hw made by itself.
+    damagedBehindLink home = do
+      newTestPortfolio home
+      backup <- onlyDatabaseCopy home
+      createDirectory (home </> "drive")
+      renameFile (databaseOf home) (onDrive home)
+      removeFile (databaseOf home <> ".lock")
+      createFileLink (onDrive home) (databaseOf home)
+      _ <- answer home ["switch", "0"] []
+      BS.writeFile (onDrive home) notADatabase
+      return backup
+    onDrive home = home </> "drive" </> "portfolios.sqlite"
     onlyDatabaseCopy home = onlyDatabaseCopyIn (home </> ".hw" </> "auto-backups")
     -- The one file of a database in a directory
     onlyDatabaseCopyIn directory = do
@@ -3632,7 +3785,7 @@ damagedDatabaseSpec = do
         <> Text.pack (home </> ".hw" </> "user-backups")
         <> ".\n\
            \\n\
-           \With a backup kept elsewhere, run hw restoredatabase FILE, which first moves the damaged database into the directory "
+           \With a backup kept elsewhere, run hw restoredatabase FILE, which moves the damaged database into the directory "
         <> Text.pack (home </> ".hw" </> "broken-databases")
         <> ".\n\
            \\n"

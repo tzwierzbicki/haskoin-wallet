@@ -13,7 +13,8 @@ coordination folder of the desktop app.
   calls `activePortfolio…`: a `grep` of `src` for it lists the few that may.
 - A new command: `worksInOnePortfolio` (`Cli/Command.hs`) has a case for each
   command and no default, so the build stops until it is named. `True` there
-  is a promise that the command reads nothing of the active portfolio.
+  is a promise that the command reads nothing of the active portfolio. An
+  option can decide, as `--contact` of `label` does.
 - The options are of the program, not of a command (`GlobalOptions`,
   `Cli/Parser.hs`). `Main.hs` puts them in `configInPortfolio`.
 
@@ -47,7 +48,6 @@ coordination folder of the desktop app.
   portfolio, and `txs` shows the label of an address of the other portfolio
   in a transaction that both hold.
 - A `switch` while a command with the options waits for its server is
-  refused with `databasebusy`. The test pins that refusal, and that the
-  command ends in its portfolio. The guarantee is the `Workplace`, read once:
-  a sending command lets go of the database for an instant at each
-  `transactionSave` (`keepSoFar`, `sendPending`, `sendSigned`).
+  refused with `databasebusy`: the command holds the lock of the commands for
+  all its work (`database.md`). The test pins that refusal, and that the
+  command ends in its portfolio. The `Workplace` is still read once.

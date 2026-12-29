@@ -52,28 +52,60 @@ The schema of the SQLite database and the queries on it.
 
 ## The lock, and a command that only reads
 
+- The lock of the commands is a file beside the real database
+  (`Database/CommandLock.hs`). `Main.hs` alone takes it, by `lockKind`
+  (`Cli/Command.hs`, no wildcard): all the work of `ChangesWallet`, a moment
+  for `ReadsOnly` (`readStart`), a moment for `RunsIndexer` as it starts.
+- The code of a command never takes it, but the last step of `startindexer`:
+  GHC refuses a second hold in one process ("file is locked", `LockUnusable`).
+  Test contention between processes, with the `hw` of the build.
 - A new command that only reads: run it through `readOnce` (`Cli/Listing.hs`)
-  or `readDBResponse` (`Commands/Run.hs`), and name it `True` in `onlyReads`
-  (`Cli/Command.hs`, no wildcard). Both must agree: `Main.hs` opens the
-  database to write for every command that `onlyReads` does not name.
-- A write on that connection fails with "attempt to write a readonly database"
-  (`DatabaseReadOnly`). `show` of a file stays under the lock for that:
-  `fileShown` imports a file of a wallet and undoes it. `onlyReads` says so.
+  or `readDBResponse` (`Commands/Run.hs`), and name it `ReadsOnly` in
+  `lockKind`. Both must agree: `Main.hs` opens the database to write for the
+  other kinds.
+- A failure of SQLite that becomes the failure of a command takes a `Busy`
+  (`Database/Failure.hs`): `BusyUnderLock` in a wallet or indexer command (no
+  reason, a program that is not hw holds the file), `BusyToRead` in a read
+  (`databasebusy`). A wallet command gives `databasebusy` for the lock file only.
+- Two paths: `databaseFile cfg` names the database in messages and places the
+  directories of copies. `realDatabaseFile cfg`, pinned by `initConfig` and
+  checked again by `configUnderLock`, is the file SQLite opens, with the lock
+  file beside it. A re-read configuration must keep `configRealDatabase`.
+- A function of `Database/Backup.hs` takes both: the first names the copy,
+  `copyDatabase` reads the second. An in-process test has one path for both.
+- A write on the connection that only reads fails with "attempt to write a
+  readonly database" (`DatabaseReadOnly`). `show` of a file is `ChangesWallet`
+  for that: `fileShown` imports a file of a wallet and undoes it.
 - A read beside a writer is safe in WAL mode only: with a rollback journal the
   commit of the writer fails. `checkDatabaseFile` tells a file that is not
   `ReadyToRead`, and every command then opens it under the lock. A backup
   (`vacuum into`) has journal mode `delete`.
-- A command on a held file that is not in WAL mode answers "in use" after 12
-  seconds, not 3 (`Workflow.DatabaseLock`): persistent sets WAL mode with its
-  own retries, before the busy timeout of hw applies.
-- Tests: `whileHeld` (`TestUtils.hs`) holds a database with writes not yet
-  committed. `withChainAskedForBalances` and `whileSyncWaits`
-  (`HwTestUtils.hs`) hold a real `hw sync` at its store.
-  `withChainAskedForBalancesLater` and `whileHwWaits` hold any command there,
-  after the syncs of the setup: a `send` at the sync that follows its sending.
-- A command that may change the database, on a held database, is refused at
-  startup, before `journalBeforeCommand`: its warning that another command
-  holds the database shows only when the database is taken between the two.
+- A command on a file that is not in WAL mode, held through SQLite, answers
+  after 12 seconds, not 3 (`Workflow.DatabaseLock`): persistent sets WAL mode
+  with its own retries, before the busy timeout of hw applies.
+- Tests (`TestUtils.hs`): `whileHeld` holds the lock file and SQLite, as a
+  command of hw; `whileLockHeld` the lock file alone; `whileHeldInItsJournalMode`
+  SQLite alone, as a program that is not hw; `lockFree` tries the lock.
+- Tests (`HwTestUtils.hs`): `withChainAskedForBalances` and `whileSyncWaits`
+  hold a real `hw sync` at its store, `withChainAskedForBalancesLater` and
+  `whileHwWaits` any command, a `send` at the sync that follows its sending.
+- An hw held once it read its settings: `Workflow.DatabaseLock`, "20000 keys".
+- `whileHwWaits` with a store that never answers (`withChainAskedToTake`)
+  takes 40 seconds to stop `hw`. Look inside the moment of `hwInterruptedOnce`.
+
+## restoredatabase
+
+- The copy is attached `mode=ro` when it keeps a rollback journal, `mode=rw`
+  when it is in WAL mode (`attachedMode`, `Database.hs`). Seen with SQLite
+  3.46: `mode=ro` leaves `-wal` and `-shm` beside a WAL file; `immutable=1`
+  skips a `-wal` without a word. `begin immediate` only reads a `mode=ro` file.
+- A WAL copy with its `-wal` is checkpointed by the first read of it
+  (`databaseToRestore`): its bytes change and the `-wal` goes. Not avoidable.
+- A busy file there is `BusyRestoring` (no reason): it may be the copy, held
+  by a restore in another home. Test it with `whileHeldInItsJournalMode copy`.
+- Over a damaged database (`replacingDamaged`, `Database/Failure.hs`): built in
+  a file of `newFileNextTo real`, the one file removed, then renames, undone
+  when one fails (`moveAllOrNone`). `broken-databases`: beside `databasePlace`.
 
 ## A database file of someone else
 
