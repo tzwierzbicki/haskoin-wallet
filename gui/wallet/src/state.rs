@@ -170,6 +170,13 @@ impl State {
             })
     }
 
+    pub fn tag_directory(&self) -> &[TagUsage] {
+        match self.snapshot.as_ref().map(|s| &s.page) {
+            Some(Page::Tags(rows)) => rows,
+            _ => &[],
+        }
+    }
+
     pub fn active(&self) -> Option<&Portfolio> {
         self.snapshot
             .as_ref()?

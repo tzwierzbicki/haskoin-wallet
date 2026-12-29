@@ -22,6 +22,24 @@ fn a_bitcoin_cash_receipt_opens_its_own_network_and_shows_the_amount_in_bch() {
     assert_eq!(target.resolve(&rows).unwrap().position, 3);
 }
 
+// The tooltip should mark a coloured tag and keep the payment label literal.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn a_recent_payment_tooltip_shows_tag_colours_and_literal_payment_text() {
+    let mut tx = ledger_rows()[1].clone();
+    tx.label = "Parts <R&D>".into();
+    let entry = Entry {
+        network: "btc".into(),
+        tx,
+    };
+    let fold = crate::screens::overview::breakpoint();
+    let button = rows::recent(&entry, Unit::Sat, &fold);
+    let tip = button.tooltip_text().unwrap();
+    assert!(tip.starts_with("Parts <R&D> · "));
+    assert!(tip.ends_with("\nTags: repairs, ● vendor"));
+    assert!(button.tooltip_markup().unwrap().contains("#07a8bd"));
+}
+
 #[gtk::test]
 #[ignore = "requires an isolated display"]
 fn a_conflicted_draft_links_to_details_without_offering_to_send_or_sign() {

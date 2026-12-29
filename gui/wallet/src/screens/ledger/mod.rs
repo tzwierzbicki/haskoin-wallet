@@ -10,7 +10,7 @@ mod inspector;
 mod navigation;
 pub(super) mod record;
 mod table;
-mod tag;
+pub(super) mod tag;
 #[cfg(test)]
 mod tests;
 mod toolbar;
@@ -30,7 +30,6 @@ use crate::{
 
 use filters::Controls;
 use navigation::Sheet;
-pub(super) use tag::dot as tag_dot;
 use toolbar::{Tab, Toolbar};
 
 /// Retain the query and the selected record across a refresh or unit change.

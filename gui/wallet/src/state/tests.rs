@@ -304,7 +304,10 @@ fn a_read_pending_when_sync_finishes_is_repeated_with_its_original_filter() {
     });
     assert!(state.begin_sync());
     assert!(matches!(
-        state.update(Message::Related("btc".into(), Match::Tag("income".into()))),
+        state.update(Message::Related(
+            "btc".into(),
+            Match::Tag("income".into(), Some("blue".into()))
+        )),
         Effect::Load(Request {
             page: Requested::Network(..),
             ..
@@ -322,7 +325,9 @@ fn a_read_pending_when_sync_finishes_is_repeated_with_its_original_filter() {
     };
     assert_eq!(selection, Some((0xbc560f95, 2)));
     assert_eq!(network, "btc");
-    assert!(matches!(tab, Tab::Related(Match::Tag(tag)) if tag == "income"));
+    assert!(
+        matches!(tab, Tab::Related(Match::Tag(tag, color)) if tag == "income" && color.as_deref() == Some("blue"))
+    );
     assert!(state.error.is_none());
     assert!(matches!(state.snapshot.unwrap().page, Page::Tags(_)));
 }

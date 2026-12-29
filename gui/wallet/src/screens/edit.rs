@@ -2,6 +2,7 @@
 //! submit that exact command once, even if the terminal switches portfolios.
 
 mod directory;
+mod picker;
 mod records;
 #[cfg(test)]
 mod tests;
@@ -23,6 +24,7 @@ pub struct Form {
     fields: gtk::Box,
     submit: gtk::Button,
     read: Box<dyn FnOnce() -> Edit>,
+    picker: Option<picker::Picker>,
 }
 
 impl Form {
@@ -38,6 +40,7 @@ impl Form {
             fields,
             submit,
             read: Box::new(read),
+            picker: None,
         }
     }
 
@@ -75,7 +78,7 @@ impl Form {
     }
 
     pub fn present(
-        self,
+        mut self,
         window: &adw::ApplicationWindow,
         client: Client,
         refresh: impl FnOnce() + 'static,
@@ -111,6 +114,9 @@ impl Form {
                 dialog.close();
             }
         ));
+        if let Some(picker) = self.picker.take() {
+            picker.load(client.clone());
+        }
         self.connect(&dialog, &scroll, &cancel, client, refresh);
         dialog.present(Some(window));
     }

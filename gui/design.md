@@ -159,6 +159,14 @@ unambiguously. A wallet can acquire a contact address between reading
 the directory and running `label`, `tag` or `untag`. A separate ownership
 check cannot prevent that race.
 
+The [tag picker](wallet/src/screens/edit/picker.rs) uses the full directory,
+including unused tags. **Set up tag** reuses the open directory. **Add tag**
+and **New contact** read `tags --json` on a worker when the dialog opens.
+The reply updates the choices and the colour of the current text. It never
+replaces typed text. A failed lookup leaves manual entry available.
+Exclude only the record's own tags. Keep names as plain data for searches
+and commands and draw the colour when presenting each name.
+
 Pass user text as separate arguments after `--`. Display notices from a
 successful edit as plain text. A tag lock can stop a pending payment and
 `hw` reports that on stderr. A missing or mismatched reply leaves the

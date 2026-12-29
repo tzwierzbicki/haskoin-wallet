@@ -22,5 +22,5 @@ impl Directory {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Match {
     Contact(String),
-    Tag(String),
+    Tag(String, Option<String>),
 }

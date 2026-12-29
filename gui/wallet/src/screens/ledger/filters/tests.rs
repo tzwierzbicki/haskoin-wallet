@@ -1,7 +1,7 @@
-use super::{Kind, Query, matches_directory, search_text};
+use super::{Controls, Kind, Query, matches_directory, search_text};
 use crate::screens::ledger::{Unit, view, view_filtered};
 use crate::state::directory::Match;
-use crate::test_support::{labels, ledger_rows, network, support, widgets};
+use crate::test_support::{init, labels, ledger_rows, network, support, sync::wait_for, widgets};
 use adw::prelude::*;
 
 #[test]
@@ -90,11 +90,14 @@ fn a_directory_tag_matches_a_whole_name_across_all_tag_sources() {
     let rows = support::ledger_rows();
     let tx = &rows[1];
     for name in ["repairs", "vendor", "reserve"] {
-        assert!(matches_directory(tx, &Match::Tag(name.into())), "{name}");
+        assert!(
+            matches_directory(tx, &Match::Tag(name.into(), None)),
+            "{name}"
+        );
     }
     for fragment in ["repair", "vend", "reserv"] {
         assert!(
-            !matches_directory(tx, &Match::Tag(fragment.into())),
+            !matches_directory(tx, &Match::Tag(fragment.into(), None)),
             "{fragment}"
         );
     }
@@ -127,7 +130,7 @@ fn a_contact_link_keeps_its_address_filter_and_selection_as_the_unit_changes() {
 #[ignore = "requires an isolated display"]
 fn a_directory_tag_stays_active_without_matches_until_clear() {
     let rows = ledger_rows();
-    let tag = Match::Tag("reserve".into());
+    let tag = Match::Tag("reserve".into(), None);
     let (_page, register) = view_filtered(&network(), Unit::Sat, rows.clone(), None, Some(&tag));
     assert_eq!(register.sheet.selection.n_items(), 3);
 
@@ -141,12 +144,47 @@ fn a_directory_tag_stays_active_without_matches_until_clear() {
     assert!(next.filters.directory_label.is_visible());
     assert_eq!(
         next.filters.directory_label.text(),
-        "Transaction, contact or wallet address tag · reserve"
+        "Transaction, contact or wallet address tag · ● reserve"
     );
+    assert!(next.filters.directory_label.label().contains("#4784da"));
     assert!(next.filters.clear.is_sensitive());
     next.filters.clear.emit_clicked();
     assert_eq!(next.sheet.selection.n_items(), 1);
     assert!(!next.filters.directory_label.is_visible());
+}
+
+// A scope with no matching history should show the colour sent by the directory.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn an_empty_ledger_scope_uses_the_tag_colour_from_the_directory() {
+    init();
+    let tag = Match::Tag("reserve".into(), Some("blue".into()));
+    let controls = Controls::new(&[], None, Some(&tag));
+    assert_eq!(
+        controls.directory_label.text(),
+        "Transaction, contact or wallet address tag · ● reserve"
+    );
+    assert!(controls.directory_label.label().contains("#4784da"));
+}
+
+// A selected tag should show its colour while the filter uses the tag name.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn a_selected_contact_tag_displays_its_colour_and_keeps_its_name() {
+    let rows = ledger_rows();
+    let controls = Controls::new(&rows, None, None);
+    let window = adw::Window::builder().content(&controls.tags).build();
+    controls.tags.set_selected(2);
+    window.present();
+    let marker = r##"<span foreground="#07a8bd">●</span> vendor"##;
+    wait_for(|| {
+        widgets::<gtk::Label>(&controls.tags)
+            .iter()
+            .any(|label| label.is_mapped() && label.label() == marker)
+    })
+    .await;
+    assert_eq!(controls.selected_tag().as_deref(), Some("vendor"));
+    window.close();
 }
 
 #[gtk::test]

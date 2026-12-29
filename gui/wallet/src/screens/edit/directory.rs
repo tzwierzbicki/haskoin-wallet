@@ -4,7 +4,7 @@
 use super::{Form, selected, wrapped};
 use crate::{
     format::network_name,
-    screens::{label, ledger::tag_dot},
+    screens::{label, ledger::tag},
 };
 use adw::prelude::*;
 use gtk::glib::{self, Unichar, UnicodeType};
@@ -22,7 +22,7 @@ impl Form {
         let address = gtk::Entry::new();
         let label = gtk::Entry::new();
         let tag = gtk::Entry::new();
-        let form = Self::new("New contact", "Add contact", {
+        let mut form = Self::new("New contact", "Add contact", {
             let networks = networks.to_owned();
             let choice = network.clone();
             let address = address.clone();
@@ -38,7 +38,7 @@ impl Form {
         form.field("Network", &network);
         form.field("Address", &address);
         form.field("Label (optional)", &label);
-        form.field("Tag (optional)", &tag);
+        form.picker = Some(form.tag_field("Tag (optional)", &tag, &[]));
         // newcontact parses its label before it can return a JSON refusal.
         // Catch invisible formatting characters here while the text is editable.
         let warning = wrapped(
@@ -91,16 +91,17 @@ impl Form {
         form
     }
 
-    pub fn tag(action: &str, selected: Option<&TagUsage>) -> Option<Self> {
+    pub fn tag(action: &str, selected: Option<&TagUsage>, tags: &[TagUsage]) -> Option<Self> {
         if action == "new-tag" {
-            return Some(Self::colour(None));
+            return Some(Self::colour(None, tags));
         }
         let row = selected?;
         let tag = row.name.clone();
         let form = match action {
-            "color-tag" => Self::colour(Some(row)),
+            "color-tag" => Self::colour(Some(row), tags),
             "rename-tag" => {
                 let name = gtk::Entry::new();
+                tag::entry_dot(&name, row.color.as_deref());
                 let input = name.clone();
                 let form = Self::new("Rename tag", "Rename", move || Edit::RenameTag {
                     tag,
@@ -143,11 +144,13 @@ impl Form {
             ),
             "subtle",
         ));
-        form.fields.prepend(&wrapped(&row.name, "title-3"));
+        let heading = wrapped("", "title-3");
+        heading.set_markup(&tag::name(&row.name, row.color.as_deref()));
+        form.fields.prepend(&heading);
         Some(form)
     }
 
-    fn colour(existing: Option<&TagUsage>) -> Self {
+    fn colour(existing: Option<&TagUsage>, tags: &[TagUsage]) -> Self {
         let title = if existing.is_some() {
             "Set colour"
         } else {
@@ -159,13 +162,7 @@ impl Form {
         colour.set_list_factory(Some(&colour_factory(Some(&colour))));
         if let Some(tag) = existing {
             name.set_text(&tag.name);
-            if let Some(index) = COLOURS.iter().position(|c| {
-                tag.color
-                    .as_ref()
-                    .is_some_and(|v| c.eq_ignore_ascii_case(v))
-            }) {
-                colour.set_selected(index as u32);
-            }
+            colour.set_selected(colour_index(tag.color.as_deref()));
         }
         let form = Self::new(title, "Save", {
             let choice = colour.clone();
@@ -176,13 +173,43 @@ impl Form {
             }
         });
         if existing.is_none() {
-            form.field("Tag name", &name);
+            let choices = form.tag_field("Tag name", &name, &[]).choices(tags);
+            follow_name(&name, &colour, choices);
             form.require(&name);
             form.note("An existing tag will take the selected colour. None removes its colour.");
         }
         form.field("Colour", &colour);
         form
     }
+}
+
+fn colour_index(color: Option<&str>) -> u32 {
+    COLOURS
+        .iter()
+        .position(|c| color.is_some_and(|v| c.eq_ignore_ascii_case(v)))
+        .unwrap_or(0) as u32
+}
+
+// Keep the user's choice for a new name when they browse existing tags.
+fn follow_name(name: &gtk::Entry, colour: &gtk::DropDown, choices: tag::Colors) {
+    colour.connect_selected_notify(glib::clone!(
+        #[weak]
+        name,
+        move |colour| tag::entry_dot(&name, Some(&selected(colour).to_ascii_lowercase()))
+    ));
+    let new_colour = std::cell::Cell::new(0);
+    let existing = std::cell::Cell::new(false);
+    name.connect_changed(glib::clone!(
+        #[weak]
+        colour,
+        move |entry| {
+            let choice = choices.get(&entry.text().to_ascii_lowercase());
+            if !existing.replace(choice.is_some()) {
+                new_colour.set(colour.selected());
+            }
+            colour.set_selected(choice.map_or(new_colour.get(), |c| colour_index(c.as_deref())));
+        }
+    ));
 }
 
 // Keep the model as plain names so the decoration never enters a command.
@@ -197,7 +224,8 @@ fn colour_factory(menu: Option<&gtk::DropDown>) -> gtk::SignalListItemFactory {
             .expect("colour name")
             .string();
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        let dot = tag_dot(Some(&name.to_ascii_lowercase())).unwrap_or_else(|| label("○", "subtle"));
+        let dot =
+            tag::dot(Some(&name.to_ascii_lowercase())).unwrap_or_else(|| label("○", "subtle"));
         dot.add_css_class("tag-swatch");
         row.append(&dot);
         row.append(&gtk::Label::new(Some(&name)));

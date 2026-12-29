@@ -157,3 +157,5 @@ overlay-split-view > .sidebar-pane.end:dir(ltr) {
 .edit-actions { padding: 12px 24px 18px; }
 .edit-id { font-family: monospace; font-size: 0.96em; }
 .tag-swatch { min-width: 18px; font-size: 1.3em; }
+/* Keep the tag colour as bright as the menu dot. */
+entry.tag-entry image { opacity: 1; }

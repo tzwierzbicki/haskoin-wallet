@@ -1,13 +1,16 @@
 //! Filter the full network history in memory. Keep the original row index so
 //! both the register and the inspector read the balance supplied by hw.
 
-use super::{Row, record};
+use super::{Row, record, tag};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use hw_client::Transaction;
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc, sync::Arc};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc, sync::Arc};
 
-use crate::{screens::wrapped, state::directory::Match};
+use crate::{
+    screens::wrapped,
+    state::{activity, directory::Match},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -27,7 +30,7 @@ const KINDS: [(Kind, &str); 5] = [
 ];
 
 fn tag_names(tx: &Transaction) -> impl Iterator<Item = &str> {
-    crate::state::activity::tags(tx).map(|tag| tag.name.as_str())
+    activity::tags(tx).map(|tag| tag.name.as_str())
 }
 
 struct Query {
@@ -71,7 +74,7 @@ fn matches_directory(tx: &Transaction, scope: &Match) -> bool {
         }
         // The directory counts address tags as well. Those tags do not
         // categorize a transaction for the register's Untagged filter.
-        Match::Tag(tag) => {
+        Match::Tag(tag, _) => {
             tag_names(tx).any(|name| name == tag)
                 || tx.address_tags.values().flatten().any(|t| t.name == *tag)
         }
@@ -79,13 +82,21 @@ fn matches_directory(tx: &Transaction, scope: &Match) -> bool {
 }
 
 fn directory_label(scope: Option<&Match>) -> gtk::Label {
-    let text = match scope {
-        Some(Match::Contact(address)) => format!("Contact address · {address}"),
-        Some(Match::Tag(name)) => format!("Transaction, contact or wallet address tag · {name}"),
-        None => String::new(),
-    };
-    let caption = wrapped(&text, "ledger-muted");
-    caption.set_tooltip_text(Some(&text));
+    let caption = wrapped("", "ledger-muted");
+    match scope {
+        Some(Match::Contact(address)) => {
+            let text = format!("Contact address · {address}");
+            caption.set_text(&text);
+            caption.set_tooltip_text(Some(&text));
+        }
+        Some(Match::Tag(name, color)) => {
+            let name = tag::name(name, color.as_deref());
+            let text = format!("Transaction, contact or wallet address tag · {name}");
+            caption.set_markup(&text);
+            caption.set_tooltip_markup(Some(&text));
+        }
+        None => {}
+    }
     caption.set_lines(2);
     caption.set_ellipsize(gtk::pango::EllipsizeMode::End);
     caption
@@ -109,6 +120,7 @@ pub(super) struct Controls {
     pub kinds: adw::ToggleGroup,
     pub tags: gtk::DropDown,
     pub clear: gtk::Button,
+    tag_colors: tag::Colors,
     directory: RefCell<Option<Match>>,
     directory_label: gtk::Label,
 }
@@ -132,20 +144,29 @@ impl Controls {
             search.set_text(&old.search.text());
             kinds.set_active(old.kinds.active());
         }
-        let tags = tag_menu(rows, previous.and_then(Self::selected_tag));
+        let (tags, tag_colors) = tag_menu(rows, previous);
         let clear = gtk::Button::builder()
             .label("Clear")
             .tooltip_text("Clear search and filters")
             .css_classes(["flat", "ledger-clear"])
             .build();
-        let directory = initial
+        let mut directory = initial
             .cloned()
             .or_else(|| previous.and_then(|old| old.directory.borrow().clone()));
+        if let Some(Match::Tag(name, color)) = &mut directory
+            && let Some(tag) = rows
+                .iter()
+                .flat_map(|tx| activity::tags(tx).chain(tx.address_tags.values().flatten()))
+                .find(|tag| tag.name == *name)
+        {
+            color.clone_from(&tag.color);
+        }
         Rc::new(Self {
             search,
             kinds,
             tags,
             clear,
+            tag_colors,
             directory_label: directory_label(directory.as_ref()),
             directory: RefCell::new(directory),
         })
@@ -287,49 +308,40 @@ impl Controls {
     }
 }
 
-fn tag_menu(rows: &[Transaction], previous: Option<String>) -> gtk::DropDown {
+fn tag_menu(rows: &[Transaction], previous: Option<&Controls>) -> (gtk::DropDown, tag::Colors) {
+    let mut colors = BTreeMap::new();
+    for tag in rows.iter().flat_map(activity::tags) {
+        if !colors.contains_key(&tag.name) {
+            colors.insert(tag.name.clone(), tag.color.clone());
+        }
+    }
+
     // Restore by name. A tag removed during refresh should yield no matches
     // until the user clears it, never silently widen the accounting scope.
-    let names: BTreeSet<_> = rows
-        .iter()
-        .flat_map(tag_names)
-        .chain(previous.as_deref())
+    let selected = previous.and_then(Controls::selected_tag);
+    if let Some((old, name)) = previous.zip(selected.as_ref()) {
+        colors
+            .entry(name.clone())
+            .or_insert_with(|| old.tag_colors.get(name).cloned().flatten());
+    }
+    let options: Vec<_> = std::iter::once("Any tag")
+        .chain(colors.keys().map(String::as_str))
         .collect();
-    let options: Vec<_> = std::iter::once("Any tag").chain(names).collect();
     let menu = gtk::DropDown::from_strings(&options);
     menu.update_property(&[gtk::accessible::Property::Label(
         "Transaction or contact tag",
     )]);
     menu.set_tooltip_text(Some("Filter by transaction or contact tag"));
     menu.set_enable_search(options.len() > 10);
-    // Keep the full name in the menu without pushing a long selection
-    // onto a second toolbar line.
-    menu.set_list_factory(menu.factory().as_ref());
-    let factory = gtk::SignalListItemFactory::new();
-    factory.connect_bind(|_, object| {
-        let item = object.downcast_ref::<gtk::ListItem>().expect("tag item");
-        let name = item
-            .item()
-            .and_downcast::<gtk::StringObject>()
-            .expect("tag name")
-            .string();
-        let label = gtk::Label::builder()
-            .label(name.as_str())
-            .tooltip_text(name.as_str())
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .max_width_chars(13)
-            .xalign(0.)
-            .build();
-        item.set_child(Some(&label));
-    });
-    menu.set_factory(Some(&factory));
     if let Some(index) = options
         .iter()
-        .position(|name| Some(*name) == previous.as_deref())
+        .position(|name| Some(*name) == selected.as_deref())
     {
         menu.set_selected(index as u32);
     }
-    menu
+    let colors = Rc::new(colors);
+    tag::decorate(&menu, colors.clone(), 13);
+    (menu, colors)
 }
 
 #[cfg(test)]

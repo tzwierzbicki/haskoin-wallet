@@ -30,14 +30,16 @@ pub(super) fn open(parent: &gtk::Button, request: Request) {
         Report::Balances { holder, .. } | Report::Statement { holder, .. }
             if !holder.is_empty() =>
         {
+            let holder = glib::markup_escape_text(holder);
             summary.push_str(&format!("  ·  Holder “{holder}”"));
         }
         _ => (),
     }
-    let scope = wrapped(&summary, "report-summary");
+    let scope = wrapped("", "report-summary");
+    scope.set_markup(&summary);
     scope.set_lines(3);
     scope.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    scope.set_tooltip_text(Some(&summary));
+    scope.set_tooltip_markup(Some(&summary));
     toolbar.add_top_bar(&scope);
     let message = wrapped("", "report-summary");
     message.set_visible(false);

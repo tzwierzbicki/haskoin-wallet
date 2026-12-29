@@ -299,16 +299,26 @@ impl App {
             action.connect_activate(move |_, _| app.dispatch(Message::Directory(dir)));
             window.add_action(&action);
         }
-        for (name, filter) in [
-            ("contact-activity", Match::Contact as fn(String) -> Match),
-            ("tag-activity", Match::Tag),
-        ] {
+        for name in ["contact-activity", "tag-activity"] {
             let action =
                 gio::SimpleAction::new(name, Some(&<(String, String)>::static_variant_type()));
             let app = self.clone();
             action.connect_activate(move |_, target| {
                 if let Some((network, key)) = target.and_then(|t| t.get::<(String, String)>()) {
-                    app.dispatch(Message::Related(network, filter(key)));
+                    let filter = if name == "tag-activity" {
+                        // An unused tag has no ledger row to supply its colour.
+                        let color = app
+                            .state
+                            .borrow()
+                            .tag_directory()
+                            .iter()
+                            .find(|tag| tag.name == key)
+                            .and_then(|tag| tag.color.clone());
+                        Match::Tag(key, color)
+                    } else {
+                        Match::Contact(key)
+                    };
+                    app.dispatch(Message::Related(network, filter));
                 }
             });
             window.add_action(&action);
@@ -361,7 +371,7 @@ impl App {
             Register::Contacts(list) if action == "delete-contact" => {
                 Some(Form::delete_contact(list.selected()?))
             }
-            Register::Tags(list) => Form::tag(action, list.selected()),
+            Register::Tags(list) => Form::tag(action, list.selected(), state.tag_directory()),
             _ => None,
         }
     }

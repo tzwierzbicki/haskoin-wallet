@@ -2,7 +2,12 @@
 
 use crate::{
     format::{Unit, network_name, unit_name},
-    screens::{flexible, label, ledger::record, overview::icon, wrapped},
+    screens::{
+        flexible, label,
+        ledger::{record, tag},
+        overview::icon,
+        wrapped,
+    },
     state::activity::{Entry, tags},
 };
 use adw::prelude::*;
@@ -11,7 +16,7 @@ use gtk::{
     glib,
 };
 use hw_client::Transaction;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 pub(super) fn recent(entry: &Entry, unit: Unit, fold: &adw::Breakpoint) -> gtk::Button {
     let tx = &entry.tx;
@@ -106,7 +111,7 @@ pub(super) fn untagged(entry: &Entry, count: usize) -> gtk::Button {
     text.append(&wrapped(&detail, "subtle"));
     let row = attention_content(entry, &text);
     let tip = format!("Show untagged transactions · {name}\n{detail}");
-    let button = link(entry, &row, true, &tip);
+    let button = link(entry, &row, true, &tip, &glib::markup_escape_text(&tip));
     button.add_css_class("attention-item");
     button
 }
@@ -154,20 +159,31 @@ fn payment_link(
         tip.push('\n');
         tip.push_str(time);
     }
-    let names: BTreeSet<_> = tags(&entry.tx).map(|tag| tag.name.as_str()).collect();
+    let mut markup = glib::markup_escape_text(&tip).to_string();
+    let names: BTreeMap<_, _> = tags(&entry.tx)
+        .map(|tag| (tag.name.as_str(), tag.color.as_deref()))
+        .collect();
     if !names.is_empty() {
         tip.push_str("\nTags: ");
-        tip.push_str(&names.into_iter().collect::<Vec<_>>().join(", "));
+        tip.push_str(&names.keys().copied().collect::<Vec<_>>().join(", "));
+        markup.push_str("\nTags: ");
+        markup.push_str(
+            &names
+                .into_iter()
+                .map(|(name, color)| tag::name(name, color))
+                .collect::<Vec<_>>()
+                .join(", "),
+        );
     }
-    link(entry, row, false, &tip)
+    link(entry, row, false, &tip, &markup)
 }
 
-fn link(entry: &Entry, row: &gtk::Box, untagged: bool, tip: &str) -> gtk::Button {
+fn link(entry: &Entry, row: &gtk::Box, untagged: bool, tip: &str, markup: &str) -> gtk::Button {
     let button = gtk::Button::builder()
         .css_classes(["flat", "activity-link"])
         .action_name("win.activity")
         .action_target(&entry.link(untagged).to_variant())
-        .tooltip_text(tip)
+        .tooltip_markup(markup)
         .child(row)
         .build();
     button.update_property(&[gtk::accessible::Property::Label(tip)]);

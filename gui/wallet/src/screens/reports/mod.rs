@@ -2,10 +2,11 @@
 //! viewers read the result and Save As publishes that same file.
 
 mod file;
+mod filters;
 mod preview;
 mod sheet;
 
-use super::{label, wrapped};
+use super::{label, ledger::tag, wrapped};
 use adw::prelude::*;
 use gtk::{
     Orientation::{Horizontal, Vertical},
@@ -45,8 +46,6 @@ pub struct Form {
     end: adw::EntryRow,
     holder: adw::EntryRow,
     tag: adw::ComboRow,
-    filters: Vec<ReportFilter>,
-    missing: Option<ReportFilter>,
     indirect: adw::SwitchRow,
     summary: gtk::Label,
     preview: gtk::Button,
@@ -69,29 +68,12 @@ pub fn view(
     for (_, name) in FORMATS {
         formats.add(adw::Toggle::builder().label(name).build());
     }
-    let names = gtk::StringList::new(&["All", "Untagged"]);
-    let mut filters = vec![ReportFilter::All, ReportFilter::Untagged];
-    for tag in tags {
-        names.append(&format!("Tag  ·  {}", tag.name));
-        filters.push(ReportFilter::Tag(tag.name.clone()));
-    }
-    let old_filter = previous.as_ref().and_then(|form| {
-        form.filters
-            .get(form.tag.selected() as usize)
-            .or(form.missing.as_ref())
-    });
-    let selected_filter = old_filter.and_then(|f| filters.iter().position(|item| item == f));
-    // ComboRow automatically selects the first item if given an invalid
-    // position. Keep a missing filter as an explicit, unusable choice.
-    let missing = old_filter.filter(|_| selected_filter.is_none()).cloned();
-    if let Some(ReportFilter::Tag(name)) = &missing {
-        names.append(&format!("Unavailable tag  ·  {name}"));
-    }
+    let old_filter = previous
+        .as_ref()
+        .and_then(|form| filters::selected(&form.tag));
     let form = Rc::new(Form {
         portfolio,
         formats,
-        filters,
-        missing,
         title: label("", "title-3"),
         description: wrapped("", "subtle"),
         from: adw::EntryRow::builder()
@@ -101,12 +83,7 @@ pub fn view(
         holder: adw::EntryRow::builder()
             .title("Holder  ·  Optional")
             .build(),
-        tag: adw::ComboRow::builder()
-            .title("Include")
-            .model(&names)
-            .enable_search(true)
-            .use_markup(false)
-            .build(),
+        tag: filters::picker(tags, old_filter),
         indirect: adw::SwitchRow::builder()
             .title("Match tagged addresses and contacts")
             .subtitle("Use their tags instead of transaction tags.")
@@ -124,8 +101,6 @@ pub fn view(
             form.end.set_text(&old.end.text());
             form.holder.set_text(&old.holder.text());
         }
-        form.tag
-            .set_selected(selected_filter.unwrap_or(form.filters.len()) as u32);
         form.indirect.set_active(old.indirect.is_active());
     }
     let page = form.layout();
@@ -249,18 +224,22 @@ impl Form {
         self.holder.set_visible(pdf);
         self.indirect.set_visible(
             matches!(kind, Kind::Statement | Kind::Journal)
-                && self.tag.selected() >= 2
-                && self.tag.selected() < self.filters.len() as u32,
+                && filters::selected(&self.tag).is_some_and(|choice| {
+                    choice.available && matches!(choice.filter, ReportFilter::Tag(_))
+                }),
         );
-        let request = self.request();
-        self.preview.set_sensitive(request.is_ok());
-        if request.is_err() {
-            self.summary.add_css_class("error");
-        } else {
-            self.summary.remove_css_class("error");
+        match self.request() {
+            Ok(request) => {
+                self.preview.set_sensitive(true);
+                self.summary.remove_css_class("error");
+                self.summary.set_markup(&request.summary);
+            }
+            Err(message) => {
+                self.preview.set_sensitive(false);
+                self.summary.add_css_class("error");
+                self.summary.set_text(message);
+            }
         }
-        self.summary
-            .set_text(&request.map(|r| r.summary).unwrap_or_else(String::from));
     }
 
     fn pdf(&self, kind: Kind) -> Result<Report, &'static str> {
@@ -304,11 +283,10 @@ impl Form {
             Kind::Sheet => Report::Sheet,
             _ => self.pdf(kind)?,
         };
-        let mut filter = self
-            .filters
-            .get(self.tag.selected() as usize)
-            .ok_or("The selected tag is no longer available. Choose a filter.")?
-            .clone();
+        let choice = filters::selected(&self.tag)
+            .filter(|choice| choice.available)
+            .ok_or("The selected tag is no longer available. Choose a filter.")?;
+        let mut filter = choice.filter;
         if self.indirect.is_active()
             && let ReportFilter::Tag(name) = &filter
         {
@@ -317,6 +295,10 @@ impl Form {
                 filter = indirect;
             }
         }
+        let named = |text: &str, name: &str| {
+            let name = tag::name(&format!("“{name}”"), choice.color.as_deref());
+            format!("{text} {name}")
+        };
         let scope = match &filter {
             ReportFilter::All => "No tag filter".into(),
             ReportFilter::Untagged => "Untagged".into(),
@@ -326,9 +308,9 @@ impl Form {
                     Kind::Sheet => "Tag per tab",
                     _ => "Transaction tag",
                 };
-                format!("{what} “{name}”")
+                named(what, name)
             }
-            ReportFilter::AddressTag(name) => format!("Address or contact tag “{name}”"),
+            ReportFilter::AddressTag(name) => named("Address or contact tag", name),
         };
         let summary = format!("{}\n{scope}", period(&report));
         Ok(Request {
@@ -377,7 +359,7 @@ fn period(report: &Report) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{directory_portfolio, tags};
+    use crate::test_support::{directory_portfolio, sync::wait_for, tags, widgets};
 
     #[gtk::test]
     #[ignore = "requires an isolated display"]
@@ -404,6 +386,60 @@ mod tests {
             }
         );
         assert_eq!(request.filter, ReportFilter::Tag("sales".into()));
+    }
+
+    // Show the tag's colour in the closed filter, the popup and the summary,
+    // while search and the export still use the literal name.
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    async fn a_report_filter_displays_its_colour_and_keeps_the_literal_tag() {
+        let mut tags = tags();
+        tags[0].name = "sales <R&D>".into();
+        tags[0].color = Some("blue".into());
+        let (page, form) = view(Some(&directory_portfolio()), &tags, None);
+        form.tag.set_selected(2);
+        form.end.set_text("2024-02-29");
+        let window = gtk::Window::builder()
+            .child(&page)
+            .default_width(680)
+            .default_height(600)
+            .build();
+        window.present();
+        let marker = r##"Tag  ·  <span foreground="#4784da">●</span> sales &lt;R&amp;D&gt;"##;
+        wait_for(|| {
+            widgets::<gtk::Label>(&form.tag)
+                .iter()
+                .any(|label| label.is_mapped() && label.label() == marker)
+        })
+        .await;
+        let popup = &widgets::<gtk::Popover>(&form.tag)[0];
+        popup.popup();
+        wait_for(|| {
+            widgets::<gtk::Label>(popup)
+                .iter()
+                .any(|label| label.is_mapped() && label.label() == marker)
+        })
+        .await;
+        assert_eq!(
+            form.tag
+                .expression()
+                .unwrap()
+                .evaluate_as::<String, _>(form.tag.selected_item().as_ref())
+                .as_deref(),
+            Some("Tag  ·  sales <R&D>")
+        );
+        assert_eq!(
+            form.summary.label(),
+            concat!(
+                "wallet1  ·  portfolio2  ·  End of 2024-02-29\n",
+                r##"Address tag <span foreground="#4784da">●</span> “sales &lt;R&amp;D&gt;”"##
+            )
+        );
+        assert_eq!(
+            form.request().unwrap().filter,
+            ReportFilter::Tag("sales <R&D>".into())
+        );
+        window.destroy();
     }
 
     #[gtk::test]

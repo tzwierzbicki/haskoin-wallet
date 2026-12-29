@@ -3,6 +3,7 @@
 
 use super::Form;
 use crate::format::{Unit, amount, network_name, unit_name};
+use crate::screens::ledger::tag;
 use adw::prelude::*;
 use hw_client::{Address, Coin, CoinLock, Edit, Portfolio, Record, Tag, Transaction};
 
@@ -73,7 +74,7 @@ impl Form {
             "tag" => {
                 let entry = gtk::Entry::new();
                 let input = entry.clone();
-                let form = Self::new("Add tag", "Add tag", {
+                let mut form = Self::new("Add tag", "Add tag", {
                     let record = record.clone();
                     move || Edit::Tag {
                         record,
@@ -81,14 +82,23 @@ impl Form {
                         add: true,
                     }
                 });
-                form.field("Existing or new tag", &entry);
-                form.require(&entry);
+                form.picker = Some(form.tag_field("Tag", &entry, tags));
+                form.require_new_tag(&entry, tags);
                 form.note("Use one word with letters a–z, digits, dashes or underscores.");
                 form
             }
             "untag" if !tags.is_empty() => {
                 let names: Vec<_> = tags.iter().map(|t| t.name.as_str()).collect();
                 let choice = gtk::DropDown::from_strings(&names);
+                choice.set_enable_search(tags.len() > 10);
+                tag::decorate(
+                    &choice,
+                    tags.iter()
+                        .map(|t| (t.name.clone(), t.color.clone()))
+                        .collect::<std::collections::BTreeMap<_, _>>()
+                        .into(),
+                    32,
+                );
                 let selected = choice.clone();
                 let form = Self::new("Remove tag", "Remove tag", {
                     let record = record.clone();

@@ -241,8 +241,8 @@ available even if you have no portfolio. Press Ctrl+F to search and
 select a row to see its details. In a narrow window, press Enter on the
 row or choose **Details**.
 
-Coloured dots beside tag names use the colours set in `hw`. They appear
-in **Tags**, **Contacts**, **Transactions**, **Coins** and **Addresses**.
+Coloured dots beside tag names use the colours set in `hw`. The same dots
+appear in lists, details, tooltips, edit dialogs and report filters.
 Tags without a colour appear as plain text. Hover over a tag cell to
 see the full list, including any tags grouped under a count such as **+2**.
 
@@ -275,6 +275,12 @@ Check the record and scope in the dialog before you save. **Cancel**
 leaves the wallet unchanged. Editing works offline. Wait for any sync or
 refresh to finish first.
 
+In **Add tag**, **New contact** and **Set up tag**, use the arrow beside
+the tag field to choose an existing tag, or type a name. Lists with more
+than ten choices include a search field. Picking a tag fills the field.
+Check the name and colour before you save. **Add tag** leaves out tags
+already on the record. You can still add a contact’s tag to a transaction.
+
 - **Addresses** lets you edit or clear a receiving address label. You
   can add or remove tags on both receiving and change addresses. Adding
   or removing a tag can change which coins you can spend.
@@ -288,7 +294,7 @@ refresh to finish first.
   address keeps it. Editing an existing contact's label or tags is
   unavailable because `hw` can apply that edit to a wallet address instead.
 - In **Tags**, select **Set up tag** to create a tag or set its colour.
-  Each dot previews the colour used in the ledger. The hollow circle
+  Choosing an existing tag loads its current colour. The hollow circle
   means **None** and removes any existing colour. You can rename a tag
   or change its colour in its details. **Delete tag** removes
   it from all records and removes its coin locks.

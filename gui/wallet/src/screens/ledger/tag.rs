@@ -5,10 +5,13 @@ use crate::state::activity;
 use adw::prelude::*;
 use gtk::glib;
 use hw_client::{Tag, TagUsage, Transaction};
-use std::collections::HashSet;
+use std::{
+    collections::{BTreeMap, HashSet},
+    rc::Rc,
+};
 
-fn marker(color: Option<&str>) -> Option<String> {
-    let ink = match color? {
+fn ink(color: Option<&str>) -> Option<&'static str> {
+    Some(match color? {
         "red" => "#d65054",
         "green" => "#23955d",
         "yellow" => "#dd9c18",
@@ -16,8 +19,32 @@ fn marker(color: Option<&str>) -> Option<String> {
         "magenta" => "#bf509d",
         "cyan" => "#07a8bd",
         _ => return None,
-    };
+    })
+}
+
+fn marker(color: Option<&str>) -> Option<String> {
+    let ink = ink(color)?;
     Some(format!(r#"<span foreground="{ink}">●</span>"#))
+}
+
+// An entry's text must stay editable and copyable without the colour marker.
+pub(in crate::screens) fn entry_dot(entry: &gtk::Entry, color: Option<&str>) {
+    let icon = ink(color).and_then(|ink| {
+        let bounds = gtk::graphene::Rect::new(2., 2., 12., 12.);
+        let snapshot = gtk::Snapshot::new();
+        snapshot.push_rounded_clip(&gtk::gsk::RoundedRect::from_rect(bounds, 6.));
+        snapshot.append_color(&gtk::gdk::RGBA::parse(ink).ok()?, &bounds);
+        snapshot.pop();
+        snapshot.to_paintable(Some(&gtk::graphene::Size::new(16., 16.)))
+    });
+    let position = gtk::EntryIconPosition::Primary;
+    if icon.is_none() && entry.icon_paintable(position).is_none() {
+        return;
+    }
+    entry.add_css_class("tag-entry");
+    entry.set_icon_from_paintable(position, icon.as_ref());
+    entry.set_icon_activatable(position, false);
+    entry.set_icon_tooltip_text(position, color);
 }
 
 pub(in crate::screens) fn dot(color: Option<&str>) -> Option<gtk::Label> {
@@ -27,12 +54,77 @@ pub(in crate::screens) fn dot(color: Option<&str>) -> Option<gtk::Label> {
     Some(dot)
 }
 
-fn name(text: &str, color: Option<&str>) -> String {
+pub(in crate::screens) fn name(text: &str, color: Option<&str>) -> String {
     let text = glib::markup_escape_text(text);
     match marker(color) {
         Some(dot) => format!("{dot} {text}"),
         None => text.into(),
     }
+}
+
+pub(in crate::screens) type Colors = Rc<BTreeMap<String, Option<String>>>;
+
+pub(in crate::screens) fn decorate(menu: &gtk::DropDown, colors: Colors, max_chars: i32) {
+    menu.set_expression(Some(gtk::StringObject::this_expression("string")));
+    menu.set_search_match_mode(gtk::StringFilterMatchMode::Substring);
+    menu.set_factory(Some(&string_factory(None, colors.clone(), max_chars)));
+    menu.set_list_factory(Some(&string_factory(Some(menu), colors, 36)));
+}
+
+pub(in crate::screens) fn string_factory(
+    menu: Option<&gtk::DropDown>,
+    colors: Colors,
+    max_chars: i32,
+) -> gtk::SignalListItemFactory {
+    factory(menu.map(|m| m.upcast_ref()), max_chars, move |item| {
+        let key = item
+            .downcast_ref::<gtk::StringObject>()
+            .expect("tag name")
+            .string();
+        name(&key, colors.get(key.as_str()).and_then(Option::as_deref))
+    })
+}
+
+// Search uses the original model, never the markup. Filtered popup positions
+// can change, so check the selected object instead of comparing positions.
+pub(in crate::screens) fn factory(
+    menu: Option<&glib::Object>,
+    max_chars: i32,
+    render: impl Fn(&glib::Object) -> String + 'static,
+) -> gtk::SignalListItemFactory {
+    let menu = menu.map(|m| m.downgrade());
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_bind(move |_, object| {
+        let item = object.downcast_ref::<gtk::ListItem>().expect("tag item");
+        let option = item.item().expect("tag option");
+        let text = render(&option);
+        let label = gtk::Label::builder()
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .max_width_chars(max_chars)
+            .xalign(0.)
+            .build();
+        label.set_markup(&text);
+        label.set_tooltip_markup(Some(&text));
+        if let Some(menu) = menu.as_ref().and_then(|weak| weak.upgrade()) {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+            row.append(&label);
+            let check = gtk::Image::from_icon_name("object-select-symbolic");
+            check.set_hexpand(true);
+            check.set_halign(gtk::Align::End);
+            let option = glib::SendWeakRef::from(option.downgrade());
+            menu.bind_property("selected-item", &check, "visible")
+                .transform_to(move |_, selected: Option<glib::Object>| {
+                    Some(selected == option.upgrade())
+                })
+                .sync_create()
+                .build();
+            row.append(&check);
+            item.set_child(Some(&row));
+        } else {
+            item.set_child(Some(&label));
+        }
+    });
+    factory
 }
 
 pub(super) fn directory(label: &gtk::Label, tag: &TagUsage) {
