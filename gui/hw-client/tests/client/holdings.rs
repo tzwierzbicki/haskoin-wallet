@@ -34,7 +34,7 @@ fn an_unbalanced_or_overflowing_breakdown_is_rejected() {
         reply["groups"][0]["total"]["lockedbytx"] = json!(amount);
         let fake = holdings(&reply.to_string(), COINS);
         assert!(matches!(
-            fake.client().balances(1, 2),
+            fake.client().balances(super::support::scope(1, 2)),
             Err(Error::InvalidResponse {
                 command: "balances"
             })
@@ -48,7 +48,7 @@ fn a_balance_group_from_another_wallet_is_rejected() {
     reply["groups"][0]["wallet"] = json!(3);
     let fake = holdings(&reply.to_string(), COINS);
     assert!(matches!(
-        fake.client().balances(1, 2),
+        fake.client().balances(super::support::scope(1, 2)),
         Err(Error::InvalidResponse {
             command: "balances"
         })
@@ -87,7 +87,10 @@ fn a_pending_replacement_can_hold_a_coin_without_spending_it() {
     let mut reply: Value = serde_json::from_str(COINS).unwrap();
     reply["groups"][0]["coins"][2]["lock"] = json!("replacement");
     let fake = holdings(BALANCES, &reply.to_string());
-    let rows = fake.client().coins(1, 2, "btc").unwrap();
+    let rows = fake
+        .client()
+        .coins(super::support::scope(1, 2), "btc")
+        .unwrap();
     assert_eq!(rows[2].lock, Some(CoinLock::Replacement));
     assert_eq!(
         rows[2].locked_by.as_deref(),
@@ -101,7 +104,7 @@ fn a_held_coin_requires_the_payment_that_holds_it() {
     reply["groups"][0]["coins"][2]["lockedby"] = Value::Null;
     let fake = holdings(BALANCES, &reply.to_string());
     assert!(matches!(
-        fake.client().coins(1, 2, "btc"),
+        fake.client().coins(super::support::scope(1, 2), "btc"),
         Err(Error::InvalidResponse { command: "coins" })
     ));
 }
@@ -112,7 +115,7 @@ fn a_locked_coin_cannot_be_listed_as_spendable() {
     reply["groups"][0]["coins"][1]["spendable"] = json!(true);
     let fake = holdings(BALANCES, &reply.to_string());
     assert!(matches!(
-        fake.client().coins(1, 2, "btc"),
+        fake.client().coins(super::support::scope(1, 2), "btc"),
         Err(Error::InvalidResponse { command: "coins" })
     ));
 }
@@ -123,7 +126,7 @@ fn one_output_cannot_appear_twice_in_the_coin_list() {
     reply["groups"][0]["coins"][1]["outpoint"] = reply["groups"][0]["coins"][0]["outpoint"].clone();
     let fake = holdings(BALANCES, &reply.to_string());
     assert!(matches!(
-        fake.client().coins(1, 2, "btc"),
+        fake.client().coins(super::support::scope(1, 2), "btc"),
         Err(Error::InvalidResponse { command: "coins" })
     ));
 }
@@ -141,7 +144,7 @@ fn an_empty_coin_group_must_match_the_synced_network_and_portfolio() {
         wrong["groups"][0][field] = value;
         let fake = holdings(BALANCES, &wrong.to_string());
         assert!(matches!(
-            fake.client().coins(1, 2, "btc"),
+            fake.client().coins(super::support::scope(1, 2), "btc"),
             Err(Error::InvalidResponse { command: "coins" })
         ));
     }
@@ -150,23 +153,32 @@ fn an_empty_coin_group_must_match_the_synced_network_and_portfolio() {
 #[test]
 fn a_synced_network_without_coins_can_have_no_group() {
     let fake = holdings(BALANCES, r#"{"type":"coins","groups":[]}"#);
-    assert!(fake.client().coins(1, 2, "btc").unwrap().is_empty());
+    assert!(
+        fake.client()
+            .coins(super::support::scope(1, 2), "btc")
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
-fn changing_the_active_portfolio_during_a_coin_read_invalidates_even_an_empty_list() {
-    let fake = FakeHw::new(super::CHANGING_PORTFOLIO);
-    assert!(matches!(
-        fake.client().coins(1, 2, "btc"),
-        Err(Error::ActivePortfolioChanged)
-    ));
+fn a_coin_read_does_not_depend_on_the_terminal_selection() {
+    let fake = FakeHw::new(super::EMPTY_SCOPED_LISTS);
+    assert!(
+        fake.client()
+            .coins(super::support::scope(1, 2), "btc")
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
-fn changing_the_active_portfolio_during_a_balance_read_invalidates_even_an_empty_list() {
-    let fake = FakeHw::new(super::CHANGING_PORTFOLIO);
-    assert!(matches!(
-        fake.client().balances(1, 2),
-        Err(Error::ActivePortfolioChanged)
-    ));
+fn a_balance_read_does_not_depend_on_the_terminal_selection() {
+    let fake = FakeHw::new(super::EMPTY_SCOPED_LISTS);
+    assert!(
+        fake.client()
+            .balances(super::support::scope(1, 2))
+            .unwrap()
+            .is_empty()
+    );
 }

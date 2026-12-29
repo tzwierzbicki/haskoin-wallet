@@ -1,0 +1,5 @@
+{
+  "error": "The database has no wallet with the fingerprint c0ffee00: portfolios lists the wallets",
+  "reason": "unknownportfolio",
+  "type": "error"
+}

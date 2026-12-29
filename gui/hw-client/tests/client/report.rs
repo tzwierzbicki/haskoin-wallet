@@ -1,6 +1,6 @@
 use std::{fs, path::Path};
 
-use hw_client::{Error, PortfolioRef, Report, ReportFilter};
+use hw_client::{Error, PortfolioScope, Report, ReportFilter};
 
 use super::{
     report_support::{export_arguments, exporting},
@@ -12,7 +12,8 @@ fn a_balance_report_pins_the_chosen_portfolio_date_holder_and_tag() {
     let fake = exporting("printf 'PDF fixture' > \"$output\"", 0);
     let path = fake.directory.join("output");
     let report = Report::Balances {
-        portfolio: PortfolioRef {
+        portfolio: PortfolioScope {
+            fingerprint: 0xbc560f95,
             wallet: 4,
             portfolio: 7,
         },
@@ -25,14 +26,16 @@ fn a_balance_report_pins_the_chosen_portfolio_date_holder_and_tag() {
     let args = fs::read_to_string(fake.directory.join("hw fixture.args")).unwrap();
     let mut lines = args.lines();
     assert_eq!(lines.next(), Some("report"));
+    assert_eq!(
+        lines.by_ref().take(4).collect::<Vec<_>>(),
+        ["--in-wallet", "bc560f95", "--in-portfolio", "7"]
+    );
     assert_eq!(lines.next(), path.to_str());
     assert_eq!(
         lines.collect::<Vec<_>>(),
         [
             "--balances",
             "--date=2024-02-29",
-            "--wallet=4",
-            "--portfolio=7",
             "--holder=--transactions $(false) \"Owner\"",
             "--tag=--untagged",
             "--json"
@@ -44,7 +47,8 @@ fn a_balance_report_pins_the_chosen_portfolio_date_holder_and_tag() {
 #[test]
 fn an_account_statement_keeps_both_dates_and_the_address_tag_filter() {
     let report = Report::Statement {
-        portfolio: PortfolioRef {
+        portfolio: PortfolioScope {
+            fingerprint: 0xbc560f95,
             wallet: 1,
             portfolio: 2,
         },
@@ -55,11 +59,13 @@ fn an_account_statement_keeps_both_dates_and_the_address_tag_filter() {
     assert_eq!(
         export_arguments(&report, &ReportFilter::AddressTag("sales".into())),
         [
+            "--in-wallet",
+            "bc560f95",
+            "--in-portfolio",
+            "2",
             "--transactions",
             "--from=2024-01-01",
             "--to=2024-12-31",
-            "--wallet=1",
-            "--portfolio=2",
             "--address-tag=sales",
             "--json"
         ]
@@ -69,7 +75,8 @@ fn an_account_statement_keeps_both_dates_and_the_address_tag_filter() {
 #[test]
 fn omitted_pdf_dates_keep_the_wallet_defaults() {
     let balances = Report::Balances {
-        portfolio: PortfolioRef {
+        portfolio: PortfolioScope {
+            fingerprint: 0xbc560f95,
             wallet: 0,
             portfolio: 0,
         },
@@ -79,15 +86,18 @@ fn omitted_pdf_dates_keep_the_wallet_defaults() {
     assert_eq!(
         export_arguments(&balances, &ReportFilter::Untagged),
         [
+            "--in-wallet",
+            "bc560f95",
+            "--in-portfolio",
+            "0",
             "--balances",
-            "--wallet=0",
-            "--portfolio=0",
             "--untagged",
             "--json"
         ]
     );
     let statement = Report::Statement {
-        portfolio: PortfolioRef {
+        portfolio: PortfolioScope {
+            fingerprint: 0xbc560f95,
             wallet: 0,
             portfolio: 0,
         },
@@ -97,7 +107,14 @@ fn omitted_pdf_dates_keep_the_wallet_defaults() {
     };
     assert_eq!(
         export_arguments(&statement, &ReportFilter::All),
-        ["--transactions", "--wallet=0", "--portfolio=0", "--json"]
+        [
+            "--in-wallet",
+            "bc560f95",
+            "--in-portfolio",
+            "0",
+            "--transactions",
+            "--json"
+        ]
     );
 }
 
@@ -143,7 +160,8 @@ fn journal_supports_address_tags_while_spreadsheets_support_record_tags() {
 fn an_address_tag_is_refused_for_balances_and_spreadsheets_before_running_hw() {
     for report in [
         Report::Balances {
-            portfolio: PortfolioRef {
+            portfolio: PortfolioScope {
+                fingerprint: 0xbc560f95,
                 wallet: 0,
                 portfolio: 0,
             },
@@ -171,7 +189,8 @@ fn filenames_suggest_the_format_and_explicit_period() {
     assert_eq!(Report::Sheet.filename(), "wallet.ods");
     assert_eq!(Report::Sheet.extension(), "ods");
     let balances = Report::Balances {
-        portfolio: PortfolioRef {
+        portfolio: PortfolioScope {
+            fingerprint: 0xbc560f95,
             wallet: 0,
             portfolio: 0,
         },
@@ -181,7 +200,8 @@ fn filenames_suggest_the_format_and_explicit_period() {
     assert_eq!(balances.filename(), "balances-2024-02-29.pdf");
     assert_eq!(balances.extension(), "pdf");
     let statement = Report::Statement {
-        portfolio: PortfolioRef {
+        portfolio: PortfolioScope {
+            fingerprint: 0xbc560f95,
             wallet: 0,
             portfolio: 0,
         },

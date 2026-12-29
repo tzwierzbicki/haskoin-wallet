@@ -65,13 +65,18 @@ impl Drop for FakeHw {
     }
 }
 
-pub const ACTIVE_ARGS: &str = "showconfig --portfolio --json";
+pub fn scope(wallet: u64, portfolio: u64) -> hw_client::PortfolioScope {
+    hw_client::PortfolioScope {
+        fingerprint: 0xbc560f95,
+        wallet,
+        portfolio,
+    }
+}
+
 pub const CONTACTS: &str = include_str!("../fixtures/contacts.json");
 pub const TAGS: &str = include_str!("../fixtures/tags.json");
-pub const ACTIVE: &str =
-    r#"{"type":"showconfig","settings":[],"activeportfolio":{"wallet":1,"portfolio":2}}"#;
 
-pub const MONTHLY_ARGS: &str = "activity --json";
+pub const MONTHLY_ARGS: &str = "activity --in-wallet bc560f95 --in-portfolio 0 --json";
 pub const FUNDED_ACTIVITY: &str = include_str!("../fixtures/activity-funded.json");
 pub const UNSYNCED_ACTIVITY: &str = include_str!("../fixtures/activity-not-synced.json");
 pub const BEHIND_ACTIVITY: &str = include_str!("../fixtures/activity-portfolio-behind.json");
@@ -79,10 +84,12 @@ pub const TRANSFER_PAYER: &str = include_str!("../fixtures/activity-transfer-pay
 pub const TRANSFER_RECEIVER: &str = include_str!("../fixtures/activity-transfer-receiver.json");
 
 pub fn monthly(reply: &str, portfolio: u64) -> FakeHw {
-    let active = format!(
-        r#"{{"type":"showconfig","settings":[],"activeportfolio":{{"wallet":0,"portfolio":{portfolio}}}}}"#
-    );
-    FakeHw::serving(&[(ACTIVE_ARGS, &active, 0), (MONTHLY_ARGS, reply, 0)])
+    let args = if portfolio == 0 {
+        MONTHLY_ARGS.to_owned()
+    } else {
+        format!("activity --in-wallet bc560f95 --in-portfolio {portfolio} --json")
+    };
+    FakeHw::serving(&[(&args, reply, 0)])
 }
 
 pub const HISTORY: &str = include_str!("../fixtures/txs.json");
@@ -90,16 +97,23 @@ pub const PENDING: &str = include_str!("../fixtures/pendingtxs.json");
 
 pub fn ledger(history: &str, pending: &str) -> FakeHw {
     FakeHw::serving(&[
-        (ACTIVE_ARGS, ACTIVE, 0),
-        ("txs --network btc --json", history, 0),
-        ("pendingtxs --network btc --json", pending, 0),
+        (
+            "txs --in-wallet bc560f95 --in-portfolio 2 --network btc --json",
+            history,
+            0,
+        ),
+        (
+            "pendingtxs --in-wallet bc560f95 --in-portfolio 2 --network btc --json",
+            pending,
+            0,
+        ),
     ])
 }
 
 pub fn ledger_rows() -> Vec<hw_client::Transaction> {
     ledger(HISTORY, PENDING)
         .client()
-        .transactions(1, 2, "btc")
+        .transactions(scope(1, 2), "btc")
         .unwrap()
 }
 
@@ -108,21 +122,31 @@ pub const COINS: &str = include_str!("../fixtures/coins.json");
 
 pub fn holdings(balances: &str, coins: &str) -> FakeHw {
     FakeHw::serving(&[
-        (ACTIVE_ARGS, ACTIVE, 0),
-        ("balances --json", balances, 0),
-        ("coins --network btc --json", coins, 0),
+        (
+            "balances --in-wallet bc560f95 --in-portfolio 2 --json",
+            balances,
+            0,
+        ),
+        (
+            "coins --in-wallet bc560f95 --in-portfolio 2 --network btc --json",
+            coins,
+            0,
+        ),
     ])
 }
 
 pub fn coin_rows() -> Vec<hw_client::Coin> {
     holdings(BALANCES, COINS)
         .client()
-        .coins(1, 2, "btc")
+        .coins(scope(1, 2), "btc")
         .unwrap()
 }
 
 pub fn balances() -> std::collections::BTreeMap<String, hw_client::CoinBalance> {
-    holdings(BALANCES, COINS).client().balances(1, 2).unwrap()
+    holdings(BALANCES, COINS)
+        .client()
+        .balances(scope(1, 2))
+        .unwrap()
 }
 
 pub const RECEIVING: &str = include_str!("../fixtures/addresses.json");
@@ -131,23 +155,30 @@ pub const UNSYNCED_ADDRESSES: &str = include_str!("../fixtures/unsynced-addresse
 
 pub fn addresses(receiving: &str, change: &str) -> FakeHw {
     FakeHw::serving(&[
-        (ACTIVE_ARGS, ACTIVE, 0),
-        ("addresses --network btc --json", receiving, 0),
-        ("addresses --network btc --change --json", change, 0),
+        (
+            "addresses --in-wallet bc560f95 --in-portfolio 2 --network btc --json",
+            receiving,
+            0,
+        ),
+        (
+            "addresses --in-wallet bc560f95 --in-portfolio 2 --network btc --change --json",
+            change,
+            0,
+        ),
     ])
 }
 
 pub fn address_rows(change: bool) -> Vec<hw_client::Address> {
     addresses(RECEIVING, CHANGE)
         .client()
-        .addresses(1, 2, "btc", change)
+        .addresses(scope(1, 2), "btc", change)
         .unwrap()
 }
 
 pub fn unsynced_addresses() -> Vec<hw_client::Address> {
     addresses(UNSYNCED_ADDRESSES, r#"{"type":"addresses","groups":[]}"#)
         .client()
-        .addresses(1, 2, "btc", false)
+        .addresses(scope(1, 2), "btc", false)
         .unwrap()
 }
 
@@ -156,20 +187,19 @@ pub fn pending_removed_during_read() -> FakeHw {
     FakeHw::new(&format!(
         r#"
 case "$*" in
-  '{ACTIVE_ARGS}') echo '{ACTIVE}';;
-  'showconfig --unit --portfolio --host --json')
-    echo '{{"type":"showconfig","settings":[{{"key":"unit","value":"sat"}},{{"key":"host-btc","value":"offline"}}],"activeportfolio":{{"wallet":1,"portfolio":2}}}}';;
+  'showconfig --unit --host --json')
+    echo '{{"type":"showconfig","settings":[{{"key":"unit","value":"sat"}},{{"key":"host-btc","value":"offline"}}]}}';;
   'portfolios --json')
     echo '{{"type":"portfolios","portfolios":[{{
-      "wallet":1,"portfolio":2,"name":"portfolio2","description":"Test","active":true,
+      "fingerprint":"bc560f95","wallet":1,"portfolio":2,"name":"portfolio2","description":"Test","active":true,
       "networks":[{{"network":"btc","synced":true,"lastsync":{{"time":"2023-11-14T22:30:00Z","block":"0000000000000000000000000000000000000000000000000000000000000000","height":800002,"blocktime":"2023-11-14T22:13:20Z"}},"addresses":2,
         "balance":{{"total":59000,"spendable":7000,"coins":3,"confirmed":52000,"unconfirmed":7000}}}}]
     }}]}}';;
-  'balances --json') echo '{BALANCES}';;
-  'txs --network btc --json'|'txs --network btc --max 6 --json')
+  'balances --in-wallet bc560f95 --in-portfolio 2 --json') echo '{BALANCES}';;
+  'txs --in-wallet bc560f95 --in-portfolio 2 --network btc --json'|'txs --in-wallet bc560f95 --in-portfolio 2 --network btc --max 6 --json')
     touch "$0.removed"
     echo '{HISTORY}';;
-  'pendingtxs --network btc --json'|'pendingtxs --json')
+  'pendingtxs --in-wallet bc560f95 --in-portfolio 2 --network btc --json'|'pendingtxs --in-wallet bc560f95 --in-portfolio 2 --json')
     if test -f "$0.removed"; then
       echo '{{"type":"pendingtxs","txs":[]}}'
     else

@@ -1,15 +1,15 @@
 //! One optional read per overview. A redraw reuses this snapshot's result.
 //! A new snapshot drops the only strong reference, even on the same portfolio.
 
-use hw_client::{Client, Portfolio, Summary};
+use super::Problem;
+use hw_client::{Client, Portfolio, PortfolioScope, Summary};
 use std::{cell::OnceCell, collections::BTreeMap, rc::Rc};
 
 pub type Figures = Result<BTreeMap<String, Summary>, String>;
 pub type Cache = Rc<OnceCell<Figures>>;
 
 pub struct Request {
-    wallet: u64,
-    portfolio: u64,
+    scope: PortfolioScope,
     networks: Vec<String>,
 }
 
@@ -22,17 +22,14 @@ impl Request {
             .map(|n| n.network.clone())
             .collect();
         (!networks.is_empty()).then_some(Self {
-            wallet: active.wallet,
-            portfolio: active.portfolio,
+            scope: active.into(),
             networks,
         })
     }
 
-    pub fn run(self, client: &Client) -> Figures {
+    pub fn run(self, client: &Client) -> Result<BTreeMap<String, Summary>, Problem> {
         let networks: Vec<_> = self.networks.iter().map(String::as_str).collect();
-        client
-            .monthly(self.wallet, self.portfolio, &networks)
-            .map_err(|error| super::Problem::from(error).detail())
+        client.monthly(self.scope, &networks).map_err(Problem::from)
     }
 }
 
@@ -61,7 +58,7 @@ mod tests {
             };
             assert!(matches!(state.update(Message::Refresh), Effect::Load(_)));
             assert!(matches!(
-                state.update(Message::Loaded(Ok(snapshot))),
+                state.load_fixture(snapshot),
                 Effect::Render(Some(_))
             ));
             assert!(previous.upgrade().is_none());

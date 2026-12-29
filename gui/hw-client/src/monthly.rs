@@ -1,4 +1,4 @@
-//! Statement figures and daily balance changes from the active portfolio.
+//! Statement figures and daily balance changes from the requested portfolio.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
@@ -7,7 +7,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer};
 
-use crate::{Client, Error, PortfolioRef, valid_network, wire::nullable};
+use crate::{Client, Error, PortfolioRef, PortfolioScope, valid_network, wire::nullable};
 
 const DEFAULT_MONTHS: usize = 6;
 
@@ -289,14 +289,13 @@ impl ActivityGroup {
 }
 
 impl Client {
-    /// Read the monthly figures for the active portfolio's expected synced networks.
+    /// Read the monthly figures for the requested portfolio's expected synced networks.
     /// A network without transaction rows can be absent from the result.
     /// An explicit unsynced group for a requested network invalidates the read.
     /// An empty network scope runs no commands.
     pub fn monthly(
         &self,
-        wallet: u64,
-        portfolio: u64,
+        requested: PortfolioScope,
         networks: &[&str],
     ) -> Result<BTreeMap<String, Summary>, Error> {
         let mut summaries = BTreeMap::new();
@@ -307,10 +306,7 @@ impl Client {
             return Err(Error::InvalidNetwork);
         }
 
-        let requested = PortfolioRef { wallet, portfolio };
-        self.require_active(requested)?;
-        let ActivityReply { kind, groups } = self.run("activity", &[])?;
-        self.require_active(requested)?;
+        let ActivityReply { kind, groups } = self.run_scoped("activity", requested, &[])?;
         if kind != "activity" {
             return Err(invalid_activity());
         }
@@ -318,7 +314,7 @@ impl Client {
         let mut seen = HashSet::new();
         for group in groups {
             let network = group.network.clone();
-            if group.portfolio != requested
+            if group.portfolio != requested.reference()
                 || !valid_network(&network)
                 || !seen.insert(network.clone())
             {

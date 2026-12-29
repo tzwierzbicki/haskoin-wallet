@@ -48,7 +48,7 @@ fn a_portfolio_without_change_can_have_no_group() {
     let fake = addresses(RECEIVING, r#"{"type":"addresses","groups":[]}"#);
     assert!(
         fake.client()
-            .addresses(1, 2, "btc", true)
+            .addresses(super::support::scope(1, 2), "btc", true)
             .unwrap()
             .is_empty()
     );
@@ -62,7 +62,10 @@ fn a_child_index_skipped_by_the_wallet_is_not_a_missing_address() {
         .unwrap()
         .remove(1);
     let fake = addresses(&reply.to_string(), CHANGE);
-    let rows = fake.client().addresses(1, 2, "btc", false).unwrap();
+    let rows = fake
+        .client()
+        .addresses(super::support::scope(1, 2), "btc", false)
+        .unwrap();
     assert_eq!(rows.len(), 3);
     assert_eq!(rows[0].derivation, "/0/1");
 }
@@ -78,7 +81,8 @@ fn every_account_must_belong_to_the_requested_wallet_portfolio_and_network() {
         reply["groups"][1][field] = value;
         let fake = addresses(&reply.to_string(), CHANGE);
         assert!(matches!(
-            fake.client().addresses(1, 2, "btc", false),
+            fake.client()
+                .addresses(super::support::scope(1, 2), "btc", false),
             Err(Error::InvalidResponse {
                 command: "addresses"
             })
@@ -98,7 +102,8 @@ fn a_receiving_row_must_have_a_receiving_path_in_the_right_account() {
         reply["groups"][0]["addresses"][0][field] = value;
         let fake = addresses(&reply.to_string(), CHANGE);
         assert!(matches!(
-            fake.client().addresses(1, 2, "btc", false),
+            fake.client()
+                .addresses(super::support::scope(1, 2), "btc", false),
             Err(Error::InvalidResponse {
                 command: "addresses"
             })
@@ -110,7 +115,8 @@ fn a_receiving_row_must_have_a_receiving_path_in_the_right_account() {
 fn a_change_request_rejects_receiving_addresses() {
     let fake = addresses(RECEIVING, RECEIVING);
     assert!(matches!(
-        fake.client().addresses(1, 2, "btc", true),
+        fake.client()
+            .addresses(super::support::scope(1, 2), "btc", true),
         Err(Error::InvalidResponse {
             command: "addresses"
         })
@@ -123,7 +129,8 @@ fn two_paths_cannot_identify_the_same_address() {
     reply["groups"][0]["addresses"][1]["address"] = json!("1BoatSLRHtKNngkdXEeobR76b53LETtpyT");
     let fake = addresses(&reply.to_string(), CHANGE);
     assert!(matches!(
-        fake.client().addresses(1, 2, "btc", false),
+        fake.client()
+            .addresses(super::support::scope(1, 2), "btc", false),
         Err(Error::InvalidResponse {
             command: "addresses"
         })
@@ -131,12 +138,14 @@ fn two_paths_cannot_identify_the_same_address() {
 }
 
 #[test]
-fn changing_the_active_portfolio_invalidates_even_an_empty_address_list() {
-    let fake = FakeHw::new(super::CHANGING_PORTFOLIO);
-    assert!(matches!(
-        fake.client().addresses(1, 2, "btc", false),
-        Err(Error::ActivePortfolioChanged)
-    ));
+fn an_address_read_does_not_depend_on_the_terminal_selection() {
+    let fake = FakeHw::new(super::EMPTY_SCOPED_LISTS);
+    assert!(
+        fake.client()
+            .addresses(super::support::scope(1, 2), "btc", false)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -145,15 +154,15 @@ fn bitcoin_cash_preserves_the_prefix_for_copying_and_qr_codes() {
     reply["groups"][0]["network"] = json!("bch");
     reply["groups"][0]["addresses"][0]["address"] =
         json!("bitcoincash:qzvzk6v4gdxt705vcmt3nxwwl7j3pfzercknlz3k4u");
-    let fake = FakeHw::serving(&[
-        (super::ACTIVE_ARGS, super::ACTIVE, 0),
-        (
-            "addresses --network bch --change --json",
-            &reply.to_string(),
-            0,
-        ),
-    ]);
-    let rows = fake.client().addresses(1, 2, "bch", true).unwrap();
+    let fake = FakeHw::serving(&[(
+        "addresses --in-wallet bc560f95 --in-portfolio 2 --network bch --change --json",
+        &reply.to_string(),
+        0,
+    )]);
+    let rows = fake
+        .client()
+        .addresses(super::support::scope(1, 2), "bch", true)
+        .unwrap();
     assert_eq!(
         rows[0].address,
         "bitcoincash:qzvzk6v4gdxt705vcmt3nxwwl7j3pfzercknlz3k4u"
@@ -167,7 +176,8 @@ fn an_address_cannot_include_a_payment_request() {
         json!("bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT?amount=1");
     let fake = addresses(&reply.to_string(), CHANGE);
     assert!(matches!(
-        fake.client().addresses(1, 2, "btc", false),
+        fake.client()
+            .addresses(super::support::scope(1, 2), "btc", false),
         Err(Error::InvalidResponse {
             command: "addresses"
         })

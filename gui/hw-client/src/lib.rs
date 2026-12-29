@@ -35,7 +35,7 @@ pub use transaction::{
     OwnInput, OwnOutput, PastGap, Pending, Rival, Spender, Tag, Transaction,
 };
 use wire::Reply;
-pub use wire::{Balance, LastSync, Network, Portfolio, PortfolioRef};
+pub use wire::{Balance, LastSync, Network, Portfolio, PortfolioRef, PortfolioScope};
 
 /// A wallet command that could not be completed. Display and Debug omit subprocess output.
 pub enum Error {
@@ -60,8 +60,6 @@ pub enum Error {
     InvalidNetwork,
     /// The report uses an unsupported filter or an unsuitable output path.
     InvalidReport,
-    /// The active portfolio no longer matches the one expected by the caller.
-    ActivePortfolioChanged,
     /// Pending payments changed while the client was reading history.
     PendingChanged,
     /// This client stopped the sync and received no final result.
@@ -117,7 +115,6 @@ impl fmt::Debug for Error {
                 .finish(),
             Self::InvalidNetwork => out.write_str("InvalidNetwork"),
             Self::InvalidReport => out.write_str("InvalidReport"),
-            Self::ActivePortfolioChanged => out.write_str("ActivePortfolioChanged"),
             Self::PendingChanged => out.write_str("PendingChanged"),
             Self::Stopped => out.write_str("Stopped"),
         }
@@ -146,7 +143,6 @@ impl fmt::Display for Error {
                 out.write_str("Pending payments changed. Refresh to read them again.")
             }
             Self::Stopped => out.write_str("Sync stopped."),
-            Self::ActivePortfolioChanged => out.write_str("The active portfolio changed."),
         }
     }
 }
@@ -189,11 +185,7 @@ impl Client {
 
     /// Read the configured unit and portfolio list, including an empty wallet.
     pub fn overview(&self) -> Result<Overview, Error> {
-        let Reply::ShowConfig {
-            settings,
-            activeportfolio,
-        } = self.run("showconfig", &["--unit", "--portfolio", "--host"])?
-        else {
+        let Reply::ShowConfig { settings } = self.run("showconfig", &["--unit", "--host"])? else {
             return Err(Error::InvalidResponse {
                 command: "showconfig",
             });
@@ -232,9 +224,23 @@ impl Client {
                 command: "portfolios",
             });
         };
-        let mut active = portfolios.iter().filter(|portfolio| portfolio.active);
-        if active.next().map(PortfolioRef::from) != activeportfolio || active.next().is_some() {
-            return Err(Error::ActivePortfolioChanged);
+        let mut wallets = BTreeMap::new();
+        let mut fingerprints = BTreeMap::new();
+        let mut seen = BTreeSet::new();
+        if portfolios.iter().filter(|p| p.active).count() > 1
+            || portfolios.iter().any(|p| {
+                !seen.insert((p.wallet, p.portfolio))
+                    || wallets
+                        .insert(p.wallet, p.fingerprint)
+                        .is_some_and(|fp| fp != p.fingerprint)
+                    || fingerprints
+                        .insert(p.fingerprint, p.wallet)
+                        .is_some_and(|wallet| wallet != p.wallet)
+            })
+        {
+            return Err(Error::InvalidResponse {
+                command: "portfolios",
+            });
         }
         for network in portfolios.iter().flat_map(|p| &p.networks) {
             if !network.valid_last_sync() {
@@ -260,17 +266,20 @@ impl Client {
         })
     }
 
-    fn require_active(&self, requested: PortfolioRef) -> Result<(), Error> {
-        match self.run("showconfig", &["--portfolio"])? {
-            Reply::ShowConfig {
-                activeportfolio: Some(active),
-                ..
-            } if active == requested => Ok(()),
-            Reply::ShowConfig { .. } => Err(Error::ActivePortfolioChanged),
-            _ => Err(Error::InvalidResponse {
-                command: "showconfig",
-            }),
-        }
+    fn run_scoped<T: serde::de::DeserializeOwned>(
+        &self,
+        command: &'static str,
+        scope: PortfolioScope,
+        args: &[&str],
+    ) -> Result<T, Error> {
+        let options = scope.arguments();
+        self.run_args(
+            command,
+            options
+                .iter()
+                .map(String::as_str)
+                .chain(args.iter().copied()),
+        )
     }
 
     fn run<T: serde::de::DeserializeOwned>(

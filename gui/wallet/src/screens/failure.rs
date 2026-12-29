@@ -12,6 +12,8 @@ pub fn title(problem: &Problem, fallback: &'static str) -> &'static str {
         Some(Reason::DatabaseBusy) => "The wallet database is busy",
         Some(Reason::DatabaseIncompatible) => "Incompatible wallet database",
         Some(Reason::DatabaseDamaged) => "Damaged wallet database",
+        Some(Reason::UnknownPortfolio) => "Portfolio no longer available",
+        Some(Reason::NotInPortfolio) => "Outside the selected portfolio",
         Some(Reason::HiddenNetwork) => "The network is hidden",
         Some(Reason::NoServer) => "No server configured",
         Some(Reason::SyncFirst) => "Sync before creating this statement",
@@ -35,6 +37,7 @@ pub fn page(problem: &Problem, fallback: &'static str) -> adw::StatusPage {
         }
         Some(Reason::DatabaseIncompatible) => "Use a version of hw that supports this database.",
         None if problem.missing_hw() => "Install hw or add it to PATH, then select Refresh.",
+        Some(Reason::UnknownPortfolio) => "Choose a portfolio again. Refresh to reload the list.",
         Some(Reason::HiddenNetwork) => "Select Refresh to reload the visible networks.",
         _ => "",
     };

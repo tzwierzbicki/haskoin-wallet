@@ -19,10 +19,10 @@ impl Wallet {
 cd "$(dirname "$0")" || exit 90
 echo "$*" >> calls
 case "$*" in
-    'showconfig --unit --portfolio --host --json')
-        echo '{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"local"}],"activeportfolio":{"wallet":0,"portfolio":0}}';;
+    'showconfig --unit --host --json')
+        echo '{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"local"}]}';;
     'portfolios --json')
-        echo '{"type":"portfolios","portfolios":[{"wallet":0,"portfolio":0,"name":"Scan test","description":"","active":true,"networks":[{"network":"btc","synced":false,"lastsync":null,"addresses":1,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}]}';;
+        echo '{"type":"portfolios","portfolios":[{"fingerprint":"bc560f95","wallet":0,"portfolio":0,"name":"Scan test","description":"","active":true,"networks":[{"network":"btc","synced":false,"lastsync":null,"addresses":1,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}]}';;
     'sync --json --events')
         if test -e partial; then
             echo '{"event":"progress","operation":"sync","step":"readingbalances","network":"btc","wallet":0,"portfolio":0,"done":12,"total":40}' >&2
@@ -71,7 +71,7 @@ esac"#,
             .default_width(800)
             .default_height(640)
             .build();
-        crate::application::setup(&window, fake.client());
+        crate::application::setup_test(&window, &fake);
         let wallet = Self { window, fake };
         wallet.ready().await;
         wallet
@@ -158,7 +158,7 @@ impl Drop for Wallet {
     }
 }
 
-async fn wait_for(done: impl Fn() -> bool) {
+pub async fn wait_for(done: impl Fn() -> bool) {
     for _ in 0..300 {
         if done() {
             return;

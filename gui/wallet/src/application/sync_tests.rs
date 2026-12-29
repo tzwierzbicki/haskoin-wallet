@@ -123,7 +123,7 @@ async fn declining_after_a_resend_warns_about_the_payment_and_refreshes_only_onc
     );
     assert_eq!(
         wallet.calls(),
-        "showconfig --unit --portfolio --host --json\nportfolios --json\nsync --json --events\nshowconfig --unit --portfolio --host --json\nportfolios --json\n"
+        "showconfig --unit --host --json\nportfolios --json\nsync --json --events\nshowconfig --unit --host --json\nportfolios --json\n"
     );
 }
 
@@ -164,7 +164,9 @@ async fn stopping_at_a_question_waits_for_exit_before_refreshing() {
     wallet.click("Stop").await;
     wallet.ready().await;
     assert_eq!(wallet.details().await.title(), "Sync stopped");
-    assert!(wallet.calls().ends_with(
-        "sync --json --events\nshowconfig --unit --portfolio --host --json\nportfolios --json\n"
-    ));
+    assert!(
+        wallet.calls().ends_with(
+            "sync --json --events\nshowconfig --unit --host --json\nportfolios --json\n"
+        )
+    );
 }

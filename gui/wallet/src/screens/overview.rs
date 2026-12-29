@@ -185,12 +185,12 @@ pub fn view(
             "notice",
         )),
         None => body.append(&label(
-            "Select an active portfolio in hw, then refresh.",
+            "Choose a portfolio below. The selection in your terminal stays the same.",
             "notice",
         )),
     }
     if data.portfolios.len() > 1 || active.is_none() {
-        body.append(&directory(&data.portfolios));
+        body.append(&directory(&data.portfolios, false));
     }
     let scroll = gtk::ScrolledWindow::builder()
         .child(&body)
@@ -212,29 +212,85 @@ fn coins(network: &str, reason: &str) -> gtk::Button {
         .build()
 }
 
-fn directory(portfolios: &[Portfolio]) -> gtk::Box {
+pub fn chooser(portfolios: &[Portfolio]) -> Option<gtk::Widget> {
+    let active = portfolios.iter().find(|p| p.active);
+    if portfolios.len() < 2 && (active.is_some() || portfolios.is_empty()) {
+        return active.map(|p| super::identity(p).upcast());
+    }
+    let content = gtk::Box::new(Horizontal, 6);
+    if let Some(p) = active {
+        content.append(&super::identity(p));
+    } else {
+        content.append(&label("Choose portfolio", "heading"));
+    }
+    content.append(&gtk::Image::from_icon_name("pan-down-symbolic"));
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .width_request(348)
+        .max_content_height(320)
+        .propagate_natural_height(true)
+        .child(&directory(portfolios, true))
+        .build();
+    let popover = gtk::Popover::builder().child(&scroll).build();
+    let chooser = gtk::MenuButton::builder()
+        .child(&content)
+        .popover(&popover)
+        .tooltip_text("Choose a portfolio for this app")
+        .css_classes(["flat", "portfolio-chooser"])
+        .build();
+    chooser.update_property(&[gtk::accessible::Property::Label("Choose portfolio")]);
+    Some(chooser.upcast())
+}
+
+fn directory(portfolios: &[Portfolio], compact: bool) -> gtk::Box {
     let list = gtk::Box::new(Vertical, 0);
     list.append(&label("Portfolios", "list-title"));
     for p in portfolios {
-        let row = gtk::Box::new(Horizontal, 15);
+        let row = gtk::Box::new(Horizontal, 12);
         row.add_css_class("portfolio-row");
         row.append(&gtk::Image::from_icon_name("folder-symbolic"));
         let text = gtk::Box::new(Vertical, 2);
-        text.append(&flexible(&p.name, "heading"));
+        let identity = format!("wallet{}  ·  portfolio{}", p.wallet, p.portfolio);
+        let title = if p.name == format!("portfolio{}", p.portfolio) {
+            identity
+        } else {
+            format!("{}  ·  {identity}", p.name)
+        };
+        text.append(&flexible(&title, "heading"));
         if !p.description.is_empty() {
             text.append(&flexible(&p.description, "subtle"));
         }
         row.append(&text);
         if p.active {
-            let badge = label("Active", "active-badge");
-            badge.set_valign(gtk::Align::Center);
-            row.append(&badge);
+            if compact {
+                let check = gtk::Image::from_icon_name("object-select-symbolic");
+                check.set_tooltip_text(Some("Selected"));
+                check.add_css_class("accent");
+                row.append(&check);
+            } else {
+                let badge = label("Selected", "active-badge");
+                badge.set_valign(gtk::Align::Center);
+                row.append(&badge);
+            }
+            list.append(&row);
+        } else {
+            row.append(&gtk::Image::from_icon_name("go-next-symbolic"));
+            let button = gtk::Button::builder()
+                .action_name("win.select-portfolio")
+                .action_target(&(p.fingerprint, p.portfolio).to_variant())
+                .css_classes(["flat", "portfolio-choice"])
+                .child(&row)
+                .build();
+            button.connect_clicked(|button| {
+                if let Some(menu) = button
+                    .ancestor(gtk::Popover::static_type())
+                    .and_downcast::<gtk::Popover>()
+                {
+                    menu.popdown();
+                }
+            });
+            list.append(&button);
         }
-        row.append(&label(
-            &format!("wallet{}  ·  portfolio{}", p.wallet, p.portfolio),
-            "subtle",
-        ));
-        list.append(&row);
     }
     list
 }

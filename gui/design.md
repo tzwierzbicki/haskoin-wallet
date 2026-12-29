@@ -43,13 +43,30 @@ The desktop app owns presentation, search, row selection and navigation.
 Amounts stay in integer satoshis until display. No screen calculates a
 balance from the transactions that happen to match a search.
 
-The terminal and the GUI share one active portfolio. The current reader
-follows the selection saved by `hw`. When the GUI gains a switcher, it
-will call `hw switch --wallet W --portfolio P --json` and reload the
-portfolio from `hw`. It will keep no separate preference. Another process
-can switch portfolios while a form is open. For a portfolio-dependent
-write, `hw` must check the intended wallet and portfolio as part of the
-operation, before making any change.
+### Portfolio selection
+
+The GUI owns its selection. A terminal switch during a read or while a
+form is open must leave the app on the chosen portfolio. Each scoped
+command carries [`--in-wallet FINGERPRINT --in-portfolio INDEX`](../docs/scripts.md#the-portfolio-a-program-names)
+and `--json`. Only `hw` decides whether the command can use that portfolio.
+Never retry a refusal without the options.
+
+The [desktop preference](wallet/src/application/portfolio.rs) stores
+the fingerprint and portfolio index in a private file under
+`$XDG_STATE_HOME/haskoin-wallet` (normally `~/.local/state/haskoin-wallet`).
+The filename includes a digest of the resolved database path so different
+data locations have separate preferences. On first use take the active
+row of `portfolios`. Resolve the saved pair in every fresh listing.
+Use the current wallet number to validate numeric responses. If the pair
+disappears, show the available choices and leave all rows unselected.
+A replacement wallet can reuse a number.
+
+A successful choice opens the new overview. A failed read keeps the last
+page and its selection together. Discard results from superseded requests.
+For `unknownportfolio`, refresh the list once. For `notinportfolio`, show
+the explanation from `hw`. A refused report never retries its export.
+
+### Running hw
 
 The client starts commands directly with separate arguments. It closes
 standard input for local reads. It checks the exit status, response type, required fields
@@ -70,7 +87,7 @@ The Sync button starts one [background sync](wallet/src/screens/sync/run.rs)
 for all portfolios. Its tooltip explains that a pending payment can be
 sent again. The [footer](wallet/src/screens/sync/status.rs) stays in place
 as the user browses. Progress temporarily replaces the wallet label. The
-result appears beside Details so the wallet label can follow the active
+result appears beside Details so the wallet label can follow the selected
 portfolio even while the previous report is available. After a full
 sync the footer updates the elapsed time once a minute without polling
 `hw`. It measures the end of that run in this window. The saved times
@@ -122,7 +139,7 @@ occur after a commit or after a pending transaction was sent again.
 
 ## Report files
 
-Opening [Reports](wallet/src/screens/reports/) reads the active portfolio
+Opening [Reports](wallet/src/screens/reports/) reads the selected portfolio
 and available tags. Refresh restores a tag by name. A missing tag requires
 a new selection because defaulting to all records could disclose unrelated
 activity. The PDF commands name both wallet and portfolio explicitly.
@@ -143,13 +160,13 @@ any worker still reading it.
 
 ## Current read path
 
-Read the unit, active portfolio and server settings with
-`showconfig --unit --portfolio --host`, then read `portfolios`. Retain
+Read the unit and server settings with `showconfig --unit --host`,
+then read `portfolios`. Retain
 only the names of offline networks from the server settings. If a network
 becomes hidden during a listing, reload the overview once.
 Treat an empty wallet, a network that has never
 synced and a known zero balance as distinct states. A user can open the
-ledger or coin list for a synced network of the active portfolio. Issued
+ledger or coin list for a synced network of the selected portfolio. Issued
 addresses are also available before the first sync.
 Refresh repeats the reads for the current page. No sync runs automatically.
 
@@ -171,7 +188,7 @@ from the previous snapshot. Keep Sync unavailable until the refresh ends.
 Startup work such as preparing a restored database can still require the
 write lock. Keep the previous view on a failed refresh.
 
-The overview reads `balances` for the active portfolio if any network has
+The overview reads `balances` for the selected portfolio if any network has
 synced. A synced network with no coins can be absent from this listing.
 The [client](hw-client/src/holdings.rs) checks that the lock categories
 sum to the unspendable amount. The app checks total and spendable amounts
@@ -183,9 +200,9 @@ across networks could leave out a quieter chain. Skip dead rows and merge
 the heads of the lists by UTC time, keeping each ledger in wallet order.
 Ties follow portfolio order. Missing times sort after known times on other
 chains. Display at most six movements. Count untagged rows only in this
-preview. Keep only the active portfolio’s pending rows on these networks.
+preview. Keep only the selected portfolio’s pending rows on these networks.
 If activity is unavailable, show a warning alongside the verified balances.
-A portfolio switch or a change in pending payments invalidates the whole read.
+A different GUI selection or a change in pending payments invalidates the read.
 
 The **Needs attention** heading controls the visibility of pending payments
 and untagged links together. Hide the heading too when there are no items.
@@ -204,8 +221,8 @@ gained a tag, keep the overview visible and ask for a refresh.
 
 The overview paints balances and recent transactions first. A frame
 callback queues the [monthly read](wallet/src/state/monthly.rs) on a
-worker after that paint. The [client](hw-client/src/monthly.rs) checks
-the active portfolio before and after one `hw activity --json` call.
+worker after that paint. The [client](hw-client/src/monthly.rs) requests
+monthly figures with one scoped `hw activity` call.
 It checks the wallet and portfolio in every group and keeps only visible,
 synced networks. A synced network without a transaction row has no group.
 An explicit unsynced group for an expected synced network invalidates the
@@ -215,7 +232,7 @@ The [chart](wallet/src/screens/overview/monthly.rs) fills its own place
 below the recent transactions. A unit change reuses the same read.
 A successful refresh or navigation drops the previous page's cache, so
 a late result cannot replace newer figures. Each command sees a separate
-snapshot. Refresh after a terminal sync or portfolio switch.
+snapshot. Refresh after a terminal sync.
 
 `hw` supplies six local calendar months, oldest first, using the same
 block boundaries as the portfolio's account statement. The GUI does no
@@ -242,8 +259,8 @@ setting as supplied. A directory read requires no transaction history.
 The [directory views](wallet/src/screens/ledger/directory.rs) share the
 register, keyboard controls and inspector layout with the network lists.
 Restore the selected contact by network and address, and a tag by name.
-Offer activity links only for synced networks of the active portfolio.
-Read the requested ledger afresh and check the active portfolio as for
+Offer activity links only for synced networks of the selected portfolio.
+Read the requested ledger afresh and check the selected portfolio as for
 an overview link. A contact link matches a full address in the contact
 map, inputs or wallet outputs. It also checks other outputs for payments
 other than receipts. On a receipt those may be the payer's change or
@@ -281,9 +298,8 @@ Keep only the active listing in memory after a successful tab switch.
 Restore coin selection by the full transaction ID and output index on
 refresh or a unit change. The short ID is for display and search.
 
-Read `txs` and `pendingtxs` for one network. The latter can include other
-portfolios. Match the wallet number, portfolio number and network before
-showing a pending row. Show pending entries first and preserve the order
+Read `txs` and `pendingtxs` for one portfolio and network. Reject any
+row with a different wallet number, portfolio number or network. Show pending entries first and preserve the order
 within each listing. Match pending rows by unsigned hash across signing.
 Once the payment enters history, follow its signed transaction ID. A
 selected history row stays in history even if a pending row shares its ID.
@@ -300,13 +316,9 @@ history between commands, the older history and the newer pending list
 can both omit it. Reject the read if the lists of pending payments differ.
 This costs one extra pending listing and avoids reloading the full history.
 
-Check the active portfolio before
-and after reading a listing and validate the scope of each returned
-group. A synced network with no history can return no groups. Reject
+Validate the scope of each returned group. A synced network with no history can return no groups. Reject
 a history group marked unsynced, since its balance is unknown.
-If the portfolio changed before a refresh, return to its overview.
-If a change is detected during the read, reject the result. These checks
-cannot detect every intervening write. A coherent snapshot across all
+These checks cannot detect every intervening write. A coherent snapshot across all
 reads would require support in `hw`.
 
 Load the complete ledger for one network. GTK reuses cells as the table

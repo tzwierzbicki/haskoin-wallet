@@ -67,10 +67,18 @@ pub(super) fn open(parent: &gtk::Button, request: Request) {
             return;
         };
         match result {
-            Err(error) => content.set_child(Some(&failure::page(
-                &error,
-                "Could not generate the report",
-            ))),
+            Err(error) => {
+                content.set_child(Some(&failure::page(
+                    &error,
+                    "Could not generate the report",
+                )));
+                // Refresh the list behind the dialog. Never retry the export.
+                if error.reason() == Some(hw_client::Reason::UnknownPortfolio)
+                    && let Some(window) = dialog.root().and_downcast::<adw::ApplicationWindow>()
+                {
+                    let _ = WidgetExt::activate_action(&window, "win.refresh", None);
+                }
+            }
             Ok((file, preview)) => {
                 content.set_child(Some(&preview.view(&file)));
                 connect_save(&save, &dialog, message, file);

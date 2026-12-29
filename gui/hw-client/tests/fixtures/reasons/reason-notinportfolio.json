@@ -1,0 +1,5 @@
+{
+  "error": "The address 17Hc4H2HwzLfgmr7zYqrhXQPGpNEvK2NUo is not in portfolio0 of wallet0: it is in portfolio1 of wallet0",
+  "reason": "notinportfolio",
+  "type": "error"
+}

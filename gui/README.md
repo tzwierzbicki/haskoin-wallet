@@ -1,6 +1,6 @@
 # Haskoin Wallet for Linux
 
-The [desktop app](wallet/) opens the active portfolio of `hw`. It shows
+The [desktop app](wallet/) remembers [your portfolio](#choose-a-portfolio). It shows
 balances, monthly activity, issued addresses, unspent coins and the
 transaction ledger, including pending payments. You can
 [sync all wallets](#sync-all-wallets), browse
@@ -17,8 +17,8 @@ with `cargo build --locked -p hw-gui`. Building and testing the Rust code
 requires no Haskell toolchain.
 
 The app starts `hw` from `PATH` with the environment it inherits. Use a
-matching build of `hw` with `sync --json --events` and `lastsync` in
-`portfolios --json`. Start with a fresh, isolated test home. This build
+matching build of `hw` with [portfolio options](../docs/scripts.md#the-portfolio-a-program-names),
+`sync --json --events` and `lastsync` in `portfolios --json`. Start with a fresh, isolated test home. This build
 changed the database format to save the time of each successful sync.
 Use only synthetic portfolios during development. The GUI reads local
 data through the usual CLI commands. Normal startup work in `hw` still
@@ -58,6 +58,23 @@ view stays open. Select **Details** in the warning to read the explanation.
 inspect local data, including addresses issued before the first sync.
 To sync that network, configure its server in `hw` first.
 
+## Choose a portfolio
+
+On first use, the app opens the portfolio selected in the terminal.
+To change portfolios, select the name in the header or a row under
+**Portfolios** on the overview. The app opens the new overview and
+remembers that choice for this wallet database. Switching in the app
+leaves the terminal selection alone. Running `hw switch` in the terminal
+also leaves the app on the portfolio you chose.
+
+The app remembers the wallet fingerprint and portfolio number. If you
+delete that portfolio, choose another one. A new wallet can have the
+same wallet number. The app will ask you to choose again even then.
+
+The choice applies to balances, monthly activity, transactions, coins,
+addresses and PDF statements. Contacts, tags, sync, the journal and
+the spreadsheet still cover all portfolios.
+
 ## Sync all wallets
 
 **Refresh** reads the local wallet. Select **Sync** once to start a
@@ -81,7 +98,7 @@ gives a total for that step. It can start over for another batch.
 - Select **Stop** to interrupt the run. This cannot undo a payment sent
   again or changes that `hw` has already saved.
 
-When sync ends, the bottom left shows the active wallet and portfolio
+When sync ends, the bottom left shows the selected wallet and portfolio
 again. After a full sync, **Synced just now** changes to the elapsed
 time in minutes, hours or days. This describes the last run in this
 window. Partial results, skipped networks and failures keep their own
@@ -94,7 +111,7 @@ you are viewing, even after a failure or interruption.
 ## Open a transaction from the overview
 
 **Recent transactions** shows up to six payments and receipts across
-the active portfolio’s visible, synced networks. The overview checks the
+the selected portfolio’s visible, synced networks. The overview checks the
 six newest rows on each network and skips dead transactions. If all six
 are dead, open the network ledger to see older activity. Each row gives the
 network, date in UTC, status and signed amount. Select a row to open its
@@ -216,7 +233,7 @@ see the full list, including any tags grouped under a count such as **+2**.
   lock coins or for unused tags. Counts of tagged addresses, contacts
   and transactions cover **all wallets and portfolios**.
 
-Under **Matching activity**, choose a synced network of the active
+Under **Matching activity**, choose a synced network of the selected
 portfolio. A contact opens transactions involving its exact address on
 its network, even if several contacts share a name. When you receive a
 payment, this excludes contacts who only received another output of the
@@ -237,8 +254,8 @@ that `hw` has already synced. The unit selector only affects the screen.
 
 | Choice | File and scope | Period |
 | --- | --- | --- |
-| Balances | [PDF](../docs/the-wallet.md#hw-report) of the active portfolio’s confirmed holdings by network and address | End of a past day, or now |
-| Transactions | [PDF](../docs/the-wallet.md#hw-report) of confirmed activity in the active portfolio | From the first day through the last day, inclusive |
+| Balances | [PDF](../docs/the-wallet.md#hw-report) of the selected portfolio’s confirmed holdings by network and address | End of a past day, or now |
+| Transactions | [PDF](../docs/the-wallet.md#hw-report) of confirmed activity in the selected portfolio | From the first day through the last day, inclusive |
 | Journal | [Ledger text](../docs/the-wallet.md#hw-exportjournal) for all wallets and portfolios, including unconfirmed transactions | All dates |
 | Spreadsheet | [OpenDocument spreadsheet](../docs/the-wallet.md#hw-exportsheet) for all wallets and the address book | All dates |
 
@@ -312,8 +329,7 @@ their net effect on this portfolio, usually the fee.
 Running balances always describe the full history. A dash means the value
 is unavailable or does not apply.
 
-The app currently follows the CLI's active portfolio. Setup, portfolio
-switching, signing and spending remain in the terminal. The app requests
+Setup, signing and spending remain in the terminal. The app requests
 the full history when opening a network ledger and keeps it in memory. Reads
 run in sequence. Each command sees its own database state. If pending
 payments change while the app reads history, refresh again to get both

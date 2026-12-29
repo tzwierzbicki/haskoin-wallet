@@ -3,15 +3,62 @@ use serde::{Deserialize, Deserializer};
 use crate::directory::{ContactGroup, TagUsage};
 use crate::{Address, AddressBalance, Coin, CoinBalance, Transaction};
 
-/// A portfolio, identified by its wallet and portfolio numbers.
+/// A portfolio from the current listing. Only the fingerprint and portfolio
+/// index identify it across wallet renumbering.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct Portfolio {
+    #[serde(deserialize_with = "fingerprint")]
+    pub fingerprint: u32,
     pub wallet: u64,
     pub portfolio: u64,
     pub name: String,
     pub description: String,
     pub active: bool,
     pub networks: Vec<Network>,
+}
+
+fn fingerprint<'de, D: Deserializer<'de>>(decoder: D) -> Result<u32, D::Error> {
+    let text = String::deserialize(decoder)?;
+    if text.len() != 8 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(serde::de::Error::custom("Invalid wallet fingerprint"));
+    }
+    u32::from_str_radix(&text, 16).map_err(serde::de::Error::custom)
+}
+
+/// The stable wallet identity and numeric response identity of one portfolio.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PortfolioScope {
+    pub fingerprint: u32,
+    pub wallet: u64,
+    pub portfolio: u64,
+}
+
+impl From<&Portfolio> for PortfolioScope {
+    fn from(portfolio: &Portfolio) -> Self {
+        Self {
+            fingerprint: portfolio.fingerprint,
+            wallet: portfolio.wallet,
+            portfolio: portfolio.portfolio,
+        }
+    }
+}
+
+impl PortfolioScope {
+    pub(crate) fn reference(self) -> PortfolioRef {
+        PortfolioRef {
+            wallet: self.wallet,
+            portfolio: self.portfolio,
+        }
+    }
+
+    pub(crate) fn arguments(self) -> [String; 4] {
+        [
+            "--in-wallet".into(),
+            format!("{:08x}", self.fingerprint),
+            "--in-portfolio".into(),
+            self.portfolio.to_string(),
+        ]
+    }
 }
 
 /// A portfolio's balance and address count on a visible network.
@@ -107,11 +154,7 @@ pub(crate) enum Reply {
     #[serde(rename = "tags")]
     Tags { tags: Vec<TagUsage> },
     #[serde(rename = "showconfig")]
-    ShowConfig {
-        settings: Vec<Setting>,
-        #[serde(deserialize_with = "nullable")]
-        activeportfolio: Option<PortfolioRef>,
-    },
+    ShowConfig { settings: Vec<Setting> },
     #[serde(rename = "portfolios")]
     Portfolios { portfolios: Vec<Portfolio> },
     #[serde(rename = "balances")]

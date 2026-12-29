@@ -8,7 +8,7 @@ pub fn portfolios(reply: &str) -> FakeHw {
     FakeHw::serving(&[
         (
             CONFIG_ARGS,
-            r#"{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"},{"key":"host-bch","value":"offline"}],"activeportfolio":{"wallet":0,"portfolio":0}}"#,
+            r#"{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"},{"key":"host-bch","value":"offline"}]}"#,
             0,
         ),
         (PORTFOLIOS_ARGS, reply, 0),

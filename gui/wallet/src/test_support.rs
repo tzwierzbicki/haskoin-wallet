@@ -173,6 +173,7 @@ pub fn chart_networks() -> [Network; 2] {
 
 pub fn directory_portfolio() -> hw_client::Portfolio {
     hw_client::Portfolio {
+        fingerprint: 0xbc560f95,
         wallet: 1,
         portfolio: 2,
         active: true,
@@ -215,7 +216,7 @@ pub fn activity_links(page: &gtk::Widget, action: &str) -> Vec<(String, String)>
 pub fn statement(reply: &str, portfolio: u64) -> hw_client::Summary {
     support::monthly(reply, portfolio)
         .client()
-        .monthly(0, portfolio, &["btc"])
+        .monthly(support::scope(0, portfolio), &["btc"])
         .unwrap()
         .remove("btc")
         .unwrap()
@@ -237,10 +238,27 @@ pub fn refusal(reply: &str) -> support::FakeHw {
 }
 
 pub fn startup_problem(reply: &str) -> crate::state::Problem {
-    crate::state::Request::Overview
+    crate::state::Request::overview()
         .run(&refusal(reply).client())
         .err()
         .expect("startup should have failed")
+}
+
+/// Two wallets with the same portfolio index. The terminal stays on wallet0.
+/// Replacing wallet1 keeps its numbers, but gives it a different fingerprint.
+pub fn portfolio_choices() -> support::FakeHw {
+    support::FakeHw::new(
+        r#"
+case "$*" in
+  'showconfig --unit --host --json')
+    echo '{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"}]}';;
+  'portfolios --json')
+    fingerprint=000000ab
+    if test -f "$0.replaced"; then fingerprint=000000cd; fi
+    printf '{"type":"portfolios","portfolios":[{"fingerprint":"bc560f95","wallet":0,"portfolio":0,"name":"First","description":"","active":true,"networks":[]},{"fingerprint":"%s","wallet":1,"portfolio":0,"name":"Second","description":"Workshop","active":false,"networks":[]}]}' "$fingerprint";;
+  *) exit 91;;
+esac"#,
+    )
 }
 
 /// The terminal hides BTC just as the address listing starts. A second
@@ -251,13 +269,11 @@ pub fn network_hidden_during_read() -> support::FakeHw {
 net=btc
 if test -f "$0.hidden"; then net=bch; fi
 case "$*" in
-  'showconfig --portfolio --json')
-    echo '{"type":"showconfig","settings":[],"activeportfolio":{"wallet":1,"portfolio":2}}';;
-  'showconfig --unit --portfolio --host --json')
-    printf '{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-%s","value":"offline"}],"activeportfolio":{"wallet":1,"portfolio":2}}' "$net";;
+  'showconfig --unit --host --json')
+    printf '{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-%s","value":"offline"}]}' "$net";;
   'portfolios --json')
-    printf '{"type":"portfolios","portfolios":[{"wallet":1,"portfolio":2,"name":"portfolio2","description":"","active":true,"networks":[{"network":"%s","synced":false,"lastsync":null,"addresses":0,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}]}' "$net";;
-  'addresses --network btc --json')
+    printf '{"type":"portfolios","portfolios":[{"fingerprint":"bc560f95","wallet":1,"portfolio":2,"name":"portfolio2","description":"","active":true,"networks":[{"network":"%s","synced":false,"lastsync":null,"addresses":0,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}]}' "$net";;
+  'addresses --in-wallet bc560f95 --in-portfolio 2 --network btc --json')
     if test -f "$0.hidden"; then exit 91; fi
     touch "$0.hidden"
     echo '{"type":"error","reason":"hiddennetwork","error":"The network btc is hidden."}'
@@ -299,4 +315,25 @@ pub fn scan_question() -> hw_client::ScanQuestion {
         ],
         question: "Keep looking?".into(),
     }
+}
+
+/// The selected portfolio disappears between the portfolio and address reads.
+/// The terminal's other wallet must never receive the address request.
+pub fn portfolio_missing_during_read() -> support::FakeHw {
+    support::FakeHw::new(
+        r#"
+case "$*" in
+  'showconfig --unit --host --json')
+    echo '{"type":"showconfig","settings":[{"key":"unit","value":"btc"},{"key":"host-btc","value":"offline"}]}';;
+  'portfolios --json')
+    selected=',{"fingerprint":"bc560f95","wallet":1,"portfolio":2,"name":"portfolio2","description":"","active":false,"networks":[{"network":"btc","synced":false,"lastsync":null,"addresses":1,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}'
+    if test -f "$0.deleted"; then selected=''; fi
+    printf '{"type":"portfolios","portfolios":[{"fingerprint":"4435aa1c","wallet":0,"portfolio":0,"name":"portfolio0","description":"","active":true,"networks":[]}%s]}' "$selected";;
+  'addresses --in-wallet bc560f95 --in-portfolio 2 --network btc --json')
+    touch "$0.deleted"
+    echo '{"type":"error","reason":"unknownportfolio","error":"The wallet has no portfolio2."}'
+    exit 1;;
+  *) exit 91;;
+esac"#,
+    )
 }

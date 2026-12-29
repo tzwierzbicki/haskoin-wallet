@@ -10,19 +10,19 @@ use std::{
 
 use serde::Deserialize;
 
-use crate::{Client, Day, Error, PortfolioRef};
+use crate::{Client, Day, Error, PortfolioScope};
 
 /// The report hw writes. PDF dates are local calendar days; absent dates
 /// retain hw's defaults. No amounts or statement balances are computed here.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Report {
     Balances {
-        portfolio: PortfolioRef,
+        portfolio: PortfolioScope,
         date: Option<Day>,
         holder: String,
     },
     Statement {
-        portfolio: PortfolioRef,
+        portfolio: PortfolioScope,
         from: Option<Day>,
         to: Option<Day>,
         holder: String,
@@ -140,9 +140,8 @@ impl Report {
     }
 }
 
-fn pdf_scope(args: &mut Vec<OsString>, portfolio: PortfolioRef, holder: &str) {
-    args.push(format!("--wallet={}", portfolio.wallet).into());
-    args.push(format!("--portfolio={}", portfolio.portfolio).into());
+fn pdf_scope(args: &mut Vec<OsString>, portfolio: PortfolioScope, holder: &str) {
+    args.splice(..0, portfolio.arguments().map(OsString::from));
     if !holder.is_empty() {
         args.push(format!("--holder={holder}").into());
     }

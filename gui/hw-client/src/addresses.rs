@@ -5,11 +5,11 @@ use std::collections::HashSet;
 use serde::Deserialize;
 
 use crate::{
-    Client, Error, PortfolioRef, Tag, valid_network,
+    Client, Error, PortfolioScope, Tag, valid_network,
     wire::{AddressGroup, Reply},
 };
 
-/// One address of the active portfolio. The account type distinguishes
+/// One address of the requested portfolio. The account type distinguishes
 /// addresses with the same derivation in different accounts.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct Address {
@@ -85,16 +85,13 @@ impl Client {
     /// Read the receiving or change addresses of each account in wallet order.
     pub fn addresses(
         &self,
-        wallet: u64,
-        portfolio: u64,
+        requested: PortfolioScope,
         network: &str,
         change: bool,
     ) -> Result<Vec<Address>, Error> {
         if !valid_network(network) {
             return Err(Error::InvalidNetwork);
         }
-        let requested = PortfolioRef { wallet, portfolio };
-        self.require_active(requested)?;
         let mut args = vec!["--network", network];
         if change {
             args.push("--change");
@@ -102,14 +99,14 @@ impl Client {
         let invalid = Error::InvalidResponse {
             command: "addresses",
         };
-        let Reply::Addresses { groups } = self.run("addresses", &args)? else {
+        let Reply::Addresses { groups } = self.run_scoped("addresses", requested, &args)? else {
             return Err(invalid);
         };
         let mut accounts = HashSet::new();
         let mut seen = HashSet::new();
         for group in &groups {
             let [account] = &group.accounts;
-            if group.portfolio != requested
+            if group.portfolio != requested.reference()
                 || group.network != network
                 || group.synced != groups[0].synced
                 || !accounts.insert(&account.account_type)
@@ -122,7 +119,6 @@ impl Client {
                 return Err(invalid);
             }
         }
-        self.require_active(requested)?;
         Ok(groups
             .into_iter()
             .flat_map(|group| group.addresses)

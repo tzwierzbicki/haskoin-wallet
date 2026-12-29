@@ -9,7 +9,7 @@ use super::support::FakeHw;
 // to check failure cases without running a wallet.
 pub fn exporting(file_action: &str, status: i32) -> FakeHw {
     let fake = FakeHw::new(&format!(
-        "if read -r line; then exit 90; fi\nprintf '%s\\n' \"$@\" > \"$0.args\"\noutput=$2\n{file_action}\ncat \"$0.reply\"\nexit {status}"
+        "if read -r line; then exit 90; fi\nprintf '%s\\n' \"$@\" > \"$0.args\"\ncase \"$1\" in report) output=$6;; *) output=$2;; esac\n{file_action}\ncat \"$0.reply\"\nexit {status}"
     ));
     fs::write(
         fake.directory.join("hw fixture.reply"),
@@ -27,7 +27,8 @@ pub fn export_arguments(report: &Report, filter: &ReportFilter) -> Vec<String> {
     fs::read_to_string(fake.directory.join("hw fixture.args"))
         .unwrap()
         .lines()
-        .skip(2)
+        .skip(1)
+        .filter(|line| *line != fake.directory.join("output").to_str().unwrap())
         .map(str::to_owned)
         .collect()
 }

@@ -2,7 +2,7 @@
 //! for just the newest rows of each network, plus all pending payments.
 
 use crate::{
-    Client, Error, PortfolioRef, Transaction, valid_network,
+    Client, Error, PortfolioScope, Transaction, valid_network,
     wire::{History, Reply},
 };
 
@@ -14,8 +14,7 @@ impl Client {
     /// keeps the order supplied by `hw`. An empty scope runs no commands.
     pub fn activity(
         &self,
-        wallet: u64,
-        portfolio: u64,
+        requested: PortfolioScope,
         networks: &[&str],
         limit: usize,
     ) -> Result<Vec<(String, Transaction)>, Error> {
@@ -26,7 +25,6 @@ impl Client {
             return Err(Error::InvalidNetwork);
         }
 
-        let requested = PortfolioRef { wallet, portfolio };
         let (mut rows, pending) = self.listings(requested, networks, &[], || {
             let mut rows = Vec::new();
             for &network in networks {
@@ -39,18 +37,16 @@ impl Client {
         Ok(rows)
     }
 
-    /// Read the requested active portfolio's pending rows followed by its
+    /// Read the requested portfolio's pending rows followed by its
     /// transaction history, keeping the order and running balances from `hw`.
     pub fn transactions(
         &self,
-        wallet: u64,
-        portfolio: u64,
+        requested: PortfolioScope,
         network: &str,
     ) -> Result<Vec<Transaction>, Error> {
         if !valid_network(network) {
             return Err(Error::InvalidNetwork);
         }
-        let requested = PortfolioRef { wallet, portfolio };
         let (history, pending) =
             self.listings(requested, &[network], &["--network", network], || {
                 self.history(requested, network, None)
@@ -70,16 +66,14 @@ impl Client {
     // twice. Check the scoped pending rows on both sides of history.
     fn listings<T>(
         &self,
-        requested: PortfolioRef,
+        requested: PortfolioScope,
         networks: &[&str],
         args: &[&str],
         history: impl FnOnce() -> Result<T, Error>,
     ) -> Result<(T, NetworkRows), Error> {
-        self.require_active(requested)?;
         let pending = self.pending(requested, networks, args)?;
         let rows = history()?;
         let after = self.pending(requested, networks, args)?;
-        self.require_active(requested)?;
         if pending != after {
             return Err(Error::PendingChanged);
         }
@@ -88,13 +82,17 @@ impl Client {
 
     fn history(
         &self,
-        requested: PortfolioRef,
+        requested: PortfolioScope,
         network: &str,
         limit: Option<usize>,
     ) -> Result<Vec<Transaction>, Error> {
         let History { kind, groups } = match limit {
-            Some(max) => self.run("txs", &["--network", network, "--max", &max.to_string()])?,
-            None => self.run("txs", &["--network", network])?,
+            Some(max) => self.run_scoped(
+                "txs",
+                requested,
+                &["--network", network, "--max", &max.to_string()],
+            )?,
+            None => self.run_scoped("txs", requested, &["--network", network])?,
         };
         let count = groups.iter().map(|g| g.txs.len()).sum();
         if kind != "txs" || limit.is_some_and(|max| count > max) {
@@ -102,7 +100,8 @@ impl Client {
         }
         let mut history = Vec::with_capacity(count);
         for group in groups {
-            if group.portfolio != requested || group.network != network || !group.synced {
+            if group.portfolio != requested.reference() || group.network != network || !group.synced
+            {
                 return Err(Error::InvalidResponse { command: "txs" });
             }
             for mut row in group.txs {
@@ -121,30 +120,37 @@ impl Client {
         Ok(history)
     }
 
-    // Even a single-network pendingtxs read includes other portfolios.
+    // A scoped pending reply must never include another portfolio.
     fn pending(
         &self,
-        requested: PortfolioRef,
+        requested: PortfolioScope,
         networks: &[&str],
         args: &[&str],
     ) -> Result<Vec<(String, Transaction)>, Error> {
-        let Reply::PendingTxs { txs } = self.run("pendingtxs", args)? else {
+        let Reply::PendingTxs { txs } = self.run_scoped("pendingtxs", requested, args)? else {
             return Err(Error::InvalidResponse {
                 command: "pendingtxs",
             });
         };
         let mut pending = Vec::new();
         for row in txs {
-            if row.portfolio != requested || !networks.contains(&row.network.as_str()) {
-                continue;
-            }
-            if row.tx.network != row.network
+            if row.portfolio != requested.reference()
+                || !valid_network(&row.network)
+                || row.tx.network != row.network
                 || row.tx.tx.pending.is_none()
                 || !row.tx.tx.has_valid_outputs()
             {
                 return Err(Error::InvalidResponse {
                     command: "pendingtxs",
                 });
+            }
+            if !networks.contains(&row.network.as_str()) {
+                if !args.is_empty() {
+                    return Err(Error::InvalidResponse {
+                        command: "pendingtxs",
+                    });
+                }
+                continue;
             }
             pending.push((row.network, row.tx.tx));
         }

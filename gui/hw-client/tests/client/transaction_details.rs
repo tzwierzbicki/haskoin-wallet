@@ -51,7 +51,7 @@ fn change_a_recipient_and_an_unclassified_output_remain_distinct() {
     history["groups"][0]["txs"][0]["myoutputs"][OWN_ADDRESS]["change"] = json!(false);
     let rows = ledger(&history.to_string(), &pending.to_string())
         .client()
-        .transactions(1, 2, "btc")
+        .transactions(super::support::scope(1, 2), "btc")
         .unwrap();
     assert_eq!(rows[0].own_outputs[OWN_ADDRESS].change, Some(true));
     assert_eq!(rows[1].own_outputs[OWN_ADDRESS].change, Some(false));
@@ -64,7 +64,7 @@ fn a_change_flag_must_be_boolean_when_present() {
     pending["txs"][0]["tx"]["myoutputs"][OWN_ADDRESS]["change"] = Value::Null;
     let error = ledger(HISTORY, &pending.to_string())
         .client()
-        .transactions(1, 2, "btc")
+        .transactions(super::support::scope(1, 2), "btc")
         .unwrap_err();
     assert!(matches!(
         error,
@@ -80,7 +80,7 @@ fn an_address_paid_twice_cannot_be_marked_as_change() {
     history["groups"][0]["txs"][0]["myoutputs"][OWN_ADDRESS]["change"] = json!(true);
     let error = ledger(&history.to_string(), PENDING)
         .client()
-        .transactions(1, 2, "btc")
+        .transactions(super::support::scope(1, 2), "btc")
         .unwrap_err();
     assert!(matches!(error, Error::InvalidResponse { command: "txs" }));
 }
@@ -107,7 +107,7 @@ fn a_contradictory_change_flag_fails_the_pending_read() {
     ] {
         let error = ledger(HISTORY, &reply.to_string())
             .client()
-            .transactions(1, 2, "btc")
+            .transactions(super::support::scope(1, 2), "btc")
             .unwrap_err();
         assert!(
             matches!(
@@ -319,7 +319,7 @@ fn malformed_output_breakdowns_fail_the_history_read() {
         history["groups"][0]["txs"][0]["repeatedoutputs"] = breakdown;
         let error = ledger(&history.to_string(), PENDING)
             .client()
-            .transactions(1, 2, "btc")
+            .transactions(super::support::scope(1, 2), "btc")
             .unwrap_err();
         assert!(
             matches!(error, Error::InvalidResponse { command: "txs" }),
@@ -334,7 +334,7 @@ fn inconsistent_output_totals_fail_the_pending_read() {
     pending["txs"][0]["tx"]["repeatedoutputs"] = json!({ (OWN_ADDRESS): [1, 2] });
     let error = ledger(HISTORY, &pending.to_string())
         .client()
-        .transactions(1, 2, "btc")
+        .transactions(super::support::scope(1, 2), "btc")
         .unwrap_err();
     assert!(matches!(
         error,

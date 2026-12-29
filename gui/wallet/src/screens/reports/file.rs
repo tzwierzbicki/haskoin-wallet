@@ -129,7 +129,8 @@ mod tests {
             "../../../../hw-client/tests/fixtures/reasons/reason-syncfirst.json"
         ));
         let report = Report::Balances {
-            portfolio: hw_client::PortfolioRef {
+            portfolio: hw_client::PortfolioScope {
+                fingerprint: 0xbc560f95,
                 wallet: 0,
                 portfolio: 1,
             },

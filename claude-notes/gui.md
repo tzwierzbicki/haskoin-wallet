@@ -35,13 +35,13 @@ three prototypes use invented data and never run `hw`.
 - For the GUI memory peak on Linux, read `VmHWM` in the GUI process's
   `/proc/self/status` after opening and refreshing. External `time -v`
   can report the larger peak of the child `hw`. Measure that command alone.
-- The local `private-display` helper replaces `HOME`. To benchmark a prepared
-  synthetic wallet, pass `env HOME="$scratch/home"` as the first command
-  after the helper, before the test binary. Put the matching `hw` first on
-  `PATH` so the worker reads the fixture with the intended build.
-- A Python test launcher under `private-display` must pass the file
-  descriptor named by `WAYLAND_SOCKET` in `pass_fds` along with any mock
-  store socket. Keeping the environment alone loses the display.
+- `private-display` replaces `HOME`. For a prepared synthetic wallet pass
+  `env HOME="$scratch/home"` after the helper. Put the matching `hw` first
+  on `PATH` and isolate `XDG_STATE_HOME` for the saved portfolio choice.
+- Python launchers must pass `WAYLAND_SOCKET` and any mock store sockets
+  in `pass_fds`. Keeping the environment alone loses the display.
+- Clipped portfolio names in a popover with horizontal scrolling disabled:
+  set `width_request` on the scrolled window. `min_content_width` had no effect.
 - To check reads during sync without a server, hold `BEGIN IMMEDIATE` on
   a prepared synthetic WAL database and change a transaction label. Wait
   for the GUI to display the old label before committing. Refresh must

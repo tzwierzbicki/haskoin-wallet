@@ -1,19 +1,33 @@
 use hw_client::Error;
 use serde_json::{Value, json};
 
-use super::CHANGING_PORTFOLIO;
-use super::support::{ACTIVE, ACTIVE_ARGS, FakeHw, HISTORY, PENDING};
+use super::EMPTY_SCOPED_LISTS;
+use super::support::{FakeHw, HISTORY, PENDING};
 
 #[test]
 fn each_network_has_its_own_history_limit_and_running_balances() {
     let bch = HISTORY.replace("\"btc\"", "\"bch\"");
     let fake = FakeHw::serving(&[
-        (ACTIVE_ARGS, ACTIVE, 0),
-        ("txs --network btc --max 3 --json", HISTORY, 0),
-        ("txs --network bch --max 3 --json", &bch, 0),
-        ("pendingtxs --json", PENDING, 0),
+        (
+            "txs --in-wallet bc560f95 --in-portfolio 2 --network btc --max 3 --json",
+            HISTORY,
+            0,
+        ),
+        (
+            "txs --in-wallet bc560f95 --in-portfolio 2 --network bch --max 3 --json",
+            &bch,
+            0,
+        ),
+        (
+            "pendingtxs --in-wallet bc560f95 --in-portfolio 2 --json",
+            PENDING,
+            0,
+        ),
     ]);
-    let rows = fake.client().activity(1, 2, &["btc", "bch"], 3).unwrap();
+    let rows = fake
+        .client()
+        .activity(super::support::scope(1, 2), &["btc", "bch"], 3)
+        .unwrap();
     let posted: Vec<_> = rows
         .iter()
         .filter(|(_, row)| row.pending.is_none())
@@ -35,7 +49,7 @@ fn each_network_has_its_own_history_limit_and_running_balances() {
 }
 
 #[test]
-fn pending_activity_belongs_to_the_requested_wallet_portfolio_and_network() {
+fn cross_scope_pending_activity_is_rejected_instead_of_filtered() {
     let mut pending: Value = serde_json::from_str(PENDING).unwrap();
     let rows = pending["txs"].as_array_mut().unwrap();
     for (field, value) in [
@@ -49,47 +63,65 @@ fn pending_activity_belongs_to_the_requested_wallet_portfolio_and_network() {
         rows.push(other);
     }
     let fake = FakeHw::serving(&[
-        (ACTIVE_ARGS, ACTIVE, 0),
         (
-            "txs --network btc --max 1 --json",
+            "txs --in-wallet bc560f95 --in-portfolio 2 --network btc --max 1 --json",
             r#"{"type":"txs","groups":[]}"#,
             0,
         ),
-        ("pendingtxs --json", &pending.to_string(), 0),
+        (
+            "pendingtxs --in-wallet bc560f95 --in-portfolio 2 --json",
+            &pending.to_string(),
+            0,
+        ),
     ]);
-    let rows = fake.client().activity(1, 2, &["btc"], 1).unwrap();
-    let [(network, payment)] = rows.as_slice() else {
-        panic!("Expected one pending payment");
-    };
-    assert_eq!(network, "btc");
-    assert_eq!(payment.amount, -41000);
-    assert!(payment.pending.as_ref().unwrap().conflicted);
+    assert!(matches!(
+        fake.client()
+            .activity(super::support::scope(1, 2), &["btc"], 1),
+        Err(Error::InvalidResponse {
+            command: "pendingtxs"
+        })
+    ));
 }
 
 #[test]
-fn activity_is_rejected_if_the_portfolio_changes_during_the_read() {
-    let fake = FakeHw::new(CHANGING_PORTFOLIO);
-    assert!(matches!(
-        fake.client().activity(1, 2, &["btc"], 3),
-        Err(Error::ActivePortfolioChanged)
-    ));
+fn activity_keeps_its_scope_when_the_terminal_selection_changes() {
+    let fake = FakeHw::new(EMPTY_SCOPED_LISTS);
+    assert!(
+        fake.client()
+            .activity(super::support::scope(1, 2), &["btc"], 3)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
 fn an_overview_without_synced_networks_needs_no_activity_commands() {
     let fake = FakeHw::new("exit 91");
-    assert!(fake.client().activity(1, 2, &[], 3).unwrap().is_empty());
+    assert!(
+        fake.client()
+            .activity(super::support::scope(1, 2), &[], 3)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
 fn activity_rejects_a_history_longer_than_the_requested_page() {
     let fake = FakeHw::serving(&[
-        (ACTIVE_ARGS, ACTIVE, 0),
-        ("txs --network btc --max 1 --json", HISTORY, 0),
-        ("pendingtxs --json", PENDING, 0),
+        (
+            "txs --in-wallet bc560f95 --in-portfolio 2 --network btc --max 1 --json",
+            HISTORY,
+            0,
+        ),
+        (
+            "pendingtxs --in-wallet bc560f95 --in-portfolio 2 --json",
+            PENDING,
+            0,
+        ),
     ]);
     assert!(matches!(
-        fake.client().activity(1, 2, &["btc"], 1),
+        fake.client()
+            .activity(super::support::scope(1, 2), &["btc"], 1),
         Err(Error::InvalidResponse { command: "txs" })
     ));
 }
@@ -98,7 +130,8 @@ fn activity_rejects_a_history_longer_than_the_requested_page() {
 fn the_ledger_rejects_a_payment_disappearing_between_listings() {
     let fake = super::support::pending_removed_during_read();
     assert!(matches!(
-        fake.client().transactions(1, 2, "btc"),
+        fake.client()
+            .transactions(super::support::scope(1, 2), "btc"),
         Err(Error::PendingChanged)
     ));
 }
@@ -107,7 +140,8 @@ fn the_ledger_rejects_a_payment_disappearing_between_listings() {
 fn the_overview_rejects_a_payment_disappearing_between_listings() {
     let fake = super::support::pending_removed_during_read();
     assert!(matches!(
-        fake.client().activity(1, 2, &["btc"], 6),
+        fake.client()
+            .activity(super::support::scope(1, 2), &["btc"], 6),
         Err(Error::PendingChanged)
     ));
 }

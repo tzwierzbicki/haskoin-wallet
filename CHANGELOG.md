@@ -273,6 +273,9 @@ Using `hw`:
   report down to one wallet or to one portfolio. `--holder` names the holder,
   and `--price` with `--currency` adds values at prices you give. The file
   carries its fonts.
+- **Desktop portfolio selection.** [Choose a portfolio](gui/README.md#choose-a-portfolio)
+  independently of the terminal. The app remembers your choice for each
+  database and uses it for wallet views and PDF statements.
 - **Desktop overview.** Compare each network's balances in one table and
   expand a row to see why coins are unavailable. The
   [recent transactions](gui/README.md#open-a-transaction-from-the-overview)

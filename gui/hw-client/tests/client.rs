@@ -20,6 +20,8 @@ mod reasons;
 mod report;
 #[path = "support/report.rs"]
 mod report_support;
+#[path = "client/scope.rs"]
+mod scope;
 mod support;
 #[path = "client/sync_events.rs"]
 mod sync_events;
@@ -30,17 +32,16 @@ mod transaction_details;
 
 use hw_client::{Client, Error};
 use std::io;
-use support::{ACTIVE, ACTIVE_ARGS, FakeHw};
+use support::FakeHw;
 
-const CONFIG_ARGS: &str = "showconfig --unit --portfolio --host --json";
+const CONFIG_ARGS: &str = "showconfig --unit --host --json";
 const PORTFOLIOS_ARGS: &str = "portfolios --json";
-const TXS_ARGS: &str = "txs --network btc --json";
-const PENDING_ARGS: &str = "pendingtxs --network btc --json";
+const TXS_ARGS: &str = "txs --in-wallet bc560f95 --in-portfolio 2 --network btc --json";
+const PENDING_ARGS: &str = "pendingtxs --in-wallet bc560f95 --in-portfolio 2 --network btc --json";
 
 const CONFIG: &str = r#"{
   "type":"showconfig",
-  "settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"local"},{"key":"host-bch","value":"offline"}],
-  "activeportfolio":{"wallet":1,"portfolio":2}
+  "settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"local"},{"key":"host-bch","value":"offline"}]
 }"#;
 
 #[test]
@@ -48,7 +49,7 @@ fn a_wallet_with_no_portfolios_still_reports_its_unit() {
     let fake = FakeHw::serving(&[
         (
             CONFIG_ARGS,
-            r#"{"type":"showconfig","settings":[{"key":"unit","value":"bit"},{"key":"host-btc","value":"offline"}],"activeportfolio":null}"#,
+            r#"{"type":"showconfig","settings":[{"key":"unit","value":"bit"},{"key":"host-btc","value":"offline"}]}"#,
             0,
         ),
         (
@@ -70,7 +71,7 @@ fn a_wallet_with_no_portfolios_still_reports_its_unit() {
 // Offline host settings must be preserved without retaining any server URL.
 #[test]
 fn the_overview_keeps_only_offline_network_names_from_host_settings() {
-    let config = r#"{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"},{"key":"host-bch","value":"https://synthetic.example/server"},{"key":"host-btcreg","value":"local"}],"activeportfolio":null}"#;
+    let config = r#"{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"},{"key":"host-bch","value":"https://synthetic.example/server"},{"key":"host-btcreg","value":"local"}]}"#;
     let fake = FakeHw::serving(&[
         (CONFIG_ARGS, config, 0),
         (
@@ -101,8 +102,7 @@ fn missing_duplicate_or_malformed_host_settings_are_rejected() {
         r#"[{"key":"unit","value":"sat"},{"key":"host-btc","value":""}]"#,
         r#"[{"key":"unit","value":"sat"},{"key":"host-invalid network","value":"offline"}]"#,
     ] {
-        let config =
-            format!(r#"{{"type":"showconfig","settings":{settings},"activeportfolio":null}}"#);
+        let config = format!(r#"{{"type":"showconfig","settings":{settings}}}"#);
         let fake = FakeHw::serving(&[(CONFIG_ARGS, &config, 0)]);
         assert!(matches!(
             fake.client().overview(),
@@ -116,8 +116,8 @@ fn missing_duplicate_or_malformed_host_settings_are_rejected() {
 // A visible network must have host information before the overview can name its mode.
 #[test]
 fn a_shown_network_without_its_host_setting_is_rejected() {
-    let config = r#"{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"}],"activeportfolio":{"wallet":1,"portfolio":2}}"#;
-    let portfolios = r#"{"type":"portfolios","portfolios":[{"wallet":1,"portfolio":2,"name":"portfolio2","description":"Test","active":true,"networks":[{"network":"bch","synced":false,"lastsync":null,"addresses":0,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}]}"#;
+    let config = r#"{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"}]}"#;
+    let portfolios = r#"{"type":"portfolios","portfolios":[{"fingerprint":"bc560f95","wallet":1,"portfolio":2,"name":"portfolio2","description":"Test","active":true,"networks":[{"network":"bch","synced":false,"lastsync":null,"addresses":0,"balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}}]}]}"#;
     let fake = FakeHw::serving(&[(CONFIG_ARGS, config, 0), (PORTFOLIOS_ARGS, portfolios, 0)]);
     assert!(matches!(
         fake.client().overview(),
@@ -132,7 +132,7 @@ fn a_never_synced_network_and_a_synced_zero_balance_stay_distinct() {
     let portfolios = r#"{
       "type":"portfolios",
       "portfolios":[{
-        "wallet":1,"portfolio":2,"name":"portfolio2","description":"Test","active":true,
+        "fingerprint":"bc560f95","wallet":1,"portfolio":2,"name":"portfolio2","description":"Test","active":true,
         "networks":[
           {"network":"btc","synced":false,"lastsync":null,"addresses":1,
            "balance":{"total":0,"spendable":0,"coins":0,"confirmed":0,"unconfirmed":0}},
@@ -180,18 +180,15 @@ fn pending_rows_stay_in_scope_and_history_keeps_the_order_from_hw() {
       "conflicted":false,"created":null}}"#;
     let pending = format!(
         r#"{{"type":"pendingtxs","txs":[
-          {{"wallet":1,"portfolio":5,"network":"btc","tx":{waiting}}},
-          {{"wallet":1,"portfolio":2,"network":"btc","tx":{waiting}}},
-          {{"wallet":2,"portfolio":2,"network":"btc","tx":{waiting}}}
+          {{"wallet":1,"portfolio":2,"network":"btc","tx":{waiting}}}
         ]}}"#
     );
-    let fake = FakeHw::serving(&[
-        (ACTIVE_ARGS, ACTIVE, 0),
-        (TXS_ARGS, history, 0),
-        (PENDING_ARGS, &pending, 0),
-    ]);
+    let fake = FakeHw::serving(&[(TXS_ARGS, history, 0), (PENDING_ARGS, &pending, 0)]);
 
-    let rows = fake.client().transactions(1, 2, "btc").unwrap();
+    let rows = fake
+        .client()
+        .transactions(support::scope(1, 2), "btc")
+        .unwrap();
     let [draft, spend, funding] = rows.as_slice() else {
         panic!("Expected one pending and two history rows");
     };
@@ -209,7 +206,6 @@ fn pending_rows_stay_in_scope_and_history_keeps_the_order_from_hw() {
 #[test]
 fn a_history_group_from_another_portfolio_is_rejected_even_when_empty() {
     let fake = FakeHw::serving(&[
-        (ACTIVE_ARGS, ACTIVE, 0),
         (PENDING_ARGS, support::PENDING, 0),
         (
             TXS_ARGS,
@@ -219,7 +215,7 @@ fn a_history_group_from_another_portfolio_is_rejected_even_when_empty() {
     ]);
 
     assert!(matches!(
-        fake.client().transactions(1, 2, "btc"),
+        fake.client().transactions(support::scope(1, 2), "btc"),
         Err(Error::InvalidResponse { command: "txs" })
     ));
 }
@@ -231,46 +227,40 @@ fn a_network_that_lost_sync_cannot_supply_an_empty_ledger() {
         support::PENDING,
     );
     assert!(matches!(
-        fake.client().transactions(1, 2, "btc"),
+        fake.client().transactions(support::scope(1, 2), "btc"),
         Err(Error::InvalidResponse { command: "txs" })
     ));
 }
 
-// Switch during the listings, before the final scope check.
-const CHANGING_PORTFOLIO: &str = r#"
+// Only scoped calls succeed. A probe for the terminal selection fails.
+const EMPTY_SCOPED_LISTS: &str = r#"
 case "$*" in
-  'showconfig --portfolio --json')
-    portfolio=2
-    if test -f "$0.changed"; then portfolio=3; fi
-    printf '{"type":"showconfig","settings":[],"activeportfolio":{"wallet":1,"portfolio":%s}}\n' "$portfolio";;
-  'txs --network btc --json'|'txs --network btc --max 3 --json')
+  'showconfig --portfolio --json') exit 92;;
+  'txs --in-wallet bc560f95 --in-portfolio 2 --network btc --json'|'txs --in-wallet bc560f95 --in-portfolio 2 --network btc --max 3 --json')
     printf '%s\n' '{"type":"txs","groups":[]}';;
-  'pendingtxs --network btc --json'|'pendingtxs --json')
-    touch "$0.changed"
+  'pendingtxs --in-wallet bc560f95 --in-portfolio 2 --network btc --json'|'pendingtxs --in-wallet bc560f95 --in-portfolio 2 --json')
     printf '%s\n' '{"type":"pendingtxs","txs":[]}';;
-  'coins --network btc --json')
-    touch "$0.changed"
+  'coins --in-wallet bc560f95 --in-portfolio 2 --network btc --json')
     printf '%s\n' '{"type":"coins","groups":[]}';;
-  'addresses --network btc --json')
-    touch "$0.changed"
+  'addresses --in-wallet bc560f95 --in-portfolio 2 --network btc --json')
     printf '%s\n' '{"type":"addresses","groups":[]}';;
-  'balances --json')
-    touch "$0.changed"
+  'balances --in-wallet bc560f95 --in-portfolio 2 --json')
     printf '%s\n' '{"type":"balances","groups":[]}';;
-  'activity --json')
-    touch "$0.changed"
+  'activity --in-wallet bc560f95 --in-portfolio 2 --json')
     printf '%s\n' '{"type":"activity","groups":[]}';;
   *) exit 91;;
 esac
 "#;
 
 #[test]
-fn empty_results_are_rejected_after_the_active_portfolio_changes() {
-    let fake = FakeHw::new(CHANGING_PORTFOLIO);
-    assert!(matches!(
-        fake.client().transactions(1, 2, "btc"),
-        Err(Error::ActivePortfolioChanged)
-    ));
+fn an_empty_scoped_ledger_does_not_probe_the_terminal_selection() {
+    let fake = FakeHw::new(EMPTY_SCOPED_LISTS);
+    assert!(
+        fake.client()
+            .transactions(support::scope(1, 2), "btc")
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -302,19 +292,20 @@ exit 1
 }
 
 #[test]
-fn a_missing_active_portfolio_field_is_distinct_from_explicit_null() {
-    let fake = FakeHw::serving(&[(
-        CONFIG_ARGS,
-        r#"{"type":"showconfig","settings":[{"key":"unit","value":"sat"}]}"#,
-        0,
-    )]);
-
-    assert!(matches!(
-        fake.client().overview(),
-        Err(Error::InvalidResponse {
-            command: "showconfig"
-        })
-    ));
+fn overview_settings_do_not_need_the_terminal_selection() {
+    let fake = FakeHw::serving(&[
+        (
+            CONFIG_ARGS,
+            r#"{"type":"showconfig","settings":[{"key":"unit","value":"sat"},{"key":"host-btc","value":"offline"}]}"#,
+            0,
+        ),
+        (
+            PORTFOLIOS_ARGS,
+            r#"{"type":"portfolios","portfolios":[]}"#,
+            0,
+        ),
+    ]);
+    assert_eq!(fake.client().overview().unwrap().unit, "sat");
 }
 
 #[test]
@@ -347,7 +338,7 @@ fn a_missing_executable_is_a_process_error() {
 fn an_empty_listing_of_another_type_is_not_a_transaction_history() {
     let fake = support::ledger(r#"{"groups":[],"type":"coins"}"#, support::PENDING);
     assert!(matches!(
-        fake.client().transactions(1, 2, "btc"),
+        fake.client().transactions(support::scope(1, 2), "btc"),
         Err(Error::InvalidResponse { command: "txs" })
     ));
 }
@@ -355,12 +346,11 @@ fn an_empty_listing_of_another_type_is_not_a_transaction_history() {
 #[test]
 fn a_history_command_error_is_distinct_from_an_invalid_listing() {
     let fake = FakeHw::serving(&[
-        (ACTIVE_ARGS, ACTIVE, 0),
         (PENDING_ARGS, support::PENDING, 0),
         (TXS_ARGS, r#"{"error":"private detail","type":"error"}"#, 1),
     ]);
     assert!(matches!(
-        fake.client().transactions(1, 2, "btc"),
+        fake.client().transactions(support::scope(1, 2), "btc"),
         Err(Error::Command { command: "txs", .. })
     ));
 }

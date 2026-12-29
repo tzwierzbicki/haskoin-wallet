@@ -1,31 +1,31 @@
 use hw_client::{Day, Error, MonthFigures, Unconfirmed};
 use serde_json::{Value, json};
 
-use super::CHANGING_PORTFOLIO;
+use super::EMPTY_SCOPED_LISTS;
 use super::support::{
-    ACTIVE_ARGS, BEHIND_ACTIVITY, FUNDED_ACTIVITY, FakeHw, MONTHLY_ARGS, TRANSFER_PAYER,
-    TRANSFER_RECEIVER, UNSYNCED_ACTIVITY, monthly,
+    BEHIND_ACTIVITY, FUNDED_ACTIVITY, FakeHw, MONTHLY_ARGS, TRANSFER_PAYER, TRANSFER_RECEIVER,
+    UNSYNCED_ACTIVITY, monthly,
 };
 
 const LATE_ACTIVITY: &str = include_str!("../fixtures/activity-behind.json");
 
 #[test]
-fn monthly_activity_reads_one_snapshot_between_active_portfolio_checks() {
+fn monthly_activity_names_the_scope_without_probing_the_terminal_selection() {
     let fake = FakeHw::new(&format!(
         r#"
 printf '%s\n' "$*" >> "$0.calls"
 case "$*" in
-  '{ACTIVE_ARGS}')
-    echo '{{"type":"showconfig","settings":[],"activeportfolio":{{"wallet":0,"portfolio":0}}}}';;
   '{MONTHLY_ARGS}') echo '{FUNDED_ACTIVITY}';;
   *) exit 91;;
 esac
 "#
     ));
-    fake.client().monthly(0, 0, &["btc", "bch"]).unwrap();
+    fake.client()
+        .monthly(super::support::scope(0, 0), &["btc", "bch"])
+        .unwrap();
     assert_eq!(
         std::fs::read_to_string(fake.directory.join("hw fixture.calls")).unwrap(),
-        "showconfig --portfolio --json\nactivity --json\nshowconfig --portfolio --json\n"
+        "activity --in-wallet bc560f95 --in-portfolio 0 --json\n"
     );
 }
 
@@ -33,7 +33,7 @@ esac
 fn confirmed_balances_keep_their_dates_and_unconfirmed_activity_stays_separate() {
     let summaries = monthly(FUNDED_ACTIVITY, 0)
         .client()
-        .monthly(0, 0, &["btc"])
+        .monthly(super::support::scope(0, 0), &["btc"])
         .unwrap();
     let summary = &summaries["btc"];
     assert_eq!(summary.through.to_string(), "2024-01-02");
@@ -55,11 +55,11 @@ fn confirmed_balances_keep_their_dates_and_unconfirmed_activity_stays_separate()
 fn monthly_transfer_figures_keep_the_fee_with_the_payer() {
     let payer = monthly(TRANSFER_PAYER, 0)
         .client()
-        .monthly(0, 0, &["btc"])
+        .monthly(super::support::scope(0, 0), &["btc"])
         .unwrap();
     let receiver = monthly(TRANSFER_RECEIVER, 1)
         .client()
-        .monthly(0, 1, &["btc"])
+        .monthly(super::support::scope(0, 1), &["btc"])
         .unwrap();
     // The payer receives 50,000 sat and sends 40,000 sat with a 1,000 sat fee.
     assert_eq!(
@@ -88,7 +88,7 @@ fn monthly_transfer_figures_keep_the_fee_with_the_payer() {
 fn complete_months_with_no_activity_keep_zero_figures() {
     let summaries = monthly(FUNDED_ACTIVITY, 0)
         .client()
-        .monthly(0, 0, &["btc"])
+        .monthly(super::support::scope(0, 0), &["btc"])
         .unwrap();
     let december = &summaries["btc"].months[1];
     assert_eq!(
@@ -111,7 +111,7 @@ fn complete_months_with_no_activity_keep_zero_figures() {
 fn a_portfolio_behind_keeps_its_own_partial_month_and_gaps() {
     let summaries = monthly(BEHIND_ACTIVITY, 1)
         .client()
-        .monthly(0, 1, &["btc"])
+        .monthly(super::support::scope(0, 1), &["btc"])
         .unwrap();
     let summary = &summaries["btc"];
     assert_eq!(summary.through.to_string(), "2023-11-20");
@@ -141,7 +141,7 @@ fn a_portfolio_behind_keeps_its_own_partial_month_and_gaps() {
 fn a_requested_network_without_a_group_can_have_no_summary() {
     let summaries = monthly(UNSYNCED_ACTIVITY, 0)
         .client()
-        .monthly(0, 0, &["btc", "btctest"])
+        .monthly(super::support::scope(0, 0), &["btc", "btctest"])
         .unwrap();
     assert_eq!(
         summaries.keys().map(String::as_str).collect::<Vec<_>>(),
@@ -154,7 +154,7 @@ fn an_unrequested_network_has_no_summary() {
     let fake = monthly(UNSYNCED_ACTIVITY, 0);
     assert!(
         fake.client()
-            .monthly(0, 0, &["btctest"])
+            .monthly(super::support::scope(0, 0), &["btctest"])
             .unwrap()
             .is_empty()
     );
@@ -164,7 +164,8 @@ fn an_unrequested_network_has_no_summary() {
 fn an_explicit_unsynced_reply_invalidates_the_read_for_an_expected_synced_network() {
     let fake = monthly(UNSYNCED_ACTIVITY, 0);
     assert!(matches!(
-        fake.client().monthly(0, 0, &["btc", "bch"]),
+        fake.client()
+            .monthly(super::support::scope(0, 0), &["btc", "bch"]),
         Err(Error::InvalidResponse {
             command: "activity"
         })
@@ -175,7 +176,7 @@ fn an_explicit_unsynced_reply_invalidates_the_read_for_an_expected_synced_networ
 fn an_old_sync_can_leave_the_two_newest_months_uncovered() {
     let summaries = monthly(LATE_ACTIVITY, 0)
         .client()
-        .monthly(0, 0, &["btc"])
+        .monthly(super::support::scope(0, 0), &["btc"])
         .unwrap();
     let summary = &summaries["btc"];
     assert_eq!(summary.through.to_string(), "2024-01-02");
@@ -188,16 +189,23 @@ fn an_old_sync_can_leave_the_two_newest_months_uncovered() {
 #[test]
 fn an_empty_network_scope_needs_no_commands() {
     let fake = FakeHw::new("exit 91");
-    assert!(fake.client().monthly(0, 0, &[]).unwrap().is_empty());
+    assert!(
+        fake.client()
+            .monthly(super::support::scope(0, 0), &[])
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
-fn even_an_empty_activity_reply_is_rejected_if_the_active_portfolio_changed() {
-    let fake = FakeHw::new(CHANGING_PORTFOLIO);
-    assert!(matches!(
-        fake.client().monthly(1, 2, &["btc"]),
-        Err(Error::ActivePortfolioChanged)
-    ));
+fn monthly_activity_does_not_depend_on_the_terminal_selection() {
+    let fake = FakeHw::new(EMPTY_SCOPED_LISTS);
+    assert!(
+        fake.client()
+            .monthly(super::support::scope(1, 2), &["btc"])
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -208,7 +216,7 @@ fn monthly_groups_must_belong_to_the_requested_wallet_and_portfolio() {
         wrong["groups"][0][field] = json!(5);
         let fake = monthly(&wrong.to_string(), 0);
         assert!(matches!(
-            fake.client().monthly(0, 0, &["btc"]),
+            fake.client().monthly(super::support::scope(0, 0), &["btc"]),
             Err(Error::InvalidResponse {
                 command: "activity"
             })
@@ -223,7 +231,7 @@ fn a_network_can_appear_only_once_in_the_activity_reply() {
     groups.push(groups[0].clone());
     let fake = monthly(&reply.to_string(), 0);
     assert!(matches!(
-        fake.client().monthly(0, 0, &["btc"]),
+        fake.client().monthly(super::support::scope(0, 0), &["btc"]),
         Err(Error::InvalidResponse {
             command: "activity"
         })
@@ -239,7 +247,7 @@ fn a_covered_month_must_have_all_figures() {
         .remove("closing");
     let fake = monthly(&reply.to_string(), 0);
     assert!(matches!(
-        fake.client().monthly(0, 0, &["btc"]),
+        fake.client().monthly(super::support::scope(0, 0), &["btc"]),
         Err(Error::InvalidResponse {
             command: "activity"
         })
@@ -255,7 +263,7 @@ fn a_monthly_reply_cannot_exceed_the_overview_window() {
     }
     let fake = monthly(&reply.to_string(), 1);
     assert!(matches!(
-        fake.client().monthly(0, 1, &["btc"]),
+        fake.client().monthly(super::support::scope(0, 1), &["btc"]),
         Err(Error::InvalidResponse {
             command: "activity"
         })
@@ -268,7 +276,7 @@ fn a_month_after_the_sync_date_cannot_supply_figures() {
     reply["groups"][0]["months"][1]["incoming"] = json!(0);
     let fake = monthly(&reply.to_string(), 1);
     assert!(matches!(
-        fake.client().monthly(0, 1, &["btc"]),
+        fake.client().monthly(super::support::scope(0, 1), &["btc"]),
         Err(Error::InvalidResponse {
             command: "activity"
         })
@@ -281,7 +289,7 @@ fn balance_changes_cannot_extend_beyond_the_sync_date() {
     reply["groups"][0]["balances"][0]["day"] = json!("2024-01-03");
     let fake = monthly(&reply.to_string(), 0);
     assert!(matches!(
-        fake.client().monthly(0, 0, &["btc"]),
+        fake.client().monthly(super::support::scope(0, 0), &["btc"]),
         Err(Error::InvalidResponse {
             command: "activity"
         })

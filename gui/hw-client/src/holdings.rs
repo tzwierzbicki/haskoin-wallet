@@ -1,4 +1,4 @@
-//! Balances and coins belong to the active portfolio. The wallet decides
+//! Balances and coins belong to the requested portfolio. The wallet decides
 //! spendability, including for unconfirmed change and pending replacements.
 
 use std::collections::{BTreeMap, HashSet};
@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde::Deserialize;
 
 use crate::{
-    BlockRef, Client, Error, OutPoint, PortfolioRef, Tag, valid_hash, valid_network,
+    BlockRef, Client, Error, OutPoint, PortfolioScope, Tag, valid_hash, valid_network,
     wire::{Reply, nullable},
 };
 
@@ -103,21 +103,18 @@ impl Client {
     /// with no coins can be absent, so consult the portfolio for sync status.
     pub fn balances(
         &self,
-        wallet: u64,
-        portfolio: u64,
+        requested: PortfolioScope,
     ) -> Result<BTreeMap<String, CoinBalance>, Error> {
-        let requested = PortfolioRef { wallet, portfolio };
-        self.require_active(requested)?;
         let invalid = Error::InvalidResponse {
             command: "balances",
         };
-        let Reply::Balances { groups } = self.run("balances", &[])? else {
+        let Reply::Balances { groups } = self.run_scoped("balances", requested, &[])? else {
             return Err(invalid);
         };
         let mut balances = BTreeMap::new();
         let mut seen = HashSet::new();
         for group in &groups {
-            if group.portfolio != requested
+            if group.portfolio != requested.reference()
                 || !valid_network(&group.network)
                 || !seen.insert(&group.network)
                 || !group.total.is_consistent()
@@ -128,25 +125,24 @@ impl Client {
                 balances.insert(group.network.clone(), group.total.clone());
             }
         }
-        self.require_active(requested)?;
         Ok(balances)
     }
 
     /// Keep the order supplied by hw. An explicit never-synced response
     /// cannot stand in for an empty list of known coins.
-    pub fn coins(&self, wallet: u64, portfolio: u64, network: &str) -> Result<Vec<Coin>, Error> {
+    pub fn coins(&self, requested: PortfolioScope, network: &str) -> Result<Vec<Coin>, Error> {
         if !valid_network(network) {
             return Err(Error::InvalidNetwork);
         }
-        let requested = PortfolioRef { wallet, portfolio };
-        self.require_active(requested)?;
         let invalid = Error::InvalidResponse { command: "coins" };
-        let Reply::Coins { mut groups } = self.run("coins", &["--network", network])? else {
+        let Reply::Coins { mut groups } =
+            self.run_scoped("coins", requested, &["--network", network])?
+        else {
             return Err(invalid);
         };
         let coins = if let Some(group) = groups.pop() {
             if !groups.is_empty()
-                || group.portfolio != requested
+                || group.portfolio != requested.reference()
                 || group.network != network
                 || !group.synced
             {
@@ -162,7 +158,6 @@ impl Client {
                 return Err(invalid);
             }
         }
-        self.require_active(requested)?;
         Ok(coins)
     }
 }

@@ -97,10 +97,14 @@ pub fn identity(portfolio: &hw_client::Portfolio) -> gtk::Box {
     identity.add_css_class("identity");
     let name = flexible(&portfolio.name, "heading");
     name.set_max_width_chars(32);
-    let detail = format!(
-        "wallet{}  ·  portfolio{}",
-        portfolio.wallet, portfolio.portfolio
-    );
+    let detail = if portfolio.name == format!("portfolio{}", portfolio.portfolio) {
+        format!("wallet{}", portfolio.wallet)
+    } else {
+        format!(
+            "wallet{}  ·  portfolio{}",
+            portfolio.wallet, portfolio.portfolio
+        )
+    };
     identity.append(&name);
     identity.append(&label(&detail, "identity-detail"));
     identity

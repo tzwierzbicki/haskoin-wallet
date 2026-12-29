@@ -11,7 +11,7 @@ use gtk::{
     Orientation::{Horizontal, Vertical},
     glib,
 };
-use hw_client::{Day, Portfolio, PortfolioRef, Report, ReportFilter, TagUsage};
+use hw_client::{Day, Portfolio, PortfolioScope, Report, ReportFilter, TagUsage};
 use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -37,7 +37,7 @@ struct Request {
 }
 
 pub struct Form {
-    portfolio: Option<PortfolioRef>,
+    portfolio: Option<PortfolioScope>,
     formats: adw::ToggleGroup,
     title: gtk::Label,
     description: gtk::Label,
@@ -53,10 +53,18 @@ pub struct Form {
 }
 
 pub fn view(
-    active: Option<&Portfolio>,
+    selected: Option<&Portfolio>,
     tags: &[TagUsage],
     previous: Option<Rc<Form>>,
 ) -> (gtk::Widget, Rc<Form>) {
+    let portfolio = selected.map(PortfolioScope::from);
+    // The wallet number is only used in the displayed summary.
+    let identity = |scope: Option<PortfolioScope>| scope.map(|p| (p.fingerprint, p.portfolio));
+    let same_portfolio = previous
+        .as_ref()
+        .is_some_and(|old| identity(old.portfolio) == identity(portfolio));
+    let previous =
+        previous.filter(|old| same_portfolio || matches!(old.kind(), Kind::Journal | Kind::Sheet));
     let formats = adw::ToggleGroup::builder().homogeneous(true).build();
     for (_, name) in FORMATS {
         formats.add(adw::Toggle::builder().label(name).build());
@@ -72,15 +80,15 @@ pub fn view(
             .get(form.tag.selected() as usize)
             .or(form.missing.as_ref())
     });
-    let selected = old_filter.and_then(|f| filters.iter().position(|item| item == f));
+    let selected_filter = old_filter.and_then(|f| filters.iter().position(|item| item == f));
     // ComboRow automatically selects the first item if given an invalid
     // position. Keep a missing filter as an explicit, unusable choice.
-    let missing = old_filter.filter(|_| selected.is_none()).cloned();
+    let missing = old_filter.filter(|_| selected_filter.is_none()).cloned();
     if let Some(ReportFilter::Tag(name)) = &missing {
         names.append(&format!("Unavailable tag  ·  {name}"));
     }
     let form = Rc::new(Form {
-        portfolio: active.map(PortfolioRef::from),
+        portfolio,
         formats,
         filters,
         missing,
@@ -111,13 +119,13 @@ pub fn view(
     });
     if let Some(old) = previous {
         form.formats.set_active(old.formats.active());
-        form.from.set_text(&old.from.text());
-        form.end.set_text(&old.end.text());
-        if form.portfolio == old.portfolio {
+        if same_portfolio {
+            form.from.set_text(&old.from.text());
+            form.end.set_text(&old.end.text());
             form.holder.set_text(&old.holder.text());
         }
         form.tag
-            .set_selected(selected.unwrap_or(form.filters.len()) as u32);
+            .set_selected(selected_filter.unwrap_or(form.filters.len()) as u32);
         form.indirect.set_active(old.indirect.is_active());
     }
     let page = form.layout();
@@ -258,7 +266,7 @@ impl Form {
     fn pdf(&self, kind: Kind) -> Result<Report, &'static str> {
         let portfolio = self
             .portfolio
-            .ok_or("Select a portfolio in hw and refresh to preview a PDF.")?;
+            .ok_or("Select a portfolio to preview a PDF.")?;
         let holder = self.holder.text().trim().to_owned();
         let today = glib::DateTime::now_local()
             .and_then(|d| d.format("%Y-%m-%d"))
@@ -386,15 +394,68 @@ mod tests {
         assert_eq!(
             request.report,
             Report::Balances {
-                portfolio: PortfolioRef {
+                portfolio: PortfolioScope {
+                    fingerprint: 0xbc560f95,
                     wallet: 1,
-                    portfolio: 2
+                    portfolio: 2,
                 },
                 date: Some("2024-02-29".parse().unwrap()),
                 holder: "Alex".into(),
             }
         );
         assert_eq!(request.filter, ReportFilter::Tag("sales".into()));
+    }
+
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn a_different_fingerprint_starts_a_new_pdf_form_even_with_the_same_wallet_number() {
+        let tags = tags();
+        let (_, original) = view(Some(&directory_portfolio()), &tags, None);
+        original.formats.set_active(1);
+        original.end.set_text("2024-02-29");
+        original.holder.set_text("Alex");
+        original.tag.set_selected(2);
+        let preview = original.request().unwrap();
+        let replacement = Portfolio {
+            fingerprint: 0x12345678,
+            ..directory_portfolio()
+        };
+        let (_, form) = view(Some(&replacement), &tags, Some(original));
+        assert_eq!(
+            preview.report,
+            Report::Statement {
+                portfolio: PortfolioScope {
+                    fingerprint: 0xbc560f95,
+                    wallet: 1,
+                    portfolio: 2,
+                },
+                from: None,
+                to: Some("2024-02-29".parse().unwrap()),
+                holder: "Alex".into(),
+            }
+        );
+        let request = form.request().unwrap();
+        assert_eq!(
+            request.report,
+            Report::Balances {
+                portfolio: PortfolioScope {
+                    fingerprint: 0x12345678,
+                    wallet: 1,
+                    portfolio: 2,
+                },
+                date: None,
+                holder: String::new(),
+            }
+        );
+        assert_eq!(request.filter, ReportFilter::All);
+    }
+
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn a_pdf_needs_a_portfolio_selected_in_the_app() {
+        let (_, form) = view(None, &tags(), None);
+        assert!(!form.preview.is_sensitive());
+        assert_eq!(form.summary.text(), "Select a portfolio to preview a PDF.");
     }
 
     #[gtk::test]
@@ -466,11 +527,13 @@ mod tests {
     #[gtk::test]
     #[ignore = "requires an isolated display"]
     fn the_global_exports_ignore_pdf_dates_and_use_only_supported_tag_filters() {
-        let (_, form) = view(None, &tags(), None);
-        form.end.set_text("invalid");
+        let tags = tags();
+        let (_, form) = view(None, &tags, None);
         form.tag.set_selected(2);
         form.formats.set_active(2);
         form.indirect.set_active(true);
+        let (_, form) = view(Some(&directory_portfolio()), &tags, Some(form));
+        form.end.set_text("invalid");
         let journal = form.request().unwrap();
         assert_eq!(journal.report, Report::Journal);
         assert_eq!(journal.filter, ReportFilter::AddressTag("sales".into()));

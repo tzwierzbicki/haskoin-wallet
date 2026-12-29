@@ -27,7 +27,7 @@ impl Activity {
             .map(|n| n.network.as_str())
             .collect();
         client
-            .activity(portfolio.wallet, portfolio.portfolio, &networks, LIMIT)
+            .activity(portfolio.into(), &networks, LIMIT)
             .map(Self::from_rows)
     }
 

@@ -1,5 +1,8 @@
 //! The window owns the actions. A worker sends plain Rust data back to GTK.
 
+mod portfolio;
+
+use portfolio::Preference;
 use std::{cell::RefCell, rc::Rc};
 
 use adw::prelude::*;
@@ -34,6 +37,7 @@ enum Register {
 struct App {
     client: Client,
     state: RefCell<State>,
+    preference: Preference,
     split: adw::OverlaySplitView,
     page: adw::Bin,
     register: RefCell<Option<Register>>,
@@ -60,10 +64,22 @@ pub fn open(application: &adw::Application) {
     application.set_accels_for_action("win.refresh", &["F5", "<Control>r"]);
     application.set_accels_for_action("win.navigation", &["F9"]);
     application.set_accels_for_action("win.overview", &["<Alt>Left"]);
-    setup(&window, Client::new("hw"));
+    setup(&window, Client::new("hw"), Preference::local());
 }
 
-pub(crate) fn setup(window: &adw::ApplicationWindow, client: Client) {
+#[cfg(test)]
+pub(crate) fn setup_test(
+    window: &adw::ApplicationWindow,
+    fake: &crate::test_support::support::FakeHw,
+) {
+    setup(
+        window,
+        fake.client(),
+        Preference::load(fake.directory.join("selection")),
+    );
+}
+
+fn setup(window: &adw::ApplicationWindow, client: Client, preference: Preference) {
     let page = adw::Bin::new();
     let split = adw::OverlaySplitView::builder()
         .content(&page)
@@ -73,7 +89,8 @@ pub(crate) fn setup(window: &adw::ApplicationWindow, client: Client) {
         .build();
     let app = Rc::new(App {
         client,
-        state: RefCell::default(),
+        state: RefCell::new(State::with_selection(preference.selection())),
+        preference,
         page,
         register: RefCell::default(),
         chart_network: Rc::default(),
@@ -162,6 +179,31 @@ impl App {
         let app = self.clone();
         overview.connect_activate(move |_, _| app.dispatch(Message::Overview));
         window.add_action(&overview);
+        let select = gio::SimpleAction::new(
+            "select-portfolio",
+            Some(&<(u32, u64)>::static_variant_type()),
+        );
+        select.connect_activate(glib::clone!(
+            #[weak(rename_to = app)]
+            self,
+            move |_, target| {
+                let Some(key) = target.and_then(|v| v.get::<(u32, u64)>()) else {
+                    return;
+                };
+                let scope = app.state.borrow().snapshot.as_ref().and_then(|snapshot| {
+                    snapshot
+                        .overview
+                        .portfolios
+                        .iter()
+                        .find(|p| !p.active && (p.fingerprint, p.portfolio) == key)
+                        .map(hw_client::PortfolioScope::from)
+                });
+                if let Some(scope) = scope {
+                    app.dispatch(Message::Select(scope));
+                }
+            }
+        ));
+        window.add_action(&select);
         let reports = gio::SimpleAction::new("reports", None);
         let app = self.clone();
         reports.connect_activate(move |_, _| app.dispatch(Message::Reports));
@@ -240,7 +282,8 @@ impl App {
             .sync_create()
             .build();
         bar.pack_start(&toggle);
-        bar.pack_start(&screens::brand());
+        let brand = screens::brand();
+        bar.pack_start(&brand);
         bar.pack_start(&self.identity);
         let refresh = gtk::Button::builder()
             .action_name("win.refresh")
@@ -289,7 +332,7 @@ impl App {
             rule.add_setter(&self.split, "show-sidebar", Some(&false.to_value()));
             self.status.compact(&rule);
             if compact {
-                rule.add_setter(&self.identity, "visible", Some(&false.to_value()));
+                rule.add_setter(&brand, "visible", Some(&false.to_value()));
             }
             window.add_breakpoint(rule);
         }
@@ -319,7 +362,8 @@ impl App {
     fn dispatch(self: &Rc<Self>, message: Message) {
         if matches!(
             message,
-            Message::Open(_)
+            Message::Select(_)
+                | Message::Open(_)
                 | Message::Inspect(_)
                 | Message::Directory(_)
                 | Message::Related(..)
@@ -341,6 +385,7 @@ impl App {
                 }
             }
             Effect::Load(request) => {
+                let id = request.id();
                 let weak = Rc::downgrade(self);
                 let client = self.client.clone();
                 glib::spawn_future_local(async move {
@@ -348,7 +393,7 @@ impl App {
                         .await
                         .unwrap_or_else(|_| Err("The wallet reader stopped.".into()));
                     if let Some(app) = weak.upgrade() {
-                        app.dispatch(Message::Loaded(result));
+                        app.dispatch(Message::Loaded(id, result));
                     }
                 });
             }
@@ -359,6 +404,7 @@ impl App {
     fn update_controls(&self) {
         let state = self.state.borrow();
         self.refresh.set_enabled(!state.reading());
+        self.identity.set_sensitive(!state.reading());
         self.sync.set_enabled(state.can_sync());
         self.spinner.set_spinning(state.reading());
         self.units
@@ -386,11 +432,18 @@ impl App {
                 }
                 let result = gio::spawn_blocking(move || request.run(&client))
                     .await
-                    .unwrap_or_else(|_| Err("The wallet reader stopped.".to_owned()));
-                if let (Some(app), Some(cache)) = (weak.upgrade(), cache.upgrade())
-                    && let Some(Register::Overview(charts)) = app.register.borrow().as_ref()
-                {
-                    charts.show(cache.get_or_init(|| result));
+                    .unwrap_or_else(|_| Err("The wallet reader stopped.".into()));
+                let (Some(app), Some(cache)) = (weak.upgrade(), cache.upgrade()) else {
+                    return;
+                };
+                let missing = result
+                    .as_ref()
+                    .is_err_and(|e| e.reason() == Some(hw_client::Reason::UnknownPortfolio));
+                if let Some(Register::Overview(charts)) = app.register.borrow().as_ref() {
+                    charts.show(cache.get_or_init(|| result.map_err(|e| e.detail())));
+                }
+                if missing {
+                    app.dispatch(Message::MonthlyPortfolioMissing);
                 }
             });
         });
@@ -410,8 +463,16 @@ impl App {
             self.split.set_min_sidebar_width(232.0);
         }
         let unit = state.display_unit();
+        if let Some(key) = state.selection()
+            && state.active().is_some()
+            && self.preference.selection() != Some(key)
+        {
+            self.chart_network.borrow_mut().clear();
+            self.register.take();
+            self.preference.remember(key);
+        }
         self.identity
-            .set_child(state.active().map(screens::identity).as_ref());
+            .set_child(overview::chooser(&snapshot.overview.portfolios).as_ref());
         self.split.set_sidebar(Some(&overview::navigation(&state)));
         let caption = state
             .active()
