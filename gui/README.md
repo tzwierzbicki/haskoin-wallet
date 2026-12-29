@@ -248,8 +248,9 @@ see the full list, including any tags grouped under a count such as **+2**.
 
 - In **Contacts**, search by name, address, network or tag. Filter by
   tag use or choose **Held by a wallet** to see contacts whose addresses
-  also belong to a wallet. The inspector shows the full address for Copy
-  and, when applicable, the wallet, portfolio and path that hold it.
+  also belong to a wallet. Contact tags appear just below the full address
+  in **Details**. If a wallet holds the address, you can also see the
+  wallet, portfolio and path.
 - In **Tags**, search by name or colour. A padlock beside a tag name means
   the tag locks coins on addresses. The same icon appears when you add a
   tag to an address. Hover over the tag to see **Locks coins**.
@@ -315,9 +316,12 @@ lists include a search field. Check the name and colour before saving.
 
 ### Lock or unlock coins
 
-In **Coins**, **Lock coin** keeps one coin out of payments. **Unlock
-coin** removes a manual lock. A pending payment, a tag or another
-restriction can still keep the coin unavailable.
+In **Coins**, use the **Manual lock** switch below the status in
+**Details**. Confirm with **Lock coin** or **Unlock coin**, or press
+Escape to cancel. The switch controls only your lock on this coin.
+A tag can still lock the coin when the switch is off. Coins held by
+a pending payment or replacement, and coins protected because they
+hold tokens, have no manual switch.
 
 In **Tags**, use the **Locks coins** switch in **Details**. Review the
 warning below it, then select **Lock coins** or **Unlock coins** to

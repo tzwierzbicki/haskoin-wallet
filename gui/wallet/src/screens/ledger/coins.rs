@@ -4,6 +4,7 @@
 use super::{
     Row, Sheet, Tab, Toolbar, balance, filters, footer, format, inspector, label, layout, table,
 };
+use crate::screens::edit::Inline;
 use crate::{format::Unit, state::coins::Filter};
 use adw::prelude::*;
 use gtk::{
@@ -11,13 +12,13 @@ use gtk::{
     glib,
 };
 use hw_client::{Coin, CoinLock, Network, OutPoint};
-use std::sync::Arc;
+use std::{rc::Rc, sync::Arc};
 
 pub struct Register {
     sheet: Sheet,
     reason: gtk::DropDown,
     rows: Arc<[Coin]>,
-    network: String,
+    pub edits: Rc<Inline>,
 }
 
 impl Register {
@@ -41,7 +42,7 @@ pub fn view(
 ) -> (gtk::Widget, Register) {
     let previous = previous
         .as_ref()
-        .filter(|old| old.network == holdings.network);
+        .filter(|old| old.edits.network == holdings.network);
     let search = gtk::SearchEntry::builder()
         .placeholder_text("Search coins")
         .max_width_chars(17)
@@ -64,14 +65,17 @@ pub fn view(
     let toolbar = Toolbar::new(holdings, unit, Tab::Coins, &search);
     let (bar, model) = filter_bar(&search, &reason, &rows);
     let selection = gtk::SingleSelection::new(Some(model.clone()));
+    let mut restored = false;
     if let Some(old) = previous.and_then(Register::selected)
         && let Some(index) = (0..model.n_items())
             .find(|&index| rows[table::row_index(&model, index)].outpoint == old.outpoint)
     {
         selection.set_selected(index);
+        restored = true;
     }
     let table = columns(&rows, &selection, unit);
     let currency = format::unit_name(&holdings.network, unit);
+    let edits = Inline::new(&holdings.network, Default::default());
     let inspector = inspector::listing(
         &selection,
         rows.clone(),
@@ -79,7 +83,10 @@ pub fn view(
         currency,
         &toolbar.close,
         ("Coin details", "Select a coin to see its details."),
-        inspector::coin_details,
+        {
+            let edits = edits.clone();
+            move |coin, amounts| inspector::coin_details(coin, amounts, &edits)
+        },
     );
     let content = gtk::Box::new(Vertical, 0);
     content.append(&toolbar.bar);
@@ -106,14 +113,17 @@ pub fn view(
         search,
         focus: toolbar.close.clone().upcast(),
     };
-    sheet.connect(&toolbar, old, None);
+    sheet.connect(&toolbar, old, Some(&edits));
+    if restored && let Some(old) = old {
+        sheet.reopen(old);
+    }
     (
         view.upcast(),
         Register {
             sheet,
             reason,
             rows,
-            network: holdings.network.clone(),
+            edits,
         },
     )
 }

@@ -131,7 +131,10 @@ occur after a commit or after a pending transaction was sent again.
   time on a worker. Monthly activity loads independently. The window
   applies both results on the GTK thread. A failed page refresh
   preserves the previous view and shows a warning. A successful refresh
-  replaces the portfolio data and the active page together.
+  replaces the portfolio data and the active page together. Reuse the
+  navigation and chooser when the overview, page and network are unchanged.
+  Block input during a save without dimming the whole page. Delay the
+  spinner so a short write and refresh do not flash it on screen.
 - [Screens](wallet/src/screens/) render the state. The overview keeps
   networks separate. Transactions, coins and addresses share a searchable
   GTK column view and a fixed 340sp inspector. In a narrow window the inspector and navigation
@@ -149,15 +152,15 @@ previous draft. Closing the panel or leaving Summary cancels the draft.
 Escape cancels the open edit before it closes the inspector. Only the
 record's own tags get removal controls.
 
-The [tag settings](wallet/src/screens/edit/inline/settings.rs) share
-the same save and cancellation controls. Choosing a different colour
-saves immediately. Changing a lock requires confirmation in the panel
-because it can affect spendability across wallets. Keep the saved values
-visible until refresh and disable both rows during a rename so a second
-write cannot discard the draft.
+[Coin and tag settings](wallet/src/screens/edit/inline/settings.rs) use
+the same switch and inline confirmation. Keep the saved setting visible
+until refresh. A tag lock can affect all wallets. A manual lock targets
+one output in the selected portfolio and network. Choosing a different
+tag colour saves immediately. Disable both settings during a rename so a
+second write cannot discard the draft.
 
-Window actions can open [dialogs](wallet/src/screens/edit.rs) for coins,
-contacts, tag setup and deletion. They cannot submit an edit. A deletion gets
+Window actions can open [dialogs](wallet/src/screens/edit.rs) for contact
+and tag creation or deletion. They cannot submit an edit. A deletion gets
 `--yes` only after confirmation. Disable edits while reading, syncing,
 saving or showing stale data after a failed read. Start one worker per
 submission and keep any notices visible across the resulting refresh.
@@ -360,6 +363,10 @@ share a balance category. Resolve `lockedby` only among pending rows of
 this portfolio and network, using the transaction ID or unsigned hash.
 If the payment has gone, keep the old page with a warning.
 
+Show **Manual lock** below the coin status. A manual lock can coexist
+with a tag lock. Removing the manual lock can reveal the tag lock on
+refresh. Hide the switch for pending spends, replacements and tokens.
+
 Opening **Addresses** reads `addresses --network NET` once for receiving
 and once with `--change`. The [client](hw-client/src/addresses.rs) checks
 the portfolio, network, account type and chain for every group. The
@@ -378,6 +385,8 @@ selected row. No part of this view calls `receive`.
 Keep only the active listing in memory after a successful tab switch.
 Restore coin selection by the full transaction ID and output index on
 refresh or a unit change. The short ID is for display and search.
+If the same record remains selected, pin the open narrow inspector during
+the first layout so it stays visible without a second slide-in animation.
 
 Read `txs` and `pendingtxs` for one portfolio and network. Reject any
 row with a different wallet number, portfolio number or network. Show pending entries first and preserve the order

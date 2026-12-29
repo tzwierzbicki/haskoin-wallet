@@ -24,8 +24,8 @@ three prototypes use invented data and never run `hw`.
   Reserve space as in `screens/sync/run.rs`.
 - A GTK critical in `gtk_widget_is_ancestor` can mean focus was lost. On a
   startup failure with no sidebar, focus Refresh as it becomes enabled.
-  In a narrow inspector, focus the pencil before removing the active name
-  entry on refresh. Check both with `G_DEBUG=fatal-warnings` on a private display.
+  In a narrow inspector, focus the pencil or Add tag before removing its
+  focused form on refresh. Check with `G_DEBUG=fatal-warnings` on a private display.
 - A startup abort in `g_variant_new_signature` can come from an exported
   window action. Check its parameter type with `Variant::is_signature`.
   GVariant accepts `Option<String>` (`ms`), but D-Bus rejects it when
@@ -92,8 +92,8 @@ three prototypes use invented data and never run `hw`.
   the toolbar needed 676 px until search could shrink to one character.
 - Put column breakpoints on the table's bin in `ledger/table.rs`. Folding or
   closing the inspector changes the table width at the same window width.
-- If the first narrow layout closes details after following a link, wait
-  for nonzero table width before opening them as in `Register::inspect`.
+- Narrow details from a link need nonzero table width (`Register::inspect`).
+  On refresh, pin them through first layout to avoid a flash (`Sheet::reopen`).
 - An inspector wider than the split view maximum needs horizontal policy
   `Automatic` and wrapped fields. `Never` passes on the contents’ minimum width.
 - A list inside the scrolling inspector may show just one row despite

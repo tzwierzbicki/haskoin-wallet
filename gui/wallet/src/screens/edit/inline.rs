@@ -11,7 +11,7 @@ use gtk::{
     Orientation::{Horizontal, Vertical},
     gio, glib,
 };
-use hw_client::{Client, Edit, Record, Tag, TagUsage};
+use hw_client::{Client, Coin, Edit, Record, Tag, TagUsage};
 use name::Name;
 use settings::Settings;
 use std::{
@@ -105,12 +105,23 @@ impl Inline {
         let name = Name::Tag {
             color: tag.color.clone(),
         };
-        let settings = Settings::new(self, tag);
+        let settings = Settings::tag(self, tag);
         let body = settings.body.clone();
         (
             self.install(title, Some((&tag.name, name)), Controls::Settings(settings)),
             body,
         )
+    }
+
+    pub fn coin_lock(self: &Rc<Self>, coin: &Coin) -> Option<gtk::Box> {
+        self.clear();
+        let settings = Settings::coin(self, coin)?;
+        let body = settings.body.clone();
+        self.set_fields(Fields {
+            name: None,
+            controls: Controls::Settings(settings),
+        });
+        Some(body)
     }
 
     fn install(
@@ -124,23 +135,28 @@ impl Inline {
         heading.append(title);
         let title = gtk::Box::new(Vertical, 0);
         title.append(&heading);
-        let pencil = name.map(|(text, name)| name.pencil(self, text, &heading, &title));
-        if let Controls::Settings(settings) = &controls {
-            // A separate save would refresh the register and discard a name draft.
-            heading
-                .bind_property("visible", &settings.body, "sensitive")
-                .sync_create()
-                .build();
-        }
-        let fields = Fields {
-            title: title.clone(),
-            heading,
-            pencil,
-            controls,
-        };
+        let name = name.map(|(text, name)| {
+            let pencil = name.pencil(self, text, &heading, &title);
+            if let Controls::Settings(settings) = &controls {
+                // A separate save would refresh the register and discard a name draft.
+                heading
+                    .bind_property("visible", &settings.body, "sensitive")
+                    .sync_create()
+                    .build();
+            }
+            Heading {
+                title: title.clone(),
+                heading,
+                pencil,
+            }
+        });
+        self.set_fields(Fields { name, controls });
+        title
+    }
+
+    fn set_fields(&self, fields: Fields) {
         fields.set_enabled(self.enabled.get());
         self.current.replace(Some(fields));
-        title
     }
 
     fn submit(&self, source: &gtk::Button, edit: Edit) {
@@ -159,10 +175,14 @@ enum Controls {
     Settings(Settings),
 }
 
-struct Fields {
+struct Heading {
     title: gtk::Box,
     heading: gtk::Box,
-    pencil: Option<gtk::Button>,
+    pencil: gtk::Button,
+}
+
+struct Fields {
+    name: Option<Heading>,
     controls: Controls,
 }
 
@@ -171,29 +191,32 @@ impl Fields {
         if !enabled {
             self.cancel();
         }
-        if let Some(pencil) = &self.pencil {
-            pencil.set_sensitive(enabled);
+        if let Some(name) = &self.name {
+            name.pencil.set_sensitive(enabled);
         }
         match &self.controls {
             Controls::Tags(tags) => tags.chips.set_sensitive(enabled),
-            Controls::Settings(settings) => settings
-                .body
-                .set_sensitive(enabled && self.heading.next_sibling().is_none()),
+            Controls::Settings(settings) => settings.body.set_sensitive(
+                enabled
+                    && self
+                        .name
+                        .as_ref()
+                        .is_none_or(|name| name.heading.next_sibling().is_none()),
+            ),
         }
     }
 
     fn cancel(&self) -> Option<gtk::Widget> {
-        if let Some(editor) = self.heading.next_sibling() {
-            self.heading.set_visible(true);
-            // Removing a focused entry during refresh can leave the collapsed
-            // inspector without a focus target while GTK lays it out.
-            if editor.focus_child().is_some()
-                && let Some(pencil) = &self.pencil
-            {
-                pencil.grab_focus();
+        if let Some(name) = &self.name
+            && let Some(editor) = name.heading.next_sibling()
+        {
+            name.heading.set_visible(true);
+            // Keep a focus target while GTK lays out the collapsed inspector.
+            if editor.focus_child().is_some() {
+                name.pencil.grab_focus();
             }
-            self.title.remove(&editor);
-            return self.pencil.clone().map(Cast::upcast);
+            name.title.remove(&editor);
+            return Some(name.pencil.clone().upcast());
         }
         match &self.controls {
             Controls::Tags(tags) => tags.cancel().map(Cast::upcast),
@@ -246,8 +269,11 @@ impl TagFields {
             check.abort();
             self.chips.set_sensitive(true);
         } else if let Some(editor) = self.chips.next_sibling() {
-            self.tags.remove(&editor);
             self.add.set_visible(true);
+            if editor.focus_child().is_some() {
+                self.add.grab_focus();
+            }
+            self.tags.remove(&editor);
         } else {
             return None;
         }

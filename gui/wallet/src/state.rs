@@ -100,6 +100,30 @@ pub struct Loaded {
     selection: Option<PortfolioKey>,
 }
 
+impl Loaded {
+    /// A record edit normally leaves the portfolio chooser and navigation
+    /// unchanged. A concurrent change to balances or portfolio identity may not.
+    pub fn keeps_navigation(&self, state: &State) -> bool {
+        let Some(old) = &state.snapshot else {
+            return false;
+        };
+        old.overview == self.snapshot.overview
+            && std::mem::discriminant(&old.page) == std::mem::discriminant(&self.snapshot.page)
+            && old.page.network() == self.snapshot.page.network()
+    }
+}
+
+impl Page {
+    fn network(&self) -> Option<&str> {
+        match self {
+            Self::Transactions(n, ..) | Self::Coins(n, ..) | Self::Addresses(n, ..) => {
+                Some(&n.network)
+            }
+            Self::Overview(..) | Self::Contacts(_) | Self::Tags(_) | Self::Reports(_) => None,
+        }
+    }
+}
+
 #[derive(Clone)]
 enum Requested {
     Reports,
@@ -188,12 +212,7 @@ impl State {
     }
 
     pub fn network(&self) -> Option<&str> {
-        match &self.snapshot.as_ref()?.page {
-            Page::Transactions(n, ..) | Page::Coins(n, ..) | Page::Addresses(n, ..) => {
-                Some(&n.network)
-            }
-            Page::Overview(..) | Page::Contacts(_) | Page::Tags(_) | Page::Reports(_) => None,
-        }
+        self.snapshot.as_ref()?.page.network()
     }
 
     pub fn display_unit(&self) -> Unit {

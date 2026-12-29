@@ -1,6 +1,6 @@
 //! Keep database-wide usage separate from the active portfolio's activity.
 
-use super::{Details, field, identifier, section, tags, wrapped};
+use super::{Details, field, identifier, section, tag_section, tags, wrapped};
 use crate::{format::network_name, screens::edit::Inline};
 use adw::prelude::*;
 use gtk::Orientation::Vertical;
@@ -16,15 +16,15 @@ pub fn contact(c: &ContactEntry, portfolio: Option<&Portfolio>) -> Details {
     }
     hero.append(&identifier("Address", &c.address));
     body.append(&hero);
+    if !c.tags.is_empty() {
+        body.append(&tag_section(&tags(&c.tags)));
+    }
     let info = section("");
     info.append(&field("Network", network_name(&c.network)));
     info.append(&field(
         "Created (UTC)",
         &c.created.trim_end_matches('Z').replace('T', " "),
     ));
-    if !c.tags.is_empty() {
-        info.append(&tags(&c.tags));
-    }
     body.append(&info);
     if let Some(holder) = &c.own_address {
         let own = section("Held by a wallet");

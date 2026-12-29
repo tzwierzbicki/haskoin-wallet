@@ -1,9 +1,9 @@
 use super::Form;
 use crate::{
     format::Unit,
-    test_support::{
-        directory_portfolio, edit::Wallet, init, labels, support, sync::wait_for, widgets,
-    },
+    screens::ledger::coins,
+    state::coins::Filter,
+    test_support::{edit::Wallet, funded_network, init, labels, support, sync::wait_for, widgets},
 };
 use adw::prelude::*;
 
@@ -43,6 +43,37 @@ async fn an_unconfirmed_deletion_refreshes_without_a_second_attempt() {
     assert_eq!(wallet.calls().matches("deletecontact ").count(), 1);
     assert!(labels(&wallet.window).iter().any(|s| s == "0 contacts"));
     assert!(!submit.is_visible());
+}
+
+// Deleting a tag should refresh the list without replacing the unchanged navigation.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn deleting_a_tag_keeps_the_navigation_in_place() {
+    let wallet = Wallet::open("win.tags").await;
+    let sidebar = widgets::<gtk::ScrolledWindow>(&wallet.window)
+        .into_iter()
+        .find(|s| s.has_css_class("sidebar-surface"))
+        .unwrap();
+    let form = wallet.form("delete-tag").await;
+    Wallet::button(&form, "Delete tag").emit_clicked();
+    wait_for(|| labels(&wallet.window).iter().any(|s| s == "1 tag")).await;
+    assert!(sidebar.root().is_some());
+    assert!(!labels(&wallet.window).iter().any(|s| s == "sales"));
+    assert_eq!(wallet.calls().matches("deletetag ").count(), 1);
+}
+
+// A save must block repeat edits without dimming the entire register.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn saving_a_colour_leaves_the_table_at_full_brightness() {
+    let wallet = Wallet::open("win.tags").await;
+    wallet.inspector().await;
+    let table = &widgets::<gtk::ColumnView>(&wallet.window)[0];
+    wallet.swatch("Blue").emit_clicked();
+    assert!(table.is_sensitive());
+    assert!(!wallet.swatch("Red").is_sensitive());
+    wallet.ready().await;
+    assert_eq!(wallet.tag_writes(), ["tag --color=blue --json -- sales"]);
 }
 
 // Enter should rename once and keep the same tag open when it moves to the second row.
@@ -312,22 +343,101 @@ async fn a_contact_has_no_wallet_label_or_tag_editor() {
     }
 }
 
-// A pending payment's hold must never be treated as a manual lock.
+// Unlocking Reserve should remove only its manual lock and leave its tag lock in force.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
-fn a_pending_payment_cannot_be_unlocked_as_a_coin() {
-    init();
-    let coin = &support::coin_rows()[2];
-    assert!(
-        Form::coin(
-            "unlock-coin",
-            &directory_portfolio(),
-            "btc",
-            coin,
-            Unit::Sat
-        )
-        .is_none()
+async fn removing_a_manual_coin_lock_keeps_the_tag_lock_visible() {
+    let wallet = Wallet::open("win.coins").await;
+    wallet.select_coin(1);
+    let pane = wallet.inspector().await;
+    assert!(widgets::<gtk::Switch>(&pane)[0].is_active());
+    wallet
+        .lock_confirmation(&pane, "Unlock coin")
+        .await
+        .emit_clicked();
+    wallet.ready().await;
+    assert_eq!(wallet.detail_name().await, "Reserve");
+    let lock = &widgets::<gtk::Switch>(&wallet.window)[0];
+    assert!(!lock.is_active());
+    assert!(lock.is_sensitive());
+    let panel = lock.ancestor(gtk::ScrolledWindow::static_type()).unwrap();
+    assert!(labels(&panel).iter().any(|s| s == "Locked by tag"));
+    assert_eq!(
+        wallet
+            .calls()
+            .lines()
+            .filter(|line| line.contains("lockcoin "))
+            .collect::<Vec<_>>(),
+        [
+            "unlockcoin --in-wallet bc560f95 --in-portfolio 2 --network=btc --json -- 0000000000000000000000000000000000000000000000000000000000000004:0"
+        ]
     );
+    assert!(
+        !labels(&wallet.window)
+            .iter()
+            .any(|s| s.contains("Could not confirm"))
+    );
+}
+
+// The manual lock belongs with the coin status and should need no footer action.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn a_coin_has_one_manual_lock_in_its_top_section() {
+    let wallet = Wallet::open("win.coins").await;
+    let pane = wallet.inspector().await;
+    let sections = widgets::<gtk::Box>(&pane);
+    let header = sections
+        .iter()
+        .find(|b| b.has_css_class("ledger-inspector-hero"))
+        .unwrap();
+    assert!(labels(header).iter().any(|s| s == "Manual lock"));
+    assert_eq!(widgets::<gtk::Switch>(header).len(), 1);
+    assert!(
+        !sections
+            .iter()
+            .any(|b| b.has_css_class("inspector-actions") && b.is_mapped())
+    );
+}
+
+// Cancelling a proposed manual lock must leave the original coin unlocked without a write.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn cancelling_a_coin_lock_keeps_the_coin_spendable() {
+    let wallet = Wallet::open("win.coins").await;
+    let pane = wallet.inspector().await;
+    let confirm = wallet.lock_confirmation(&pane, "Lock coin").await;
+    Wallet::icon(&pane, "Cancel").emit_clicked();
+    wait_for(|| !confirm.is_mapped()).await;
+    assert!(!widgets::<gtk::Switch>(&pane)[0].is_active());
+    assert!(labels(&pane).iter().any(|s| s == "Spendable"));
+    assert!(!wallet.calls().contains("lockcoin "));
+}
+
+// Neither a pending payment nor token protection can be removed with a manual switch.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn payment_and_token_holds_have_no_manual_lock_switch() {
+    use hw_client::CoinLock;
+    init();
+    let mut held = support::coin_rows().remove(2);
+    for reason in [
+        CoinLock::Transaction,
+        CoinLock::Replacement,
+        CoinLock::Tokens,
+    ] {
+        held.lock = Some(reason);
+        if reason == CoinLock::Tokens {
+            held.locked_by = None;
+        }
+        let (page, _) = coins::view(
+            &funded_network(),
+            Unit::Sat,
+            vec![held.clone()].into(),
+            Filter::All,
+            None,
+        );
+        assert!(widgets::<gtk::Switch>(&page).is_empty(), "{reason:?}");
+    }
 }
 
 // A hidden direction override blocks contact creation until the label is corrected.

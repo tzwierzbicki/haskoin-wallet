@@ -150,14 +150,14 @@ impl Sheet {
     // selected. A filter can hide it and select a different record.
     pub fn reopen(&self, old: &Self) {
         if old.panes.is_collapsed() && old.panes.shows_sidebar() {
-            let table = self.table.clone();
+            // Keep the first layout from closing the panel and animating it
+            // back in. Later window resizes should still fold it as usual.
+            self.panes.set_pin_sidebar(true);
             self.panes.add_tick_callback(move |panes, _| {
-                if table.width() == 0 {
+                if panes.width() == 0 {
                     return glib::ControlFlow::Continue;
                 }
-                if panes.is_collapsed() {
-                    panes.set_show_sidebar(true);
-                }
+                panes.set_pin_sidebar(false);
                 glib::ControlFlow::Break
             });
         }

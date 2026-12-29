@@ -216,7 +216,6 @@ fn panes(
         .build();
     let fold = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 990sp").unwrap());
     fold.add_setter(&panes, "collapsed", Some(&true.to_value()));
-    fold.add_setter(&panes, "show-sidebar", Some(&false.to_value()));
     view.add_breakpoint(fold);
 
     (view, panes)

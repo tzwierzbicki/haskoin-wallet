@@ -3,11 +3,17 @@
 
 use super::super::coins;
 use super::{Amounts, Details, field, identifier, label, section, tags, wrapped};
+use crate::screens::edit::Inline;
 use adw::prelude::*;
 use gtk::Orientation::Vertical;
 use hw_client::{BlockRef, Coin, CoinLock};
+use std::rc::Rc;
 
-pub(in crate::screens::ledger) fn details(coin: &Coin, amounts: Amounts<'_>) -> Details {
+pub(in crate::screens::ledger) fn details(
+    coin: &Coin,
+    amounts: Amounts<'_>,
+    edits: &Rc<Inline>,
+) -> Details {
     let body = gtk::Box::new(Vertical, 0);
     let hero = section("");
     hero.add_css_class("ledger-inspector-hero");
@@ -29,6 +35,9 @@ pub(in crate::screens::ledger) fn details(coin: &Coin, amounts: Amounts<'_>) -> 
     hero.append(&status);
     if let Some(reason) = reason(coin) {
         hero.append(&wrapped(&reason, "inspector-note"));
+    }
+    if let Some(lock) = edits.coin_lock(coin) {
+        hero.append(&lock);
     }
     body.append(&hero);
     if let Some(hash) = &coin.locked_by {
@@ -73,12 +82,7 @@ pub(in crate::screens::ledger) fn details(coin: &Coin, amounts: Amounts<'_>) -> 
         ));
     }
     body.append(&origin);
-    let edit = match coin.lock {
-        None | Some(CoinLock::Tag) => Some(("Lock coin", "lock-coin")),
-        Some(CoinLock::User) => Some(("Unlock coin", "unlock-coin")),
-        _ => None,
-    };
-    Details { body, edit }
+    Details::without_footer(body)
 }
 
 fn reason(coin: &Coin) -> Option<String> {
@@ -88,7 +92,7 @@ fn reason(coin: &Coin) -> Option<String> {
             Some(CoinLock::Replacement) => {
                 "A pending payment replaces the transaction that created this coin."
             }
-            Some(CoinLock::User) => "You locked this coin.",
+            Some(CoinLock::User) => return None,
             Some(CoinLock::Tag) => "A tag on this address locks its coins.",
             Some(CoinLock::Tokens) => {
                 "This coin holds Bitcoin Cash tokens. The wallet protects them from spending."

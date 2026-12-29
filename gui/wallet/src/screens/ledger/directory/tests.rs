@@ -2,6 +2,26 @@ use super::view;
 use crate::test_support::{activity_links, contacts, directory_portfolio, labels, tags, widgets};
 use adw::prelude::*;
 
+// Contact tags should have their own section between the address and the network.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn contact_tags_sit_directly_below_the_address() {
+    let (_, register) = view(contacts().into(), None, None);
+    let pane = register.sheet.panes.sidebar().unwrap();
+    let hero = widgets::<gtk::Box>(&pane)
+        .into_iter()
+        .find(|b| b.has_css_class("ledger-inspector-hero"))
+        .unwrap();
+    let section = hero.next_sibling().unwrap();
+    assert!(section.has_css_class("inspector-tags"));
+    assert_eq!(labels(&section), ["utilities"]);
+    assert!(
+        labels(&section.next_sibling().unwrap())
+            .iter()
+            .any(|text| text == "Network")
+    );
+}
+
 // Colour and locking should fit beside the name in the top section, leaving only deletion below.
 #[gtk::test]
 #[ignore = "requires an isolated display"]

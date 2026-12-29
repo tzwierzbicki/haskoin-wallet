@@ -1,7 +1,7 @@
 //! Drive record edits through the real window with synthetic wallet data.
 use super::{
     init,
-    support::{CONTACTS, FakeHw, TAGS, UNSYNCED_ADDRESSES},
+    support::{BALANCES, COINS, CONTACTS, FakeHw, HISTORY, PENDING, TAGS, UNSYNCED_ADDRESSES},
     sync::wait_for,
     widgets,
 };
@@ -26,9 +26,18 @@ case "$*" in
     'portfolios --json')
         if test -f addresses; then
             echo '{"type":"portfolios","portfolios":[{"fingerprint":"bc560f95","wallet":1,"portfolio":2,"name":"portfolio2","description":"","active":true,"networks":[{"network":"btc","synced":false,"lastsync":null,"addresses":1,"balance":{"total":0,"coins":0,"spendable":0,"confirmed":0,"unconfirmed":0}}]}]}'
+        elif test -f coins; then
+            echo '{"type":"portfolios","portfolios":[{"fingerprint":"bc560f95","wallet":1,"portfolio":2,"name":"portfolio2","description":"","active":true,"networks":[{"network":"btc","synced":true,"lastsync":{"block":"0000000000000000000000000000000000000000000000000000000000000001","height":800002,"time":"2023-11-14T22:30:00Z","blocktime":"2023-11-14T22:13:20Z"},"addresses":2,"balance":{"total":59000,"coins":3,"spendable":7000,"confirmed":52000,"unconfirmed":7000}}]}]}'
         else
             echo '{"type":"portfolios","portfolios":[]}'
         fi;;
+    'balances --in-wallet bc560f95 --in-portfolio 2 --json') cat balances;;
+    'pendingtxs --in-wallet bc560f95 --in-portfolio 2 --json') cat pending;;
+    'txs --in-wallet bc560f95 --in-portfolio 2 --network btc --max 6 --json') cat history;;
+    'coins --in-wallet bc560f95 --in-portfolio 2 --network btc --json') cat coins;;
+    'unlockcoin --in-wallet bc560f95 --in-portfolio 2 --network=btc --json -- 0000000000000000000000000000000000000000000000000000000000000004:0')
+        sed -i 's/"lock": "user"/"lock": "tag"/' coins
+        echo '{"type":"coin","account":{"wallet":1,"portfolio":2,"network":"btc","type":"bip44"},"coin":{"outpoint":{"txid":"0000000000000000000000000000000000000000000000000000000000000004","index":0},"address":"1BoatSLRHtKNngkdXEeobR76b53LETtpyT","value":2000,"block":{"height":800001,"position":1},"confirmations":2,"lock":"tag","lockedby":null,"spendable":false,"immature":false,"txlabel":"Savings deposit","addresslabel":"Reserve","addresstags":[{"name":"reserve","color":"blue"}],"change":false,"path":"/0/1","type":"bip44","time":"2023-11-14T22:12:20Z"}}';;
     'addresses --in-wallet bc560f95 --in-portfolio 2 --network btc --json') cat addresses;;
     'addresses --in-wallet bc560f95 --in-portfolio 2 --network btc --change --json')
         echo '{"type":"addresses","groups":[]}';;
@@ -53,6 +62,9 @@ case "$*" in
     'tag --color=none --json -- sales'|'tag --unlock-coins --json -- sales')
         echo '{"type":"tags","tags":[{"addresses":1,"color":null,"contacts":0,"lockscoins":false,"name":"sales","txs":0}]}' > tags
         cat tags;;
+    'deletetag --yes --json -- sales')
+        echo '{"type":"tags","tags":[{"addresses":0,"color":null,"contacts":1,"lockscoins":false,"name":"utilities","txs":0}]}' > tags
+        echo '{"type":"tagdeleted","tag":{"addresses":1,"color":null,"contacts":0,"lockscoins":false,"name":"sales","txs":0}}';;
     'deletecontact --network=btc --yes --json -- 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU')
         echo '{"type":"contacts","groups":[]}' > contacts
         echo '{"type":"contactdeleted"';;
@@ -67,10 +79,29 @@ esac"#,
         );
         fs::write(fake.directory.join("contacts"), CONTACTS).unwrap();
         fs::write(fake.directory.join("tags"), TAGS).unwrap();
-        let target = (page == "win.addresses").then(|| {
-            fs::write(fake.directory.join("addresses"), UNSYNCED_ADDRESSES).unwrap();
-            "btc".to_variant()
-        });
+        let target = match page {
+            "win.addresses" => {
+                fs::write(fake.directory.join("addresses"), UNSYNCED_ADDRESSES).unwrap();
+                Some("btc".to_variant())
+            }
+            "win.coins" => {
+                // Reserve has both a manual lock and a tag lock. The manual lock takes precedence.
+                let coins = COINS.replace(r#""lock": "tag""#, r#""lock": "user""#);
+                let balances = BALANCES
+                    .replacen(r#""lockedbyuser": 0"#, r#""lockedbyuser": 2000"#, 1)
+                    .replace(r#""lockedbytag": 2000"#, r#""lockedbytag": 0"#);
+                for (file, contents) in [
+                    ("coins", coins.as_str()),
+                    ("balances", balances.as_str()),
+                    ("pending", PENDING),
+                    ("history", HISTORY),
+                ] {
+                    fs::write(fake.directory.join(file), contents).unwrap();
+                }
+                Some(("btc", "all").to_variant())
+            }
+            _ => None,
+        };
         let window = adw::ApplicationWindow::builder()
             .default_width(900)
             .default_height(640)
@@ -97,6 +128,14 @@ esac"#,
             .filter(|call| call.starts_with("tag "))
             .map(str::to_owned)
             .collect()
+    }
+
+    pub fn select_coin(&self, index: u32) {
+        widgets::<gtk::ColumnView>(&self.window)[0]
+            .model()
+            .and_downcast::<gtk::SingleSelection>()
+            .unwrap()
+            .set_selected(index);
     }
 
     pub fn set_tags(&self, reply: &str) {
@@ -130,6 +169,7 @@ esac"#,
         .await;
         assert!(self.window.visible_dialog().is_none());
         assert!(self.tag_writes().is_empty());
+        assert!(!self.calls().contains("lockcoin "));
         Self::button(pane, action)
     }
 

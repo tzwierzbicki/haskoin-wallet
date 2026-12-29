@@ -42,6 +42,7 @@ impl Register {
         match self {
             Self::Tags(list) => Some(&list.edits),
             Self::Addresses(list) => Some(&list.edits),
+            Self::Coins(list) => Some(&list.edits),
             Self::Transactions(list) => Some(&list.edits),
             _ => None,
         }
@@ -63,6 +64,7 @@ struct App {
     edit: gio::SimpleAction,
     sync: gio::SimpleAction,
     spinner: gtk::Spinner,
+    busy_delay: RefCell<Option<glib::SourceId>>,
     error: adw::Banner,
     saving: Cell<bool>,
     notice: gtk::Box,
@@ -121,6 +123,7 @@ fn setup(window: &adw::ApplicationWindow, client: Client, preference: Preference
         receive: gio::SimpleAction::new("receive", None),
         sync: gio::SimpleAction::new("sync", None),
         spinner: gtk::Spinner::new(),
+        busy_delay: RefCell::default(),
         error: adw::Banner::new(""),
         saving: Cell::new(false),
         notice: gtk::Box::new(Horizontal, 8),
@@ -138,6 +141,17 @@ fn setup(window: &adw::ApplicationWindow, client: Client, preference: Preference
             }
         }
     ));
+    // Block input during a write without greying out the whole register.
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed(glib::clone!(
+        #[weak]
+        app,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
+        move |_, _, _, _| app.saving.get().into()
+    ));
+    app.page.add_controller(keys);
     app.setup_notice();
     window.connect_close_request(glib::clone!(
         #[weak]
@@ -380,16 +394,7 @@ impl App {
     fn edit_form(&self, action: &str) -> Option<screens::edit::Form> {
         use screens::edit::Form;
         let state = self.state.borrow();
-        let active = state.active();
-        let network = state.network();
         match self.register.borrow().as_ref()? {
-            Register::Coins(list) => Form::coin(
-                action,
-                active?,
-                network?,
-                list.selected()?,
-                state.display_unit(),
-            ),
             Register::Contacts(_) if action == "new-contact" => {
                 Form::new_contact(&state.snapshot.as_ref()?.overview.networks)
             }
@@ -549,11 +554,13 @@ impl App {
         {
             self.split.set_show_sidebar(false);
         }
+        let keep_navigation = matches!(&message, Message::Loaded(_, Ok(data))
+            if data.keeps_navigation(&self.state.borrow()));
         let effect = self.state.borrow_mut().update(message);
         match effect {
             Effect::None => (),
             Effect::Render(request) => {
-                self.render();
+                self.render(keep_navigation);
                 if let Some(request) = request {
                     self.load_monthly(request);
                 }
@@ -575,7 +582,7 @@ impl App {
         self.update_controls();
     }
 
-    fn update_controls(&self) {
+    fn update_controls(self: &Rc<Self>) {
         let state = self.state.borrow();
         let saving = self.saving.get();
         let busy = state.reading() || saving;
@@ -586,13 +593,13 @@ impl App {
         if let Some(editor) = self.register.borrow().as_ref().and_then(Register::editor) {
             editor.set_enabled(editable);
         }
-        self.page.set_sensitive(!saving);
+        self.page.set_can_target(!saving);
         self.identity.set_sensitive(!busy);
         self.sync.set_enabled(!saving && state.can_sync());
-        self.spinner.set_spinning(busy);
+        self.show_busy(busy);
         self.units.set_sensitive(!busy && state.snapshot.is_some());
         if let Some(sidebar) = self.split.sidebar() {
-            sidebar.set_sensitive(!busy);
+            sidebar.set_can_target(!busy);
         }
         if let Some(error) = &state.error {
             let title = failure::title(error, "Could not read the wallet");
@@ -601,6 +608,27 @@ impl App {
         }
         self.error
             .set_revealed(state.error.is_some() && state.snapshot.is_some());
+    }
+
+    // A local write and its refresh often finish within a few frames.
+    // Disable actions immediately, but only show progress for a longer wait.
+    fn show_busy(self: &Rc<Self>, busy: bool) {
+        if !busy {
+            if let Some(delay) = self.busy_delay.take() {
+                delay.remove();
+            }
+            self.spinner.set_spinning(false);
+        } else if !self.spinner.is_spinning() && self.busy_delay.borrow().is_none() {
+            let app = Rc::downgrade(self);
+            let delay =
+                glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+                    if let Some(app) = app.upgrade() {
+                        app.busy_delay.take();
+                        app.spinner.set_spinning(true);
+                    }
+                });
+            self.busy_delay.replace(Some(delay));
+        }
     }
 
     fn load_monthly(self: &Rc<Self>, request: monthly::Request) {
@@ -631,7 +659,7 @@ impl App {
         });
     }
 
-    fn render(self: &Rc<Self>) {
+    fn render(self: &Rc<Self>, keep_navigation: bool) {
         let state = self.state.borrow();
         let Some(snapshot) = &state.snapshot else {
             if let Some(error) = &state.error {
@@ -653,14 +681,16 @@ impl App {
             self.register.take();
             self.preference.remember(key);
         }
-        self.identity
-            .set_child(overview::chooser(&snapshot.overview.portfolios).as_ref());
-        self.split.set_sidebar(Some(&overview::navigation(&state)));
-        let caption = state
-            .active()
-            .map(|p| format!("Local wallet data  ·  wallet{}  ·  {}", p.wallet, p.name))
-            .unwrap_or_else(|| "Local wallet data".to_owned());
-        self.status.set_wallet(&caption);
+        if !keep_navigation {
+            self.identity
+                .set_child(overview::chooser(&snapshot.overview.portfolios).as_ref());
+            self.split.set_sidebar(Some(&overview::navigation(&state)));
+            let caption = state
+                .active()
+                .map(|p| format!("Local wallet data  ·  wallet{}  ·  {}", p.wallet, p.name))
+                .unwrap_or_else(|| "Local wallet data".to_owned());
+            self.status.set_wallet(&caption);
+        }
         let previous = self.register.take();
         let page = match &snapshot.page {
             Page::Transactions(network, rows, target) => {

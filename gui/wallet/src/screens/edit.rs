@@ -4,7 +4,6 @@
 mod directory;
 mod inline;
 mod picker;
-mod records;
 mod suggestions;
 #[cfg(test)]
 mod tests;
@@ -26,8 +25,6 @@ const TAG_RULES: &str =
 
 pub struct Form {
     title: &'static str,
-    subtitle: String,
-    scope: Option<PortfolioScope>,
     fields: gtk::Box,
     submit: gtk::Button,
     read: Box<dyn FnOnce() -> Edit>,
@@ -42,8 +39,6 @@ impl Form {
         submit.add_css_class("suggested-action");
         Self {
             title,
-            subtitle: "All wallets and portfolios".into(),
-            scope: None,
             fields,
             submit,
             read: Box::new(read),
@@ -91,7 +86,10 @@ impl Form {
         refresh: impl FnOnce() + 'static,
     ) {
         let bar = adw::HeaderBar::new();
-        bar.set_title_widget(Some(&adw::WindowTitle::new(self.title, &self.subtitle)));
+        bar.set_title_widget(Some(&adw::WindowTitle::new(
+            self.title,
+            "All wallets and portfolios",
+        )));
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&bar);
         let scroll = gtk::ScrolledWindow::builder()
@@ -137,7 +135,6 @@ impl Form {
         refresh: impl FnOnce() + 'static,
     ) {
         let pending = Cell::new(Some((self.read, client, refresh)));
-        let scope = self.scope;
         self.submit.connect_clicked(glib::clone!(
             #[weak]
             dialog,
@@ -160,7 +157,7 @@ impl Form {
                 scroll.set_sensitive(false);
                 let submit = submit.clone();
                 glib::spawn_future_local(async move {
-                    let result = write(client, scope, edit).await;
+                    let result = write(client, None, edit).await;
                     dialog.set_can_close(true);
                     cancel.set_sensitive(true);
                     cancel.set_label("Close");
