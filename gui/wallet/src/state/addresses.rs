@@ -10,6 +10,16 @@ use std::{collections::BTreeMap, sync::Arc};
 pub struct TagLocks(Arc<BTreeMap<String, bool>>);
 
 impl TagLocks {
+    pub(super) fn for_addresses<'a>(
+        client: &Client,
+        mut groups: impl Iterator<Item = &'a Vec<hw_client::Tag>>,
+    ) -> Self {
+        if !groups.any(|tags| !tags.is_empty()) {
+            return Self::default();
+        }
+        Self::read(client)
+    }
+
     pub fn read(client: &Client) -> Self {
         let mut locks = BTreeMap::new();
         for tag in client.tags().unwrap_or_default() {
@@ -71,11 +81,7 @@ pub(super) fn read(
             "The address balances and portfolio disagree. Refresh to read them again.".into(),
         );
     }
-    let locks = if rows.iter().any(|row| !row.tags.is_empty()) {
-        TagLocks::read(client)
-    } else {
-        TagLocks::default()
-    };
+    let locks = TagLocks::for_addresses(client, rows.iter().map(|row| &row.tags));
     Ok(Page::Addresses(network.clone(), rows.into(), locks))
 }
 

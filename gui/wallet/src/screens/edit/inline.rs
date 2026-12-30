@@ -11,7 +11,7 @@ use gtk::{
     Orientation::{Horizontal, Vertical},
     gio, glib,
 };
-use hw_client::{Client, Coin, ContactEntry, Edit, Record, Tag, TagUsage};
+use hw_client::{Client, Coin, Edit, Record, Tag, TagUsage};
 use name::Name;
 use settings::Settings;
 use std::{
@@ -87,6 +87,10 @@ impl Inline {
         self.current.take();
     }
 
+    pub fn locks_coins(&self, name: &str) -> bool {
+        self.locks.get(name) == Some(true)
+    }
+
     pub fn fields(
         self: &Rc<Self>,
         record: Record,
@@ -99,14 +103,6 @@ impl Inline {
         let controls = chips.tags.clone();
         let name = label.map(|text| (text, Name::Label(record)));
         (self.install(title, name, Controls::Tags(chips)), controls)
-    }
-
-    pub fn contact_label(self: &Rc<Self>, title: &gtk::Label, contact: &ContactEntry) -> gtk::Box {
-        let name = Name::Contact {
-            network: contact.network.clone(),
-            address: contact.address.clone(),
-        };
-        self.install(title, Some((&contact.label, name)), Controls::LabelOnly)
     }
 
     pub fn tag_settings(self: &Rc<Self>, title: &gtk::Box, tag: &TagUsage) -> (gtk::Box, gtk::Box) {
@@ -145,10 +141,14 @@ impl Inline {
         title.append(&heading);
         let name = name.map(|(text, name)| {
             let pencil = name.pencil(self, text, &heading, &title);
-            if let Controls::Settings(settings) = &controls {
-                // A separate save would refresh the register and discard a name draft.
-                heading
-                    .bind_property("visible", &settings.body, "sensitive")
+            // Saving a second field would refresh the register and lose the draft.
+            heading
+                .bind_property("visible", controls.body(), "sensitive")
+                .sync_create()
+                .build();
+            if let Controls::Tags(tags) = &controls {
+                tags.add
+                    .bind_property("visible", &pencil, "sensitive")
                     .sync_create()
                     .build();
             }
@@ -179,9 +179,17 @@ impl Inline {
 }
 
 enum Controls {
-    LabelOnly,
     Tags(Rc<TagFields>),
     Settings(Settings),
+}
+
+impl Controls {
+    fn body(&self) -> &gtk::Box {
+        match self {
+            Self::Tags(tags) => &tags.tags,
+            Self::Settings(settings) => &settings.body,
+        }
+    }
 }
 
 struct Heading {
@@ -201,19 +209,16 @@ impl Fields {
             self.cancel();
         }
         if let Some(name) = &self.name {
-            name.pencil.set_sensitive(enabled);
+            let editing_tag = matches!(&self.controls, Controls::Tags(tags) if tags.chips.next_sibling().is_some());
+            name.pencil.set_sensitive(enabled && !editing_tag);
         }
-        match &self.controls {
-            Controls::LabelOnly => (),
-            Controls::Tags(tags) => tags.chips.set_sensitive(enabled),
-            Controls::Settings(settings) => settings.body.set_sensitive(
-                enabled
-                    && self
-                        .name
-                        .as_ref()
-                        .is_none_or(|name| name.heading.next_sibling().is_none()),
-            ),
-        }
+        self.controls.body().set_sensitive(
+            enabled
+                && self
+                    .name
+                    .as_ref()
+                    .is_none_or(|name| name.heading.next_sibling().is_none()),
+        );
     }
 
     fn cancel(&self) -> Option<gtk::Widget> {
@@ -229,7 +234,6 @@ impl Fields {
             return Some(name.pencil.clone().upcast());
         }
         match &self.controls {
-            Controls::LabelOnly => None,
             Controls::Tags(tags) => tags.cancel().map(Cast::upcast),
             Controls::Settings(settings) => settings.cancel(),
         }
@@ -281,6 +285,7 @@ impl TagFields {
             self.chips.set_sensitive(true);
         } else if let Some(editor) = self.chips.next_sibling() {
             self.add.set_visible(true);
+            self.chips.set_sensitive(true);
             if editor.focus_child().is_some() {
                 self.add.grab_focus();
             }
@@ -302,7 +307,10 @@ impl TagFields {
             self,
             #[weak]
             edits,
-            move |_| {
+            move |button| {
+                if !button.is_sensitive() || !button.is_mapped() {
+                    return;
+                }
                 let Some(handler) = edits.handler.get() else {
                     return;
                 };
@@ -325,10 +333,10 @@ impl TagFields {
                         }
                     )
                 ));
-                let caption = if fields.is_address() {
-                    "Address tag"
-                } else {
-                    "Transaction tag · All portfolios"
+                let caption = match fields.record {
+                    Record::Address { .. } => "Address tag",
+                    Record::Contact { .. } => "Contact tag",
+                    Record::Transaction { .. } => "Transaction tag · All portfolios",
                 };
                 let form = fields.tag_form(&edits, caption);
                 form.append(&suggestions.body);
@@ -358,6 +366,7 @@ impl TagFields {
         row.append(&edits.cancel_button());
         form.append(&row);
         self.add.set_visible(false);
+        self.chips.set_sensitive(false);
         self.tags.append(&form);
         reveal(&form);
         form
@@ -367,7 +376,7 @@ impl TagFields {
         let chip = tag::chip(tag);
         chip.add_css_class("editable-tag");
         let lock = self.is_address().then(|| {
-            let lock = tag::lock_icon(edits.locks.get(&tag.name) == Some(true));
+            let lock = tag::lock_icon(edits.locks_coins(&tag.name));
             chip.append(&lock);
             lock
         });
@@ -469,8 +478,7 @@ impl TagFields {
     }
 }
 
-// The address QR code can put the tag editor below the fold. Show the
-// whole form, including the choices that arrive after the field gets focus.
+// Show the whole form, including the choices that arrive after the field gets focus.
 fn reveal(form: &gtk::Box) {
     // A tick runs before layout. Wait one frame for the new height.
     let laid_out = Cell::new(false);

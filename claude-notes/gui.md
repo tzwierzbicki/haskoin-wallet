@@ -71,8 +71,8 @@ three prototypes use invented data and never run `hw`.
   (`hw-gui-prototype1`, `hw-gui-prototype2`, `hw-gui-prototype3`).
 - To shrink a window, call `set_default_size` after the first layout.
   On Xvfb a 640 × 480 window gave 630 × 470 in the PNG.
-- On the Broadway backend, dialogs are missing from the captures: use Xvfb.
-- Capture an open popover separately with `WidgetPaintable` for correct placement.
+- Broadway omits dialogs. Use Xvfb and capture popovers with `WidgetPaintable`.
+- For GTK menu tests, use `tag-picker/private-display` to configure popups.
 - For checkmarks in a closed dropdown read `visible` after mapping, as in `edit/tests.rs`.
 - Search showing every tag in a custom dropdown needs an explicit expression
   for the string property, even with `from_strings`. See `ledger/tag.rs`.

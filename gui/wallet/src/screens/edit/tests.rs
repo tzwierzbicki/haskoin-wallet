@@ -377,12 +377,94 @@ async fn clearing_a_contact_label_keeps_the_address_and_tags() {
     ] {
         assert!(text.iter().any(|s| s == expected), "{text:?}");
     }
-    assert!(
-        !widgets::<gtk::Button>(&pane)
-            .iter()
-            .filter_map(|b| b.tooltip_text())
-            .any(|t| t == "Add tag" || t.starts_with("Remove tag "))
+    assert!(Wallet::icon(&pane, "Remove tag utilities").is_mapped());
+    assert!(Wallet::icon(&pane, "Add tag").is_mapped());
+}
+
+// A locking tag suggested for a contact must not trigger a wallet address warning or edit.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn a_contact_can_take_a_locking_tag_without_a_wallet() {
+    let wallet = Wallet::open("win.contacts").await;
+    wallet.lock_sales();
+    let pane = wallet.inspector().await;
+    Wallet::icon(&pane, "Add tag").emit_clicked();
+    assert!(labels(&pane).iter().any(|s| s == "Contact tag"));
+    let list = &widgets::<gtk::ListView>(&pane)[0];
+    wait_for(|| list.is_mapped() && list.model().unwrap().n_items() == 1).await;
+    list.emit_by_name::<()>("activate", &[&0u32]);
+    wallet.ready().await;
+    assert_eq!(
+        wallet.tag_writes(),
+        ["tag --contact --network=btc --json -- 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU sales"]
     );
+    let pane = wallet.visible_inspector().await;
+    let chip = Wallet::icon(&pane, "Remove tag sales").parent().unwrap();
+    assert!(chip.is_mapped());
+    assert!(!widgets::<gtk::Image>(&chip).iter().any(|i| {
+        i.icon_name().as_deref() == Some("changes-prevent-symbolic") && i.is_visible()
+    }));
+    assert!(Wallet::icon(&pane, "Remove tag utilities").is_mapped());
+    assert_eq!(wallet.detail_name().await, "Landlord");
+}
+
+// Removing the last tag should leave the contact and its Add tag action visible.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn removing_the_last_contact_tag_keeps_the_contact_open() {
+    let wallet = Wallet::open("win.contacts").await;
+    let pane = wallet.inspector().await;
+    Wallet::icon(&pane, "Remove tag utilities").emit_clicked();
+    wallet.ready().await;
+    assert!(wallet.calls().contains(
+        "untag --contact --network=btc --json -- 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU utilities\n"
+    ));
+    let pane = wallet.visible_inspector().await;
+    assert!(Wallet::icon(&pane, "Add tag").is_mapped());
+    assert!(!labels(&pane).iter().any(|s| s == "utilities"));
+    assert_eq!(wallet.detail_name().await, "Landlord");
+}
+
+// Opening a tag action should never discard an unfinished label.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn a_label_draft_disables_tag_actions_until_cancelled() {
+    let wallet = Wallet::open("win.addresses").await;
+    let entry = wallet.edit_heading("Edit label").await;
+    entry.set_text("Unsaved");
+    let pane = wallet.visible_inspector().await;
+    let add = Wallet::icon(&pane, "Add tag");
+    let remove = Wallet::icon(&pane, "Remove tag sales");
+    assert!(!add.is_sensitive());
+    assert!(!remove.is_sensitive());
+    add.emit_clicked();
+    assert!(entry.is_mapped());
+    assert_eq!(entry.text(), "Unsaved");
+    Wallet::icon(&pane, "Cancel").emit_clicked();
+    assert!(add.is_sensitive());
+    assert!(remove.is_sensitive());
+}
+
+// Only the tag form should be editable while the user is typing a tag.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn a_tag_draft_disables_the_pencil_and_removal_until_refresh() {
+    let wallet = Wallet::open("win.contacts").await;
+    let pane = wallet.inspector().await;
+    Wallet::icon(&pane, "Add tag").emit_clicked();
+    let input = &widgets::<gtk::Entry>(&pane)[0];
+    input.set_text("draft");
+    let pencil = Wallet::icon(&pane, "Edit label");
+    assert!(!pencil.is_sensitive());
+    assert!(!Wallet::icon(&pane, "Remove tag utilities").is_sensitive());
+    pencil.emit_clicked();
+    assert_eq!(input.text(), "draft");
+    WidgetExt::activate_action(&wallet.window, "win.refresh", None).unwrap();
+    wallet.ready().await;
+    let pane = wallet.visible_inspector().await;
+    assert!(Wallet::icon(&pane, "Edit label").is_sensitive());
+    assert!(Wallet::icon(&pane, "Remove tag utilities").is_sensitive());
+    assert!(wallet.tag_writes().is_empty());
 }
 
 // Even a programmatic edit request cannot use an address editor for a contact.
@@ -432,19 +514,25 @@ async fn removing_a_manual_coin_lock_keeps_the_tag_lock_visible() {
     );
 }
 
-// The manual lock belongs with the coin status and should need no footer action.
+// A tagged coin should have its address tags above one manual lock and no footer action.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
-async fn a_coin_has_one_manual_lock_in_its_top_section() {
+async fn the_manual_lock_follows_the_coins_address_tags() {
     let wallet = Wallet::open("win.coins").await;
+    wallet.select_coin(1);
     let pane = wallet.inspector().await;
     let sections = widgets::<gtk::Box>(&pane);
     let header = sections
         .iter()
         .find(|b| b.has_css_class("ledger-inspector-hero"))
         .unwrap();
-    assert!(labels(header).iter().any(|s| s == "Manual lock"));
-    assert_eq!(widgets::<gtk::Switch>(header).len(), 1);
+    let tags = header.next_sibling().unwrap();
+    assert!(tags.has_css_class("inspector-tags"));
+    assert_eq!(labels(&tags), ["Address tags", "reserve"]);
+    let controls = tags.next_sibling().unwrap();
+    assert!(labels(&controls).iter().any(|s| s == "Manual lock"));
+    assert_eq!(widgets::<gtk::Switch>(&controls).len(), 1);
+    assert_eq!(widgets::<gtk::Switch>(&pane).len(), 1);
     assert!(
         !sections
             .iter()
@@ -487,6 +575,7 @@ fn payment_and_token_holds_have_no_manual_lock_switch() {
             Unit::Sat,
             vec![held.clone()].into(),
             Filter::All,
+            Default::default(),
             None,
         );
         assert!(widgets::<gtk::Switch>(&page).is_empty(), "{reason:?}");
@@ -674,7 +763,7 @@ async fn an_unknown_address_tag_lock_requires_confirmation() {
 // In a short window opening Add tag should reveal the search field and the suggested tag.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
-async fn address_tag_suggestions_scroll_into_view_below_the_qr_code() {
+async fn address_tag_suggestions_fit_in_a_short_inspector() {
     let wallet = Wallet::open("win.addresses").await;
     wallet.window.set_default_size(640, 480);
     wait_for(|| wallet.window.height() <= 480).await;

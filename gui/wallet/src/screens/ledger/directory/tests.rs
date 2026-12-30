@@ -2,10 +2,10 @@ use super::view;
 use crate::test_support::{activity_links, contacts, directory_portfolio, labels, tags, widgets};
 use adw::prelude::*;
 
-// Contact tags should have their own section between the address and the network.
+// Contact tags should follow the name, before the address and network.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
-fn contact_tags_sit_directly_below_the_address() {
+fn editable_contact_tags_sit_directly_below_the_contact_name() {
     let (_, register) = view(contacts().into(), None, None);
     let pane = register.sheet.panes.sidebar().unwrap();
     let hero = widgets::<gtk::Box>(&pane)
@@ -14,12 +14,13 @@ fn contact_tags_sit_directly_below_the_address() {
         .unwrap();
     let section = hero.next_sibling().unwrap();
     assert!(section.has_css_class("inspector-tags"));
-    assert_eq!(labels(&section), ["utilities"]);
+    assert_eq!(labels(&section), ["utilities", "Add tag"]);
+    let info = labels(&section.next_sibling().unwrap());
     assert!(
-        labels(&section.next_sibling().unwrap())
-            .iter()
-            .any(|text| text == "Network")
+        info.iter()
+            .any(|text| text == "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU")
     );
+    assert!(info.iter().any(|text| text == "Network"));
 }
 
 // Colour and locking should fit beside the name in the top section, leaving only deletion below.
@@ -178,4 +179,26 @@ fn a_tag_that_locks_coins_can_also_be_unused() {
     register.sheet.search.set_text("util GREEN");
     assert_eq!(register.sheet.selection.n_items(), 1);
     assert_eq!(register.selected().unwrap().name, "utilities");
+}
+
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn a_narrow_contact_list_hides_tags_but_keeps_the_network() {
+    let (page, register) = view(contacts().into(), None, None);
+    let header = register.sheet.table.first_child().unwrap();
+    assert_eq!(labels(&header), ["Name", "Address", "Tags", "Network"]);
+    let window = adw::Window::builder()
+        .content(&page)
+        .default_width(590)
+        .default_height(480)
+        .build();
+    window.present();
+    gtk::test_widget_wait_for_draw(&window);
+    let visible: Vec<_> = widgets::<gtk::Label>(&header)
+        .into_iter()
+        .filter(WidgetExt::is_mapped)
+        .map(|l| l.text())
+        .collect();
+    assert_eq!(visible, ["Name", "Address", "Network"]);
+    window.close();
 }

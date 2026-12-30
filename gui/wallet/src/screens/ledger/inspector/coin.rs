@@ -2,7 +2,7 @@
 //! imposed a lock. A pending holder is identified by its complete hash.
 
 use super::super::coins;
-use super::{Amounts, Details, field, identifier, label, section, tags, wrapped};
+use super::{Amounts, Details, field, identifier, label, section, source, wrapped};
 use crate::screens::edit::Inline;
 use adw::prelude::*;
 use gtk::Orientation::Vertical;
@@ -33,13 +33,20 @@ pub(in crate::screens::ledger) fn details(
     status.add_css_class(class);
     status.set_halign(gtk::Align::Start);
     hero.append(&status);
+    body.append(&hero);
+    if !coin.address_tags.is_empty() {
+        body.append(&source::coin(edits, &coin.address, &coin.address_tags));
+    }
+    let availability = section("");
     if let Some(reason) = reason(coin) {
-        hero.append(&wrapped(&reason, "inspector-note"));
+        availability.append(&wrapped(&reason, "inspector-note"));
     }
     if let Some(lock) = edits.coin_lock(coin) {
-        hero.append(&lock);
+        availability.append(&lock);
     }
-    body.append(&hero);
+    if availability.first_child().is_some() {
+        body.append(&availability);
+    }
     if let Some(hash) = &coin.locked_by {
         let holder = section("");
         holder.append(&identifier("Held by", hash));
@@ -59,9 +66,6 @@ pub(in crate::screens::ledger) fn details(
         if coin.change { "Change" } else { "Receiving" },
     ));
     address.append(&field("Path", &coins::path(coin)));
-    if !coin.address_tags.is_empty() {
-        address.append(&tags(&coin.address_tags));
-    }
     body.append(&address);
     let origin = section("");
     if !coin.tx_label.is_empty() {

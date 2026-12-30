@@ -56,6 +56,15 @@ case "$*" in
         case "$7" in 'Rent office'|'') ;; *) exit 90;; esac
         sed -i "s/Landlord/$7/" contacts
         printf '{"type":"contact","network":"btc","contact":{"address":"1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU","created":"2026-12-26T16:57:01Z","label":"%s","tags":[{"name":"utilities","color":null}]}}\n' "$7";;
+    'tag --contact --network=btc --json -- 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU sales'|\
+    'untag --contact --network=btc --json -- 1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU utilities')
+        case "$1" in
+            tag) assigned='[{"name":"sales","color":null},{"name":"utilities","color":null}]';;
+            untag) assigned='[]';;
+        esac
+        contact='{"address":"1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU","created":"2026-12-26T16:57:01Z","label":"Landlord","tags":'"$assigned"'}'
+        printf '{"type":"contacts","groups":[{"network":"btc","contacts":[%s]}]}\n' "$contact" > contacts
+        printf '{"type":"contact","network":"btc","contact":%s}\n' "$contact";;
     'tags --json') cat tags;;
     'tag --lock-coins --json -- sales')
         echo '{"type":"tags","tags":[{"addresses":1,"color":null,"contacts":0,"lockscoins":true,"name":"sales","txs":0}]}' > tags

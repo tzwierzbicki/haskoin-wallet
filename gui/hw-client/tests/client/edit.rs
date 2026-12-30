@@ -189,9 +189,11 @@ const LABEL_CONTACT_ARGS: &str =
 #[test]
 fn a_contact_label_never_targets_the_selected_wallet() {
     let fake = FakeHw::serving(&[(LABEL_CONTACT_ARGS, LABEL_CONTACT, 0)]);
-    let edit = Edit::ContactLabel {
-        network: "btc".into(),
-        address: "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj".into(),
+    let edit = Edit::Label {
+        record: Record::Contact {
+            network: "btc".into(),
+            address: "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj".into(),
+        },
         label: "Old savings".into(),
     };
     assert_eq!(fake.client().edit(Some(scope(1, 2)), &edit).unwrap(), "");
@@ -200,9 +202,11 @@ fn a_contact_label_never_targets_the_selected_wallet() {
 // A wallet address or a different network, contact or label cannot confirm a contact edit.
 #[test]
 fn a_mismatched_reply_never_confirms_a_contact_rename() {
-    let edit = Edit::ContactLabel {
-        network: "btc".into(),
-        address: "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj".into(),
+    let edit = Edit::Label {
+        record: Record::Contact {
+            network: "btc".into(),
+            address: "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj".into(),
+        },
         label: "Old savings".into(),
     };
     for reply in [
@@ -231,9 +235,11 @@ printf '%s\n' "$*" >> "$0.calls"
 echo '{"type":"error","error":"The address book has no contact 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj. hw contacts lists them."}'
 exit 1"#,
     );
-    let edit = Edit::ContactLabel {
-        network: "btc".into(),
-        address: "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj".into(),
+    let edit = Edit::Label {
+        record: Record::Contact {
+            network: "btc".into(),
+            address: "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj".into(),
+        },
         label: "--help".into(),
     };
     assert!(matches!(
@@ -244,6 +250,71 @@ exit 1"#,
         std::fs::read_to_string(fake.directory.join("hw fixture.calls")).unwrap(),
         "label --contact --network=btc --json -- 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj --help\n"
     );
+}
+
+const TAG_CONTACT: &str = include_str!("../fixtures/tag-contact.json");
+const UNTAG_CONTACT: &str = include_str!("../fixtures/untag-contact.json");
+const TAG_CONTACT_ARGS: &str =
+    "tag --contact --network=btc --json -- 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj Family";
+const UNTAG_CONTACT_ARGS: &str =
+    "untag --contact --network=btc --json -- 1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj family";
+
+// A contact tag belongs to the shared address book even with a portfolio selected.
+#[test]
+fn tagging_a_contact_never_targets_a_wallet_address() {
+    let fake = FakeHw::serving(&[(TAG_CONTACT_ARGS, TAG_CONTACT, 0)]);
+    let edit = Edit::Tag {
+        record: Record::Contact {
+            network: "btc".into(),
+            address: "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj".into(),
+        },
+        tag: "Family".into(),
+        add: true,
+    };
+    assert_eq!(fake.client().edit(Some(scope(1, 2)), &edit).unwrap(), "");
+}
+
+// A contact can lose its last tag without a wallet or a portfolio.
+#[test]
+fn removing_the_last_contact_tag_works_without_a_wallet() {
+    let fake = FakeHw::serving(&[(UNTAG_CONTACT_ARGS, UNTAG_CONTACT, 0)]);
+    let edit = Edit::Tag {
+        record: Record::Contact {
+            network: "btc".into(),
+            address: "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj".into(),
+        },
+        tag: "family".into(),
+        add: false,
+    };
+    assert_eq!(fake.client().edit(None, &edit).unwrap(), "");
+}
+
+// A different record or a missing change cannot confirm a contact tag edit.
+#[test]
+fn a_contact_tag_requires_the_requested_assignment_on_the_same_contact() {
+    let edit = Edit::Tag {
+        record: Record::Contact {
+            network: "btc".into(),
+            address: "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj".into(),
+        },
+        tag: "Family".into(),
+        add: true,
+    };
+    for reply in [
+        RECEIVED.to_owned(),
+        TAG_CONTACT.replace(r#""btc""#, r#""btctest4""#),
+        TAG_CONTACT.replace(
+            "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj",
+            "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
+        ),
+        UNTAG_CONTACT.to_owned(),
+    ] {
+        let fake = FakeHw::serving(&[(TAG_CONTACT_ARGS, &reply, 0)]);
+        assert!(matches!(
+            fake.client().edit(Some(scope(1, 2)), &edit),
+            Err(Error::InvalidResponse { command: "tag" })
+        ));
+    }
 }
 
 // Deleting a contact must use its exact address and network even with a selected wallet.

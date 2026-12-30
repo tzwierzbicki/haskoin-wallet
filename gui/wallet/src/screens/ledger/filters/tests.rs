@@ -108,8 +108,14 @@ fn a_directory_tag_matches_a_whole_name_across_all_tag_sources() {
 fn a_contact_link_keeps_its_address_filter_and_selection_as_the_unit_changes() {
     let rows = ledger_rows();
     let contact = Match::Contact("1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU".into());
-    let (_page, register) =
-        view_filtered(&network(), Unit::Coin, rows.clone(), None, Some(&contact));
+    let (_page, register) = view_filtered(
+        &network(),
+        Unit::Coin,
+        rows.clone(),
+        None,
+        Some(&contact),
+        Default::default(),
+    );
     assert_eq!(register.sheet.selection.n_items(), 3);
     register.sheet.selection.set_selected(1);
 
@@ -131,7 +137,14 @@ fn a_contact_link_keeps_its_address_filter_and_selection_as_the_unit_changes() {
 fn a_directory_tag_stays_active_without_matches_until_clear() {
     let rows = ledger_rows();
     let tag = Match::Tag("reserve".into(), None);
-    let (_page, register) = view_filtered(&network(), Unit::Sat, rows.clone(), None, Some(&tag));
+    let (_page, register) = view_filtered(
+        &network(),
+        Unit::Sat,
+        rows.clone(),
+        None,
+        Some(&tag),
+        Default::default(),
+    );
     assert_eq!(register.sheet.selection.n_items(), 3);
 
     let (_page, next) = view(

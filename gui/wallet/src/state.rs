@@ -14,7 +14,7 @@ pub use problem::Problem;
 use crate::format::Unit;
 use activity::{Activity, Link, Selection};
 use coins::Filter;
-use directory::{Directory, Match};
+use directory::{Directory, Match, Source};
 use hw_client::{
     Address, Client, Coin, CoinBalance, ContactEntry, Error, Network, Overview, Portfolio,
     PortfolioScope, Reason, TagUsage, Transaction,
@@ -51,11 +51,11 @@ pub struct Snapshot {
 
 pub enum Page {
     Overview(BTreeMap<String, CoinBalance>, Result<Activity, String>),
-    Transactions(Network, Arc<[Transaction]>, Option<Target>),
+    Transactions(Network, Arc<[Transaction]>, Option<Target>, TagLocks),
     Contacts(Arc<[ContactEntry]>),
     Tags(Arc<[TagUsage]>),
     Reports(Arc<[TagUsage]>),
-    Coins(Network, Arc<[Coin]>, Filter),
+    Coins(Network, Arc<[Coin]>, Filter, TagLocks),
     Addresses(Network, Arc<[Address]>, TagLocks),
 }
 
@@ -67,6 +67,7 @@ pub enum Target {
 pub enum Message {
     Reports,
     Directory(Directory),
+    Source(String, Source),
     Related(String, Match),
     Refresh,
     Open(String),
@@ -85,6 +86,7 @@ pub enum Message {
 pub enum Effect {
     None,
     Render(Option<monthly::Request>),
+    InspectSource(u32),
     Load(Request),
 }
 
@@ -96,6 +98,7 @@ pub struct Request {
 }
 
 pub struct Loaded {
+    source: Option<u32>,
     snapshot: Snapshot,
     selection: Option<PortfolioKey>,
 }
@@ -129,6 +132,7 @@ enum Requested {
     Reports,
     Overview,
     Directory(Directory),
+    Source(String, Source),
     Network(String, Tab),
 }
 
@@ -237,6 +241,7 @@ impl State {
                 match result {
                     Ok(loaded) => {
                         let Loaded {
+                            source,
                             snapshot,
                             selection,
                         } = *loaded;
@@ -245,6 +250,9 @@ impl State {
                         self.selection = selection;
                         self.snapshot = Some(snapshot);
                         self.monthly = Default::default();
+                        if let Some(position) = source {
+                            return Effect::InspectSource(position);
+                        }
                         if overview {
                             return Effect::Render(self.active().and_then(monthly::Request::new));
                         }
@@ -290,6 +298,12 @@ impl State {
             Message::Reports => return self.start(Requested::Reports),
             Message::Overview => return self.start(Requested::Overview),
             Message::Directory(dir) => return self.start(Requested::Directory(dir)),
+            Message::Source(network, source) => {
+                if self.network() != Some(&network) {
+                    return Effect::None;
+                }
+                return self.start(Requested::Source(network, source));
+            }
             Message::Related(network, filter) => return self.open(network, Tab::Related(filter)),
             Message::Unit(unit) => {
                 if self.display_unit() == unit {
@@ -324,7 +338,7 @@ impl State {
             }
             Some(Page::Tags(_)) => return self.start(Requested::Directory(Directory::Tags)),
             Some(Page::Addresses(..)) => Tab::Addresses,
-            Some(Page::Coins(_, _, filter)) => Tab::Coins(*filter),
+            Some(Page::Coins(_, _, filter, _)) => Tab::Coins(*filter),
             _ => Tab::Transactions,
         };
         match self.network() {
@@ -436,6 +450,15 @@ impl Requested {
         let page = match self {
             Self::Reports => Page::Reports(client.tags()?.into()),
             Self::Directory(dir) => dir.read(client)?,
+            Self::Source(network, source) => {
+                let request = match source {
+                    Source::Contact(_) => Self::Directory(Directory::Contacts),
+                    Source::Address(_) => Self::Network(network.clone(), Tab::Addresses),
+                };
+                let mut loaded = request.load(client, overview, selection)?;
+                loaded.source = source.position(network, &loaded.snapshot.page)?;
+                return Ok(loaded);
+            }
             Self::Network(name, tab) => {
                 if let Some((p, network)) = active.and_then(|p| {
                     p.networks
@@ -451,6 +474,7 @@ impl Requested {
             Self::Overview => overview_page(client, active)?,
         };
         Ok(Box::new(Loaded {
+            source: None,
             snapshot: Snapshot { overview, page },
             selection,
         }))
@@ -508,7 +532,8 @@ impl Tab {
             if !coins::complete(network, &coins) {
                 return Err(CHANGED.into());
             }
-            return Ok(Page::Coins(network.clone(), coins.into(), *filter));
+            let locks = TagLocks::for_addresses(client, coins.iter().map(|c| &c.address_tags));
+            return Ok(Page::Coins(network.clone(), coins.into(), *filter, locks));
         }
         let rows = client.transactions(scope, &network.network)?;
         let target = match self {
@@ -524,7 +549,14 @@ impl Tab {
             )),
             _ => None,
         };
-        Ok(Page::Transactions(network.clone(), rows.into(), target))
+        let locks =
+            TagLocks::for_addresses(client, rows.iter().flat_map(|tx| tx.address_tags.values()));
+        Ok(Page::Transactions(
+            network.clone(),
+            rows.into(),
+            target,
+            locks,
+        ))
     }
 }
 

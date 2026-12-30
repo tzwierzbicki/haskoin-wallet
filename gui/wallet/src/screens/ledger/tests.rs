@@ -577,3 +577,50 @@ async fn choosing_a_contact_tag_applies_it_to_the_pending_payment() {
     );
     window.destroy();
 }
+
+// Related tags should lead to their exact records and never offer a transaction removal.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn contact_and_address_tags_link_to_their_owners_below_the_transaction_tags() {
+    let (_page, register) = view(&network(), Unit::Coin, ledger_rows(), None);
+    let pane = register.sheet.panes.sidebar().unwrap();
+    let strip = widgets::<gtk::Box>(&pane)
+        .into_iter()
+        .find(|b| b.has_css_class("inspector-tags"))
+        .unwrap();
+    let buttons = widgets::<gtk::Button>(&strip);
+    let targets: Vec<_> = buttons
+        .iter()
+        .filter_map(|button| {
+            Some((
+                button.action_name()?.to_string(),
+                button.action_target_value()?.get::<(String, String)>()?,
+            ))
+        })
+        .collect();
+    assert_eq!(
+        targets,
+        [
+            (
+                "win.view-contact".into(),
+                ("btc".into(), "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU".into())
+            ),
+            (
+                "win.view-address".into(),
+                ("btc".into(), "17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn".into())
+            ),
+        ]
+    );
+    assert_eq!(
+        labels(&strip),
+        [
+            "repairs", "Add tag", "Contact", "vendor", "Address", "reserve"
+        ]
+    );
+    let removals: Vec<_> = buttons
+        .iter()
+        .filter_map(|b| b.tooltip_text())
+        .filter(|s| s.starts_with("Remove tag"))
+        .collect();
+    assert_eq!(removals, ["Remove tag repairs"]);
+}

@@ -150,7 +150,16 @@ a contact label or a shared tag name without a portfolio.
 Each selection builds controls for that exact record and discards any
 previous draft. Closing the panel or leaving Summary cancels the draft.
 Escape cancels the open edit before it closes the inspector. Only the
-record's own tags get removal controls.
+record's own tags get removal controls. Disable competing label and tag
+controls while a draft is open. Keep the tag section under the heading
+and status, before the QR code, manual lock or other details.
+
+[Related tags](wallet/src/screens/ledger/inspector/source.rs) link to
+their source by network and full address. Only link wallet addresses in
+the current portfolio. Resolve the selection against the new listing,
+including the change chain. If the source disappeared, keep the existing
+view and show the error. The link sets the selection once so a later
+refresh can follow the user’s current row.
 
 [Coin and tag settings](wallet/src/screens/edit/inline/settings.rs) use
 the same switch and inline confirmation. Keep the saved setting visible
@@ -174,11 +183,10 @@ selected portfolio and require the requested network among them.
 Tag settings and the address book use database-wide commands. Get the
 available networks for a new contact from `showconfig --host`, even with
 no portfolio. A wallet can acquire a contact address while the editor is
-open. Always use `label --contact` with the contact’s network and full
-address. Check both and the saved label in the reply. Never retry with
-ordinary `label`, which could change the wallet address. Existing contact
-tags stay read-only until `tag` and `untag` can target the address book
-unambiguously.
+open. Always use `--contact` on `label`, `tag` and `untag` with the
+contact’s network and full address. Check both and the requested label
+or tag change in the reply. Never retry without `--contact`, which could
+change the wallet address.
 
 The [inline suggestions](wallet/src/screens/edit/suggestions.rs) and
 [directory picker](wallet/src/screens/edit/picker.rs) include unused tags.
@@ -188,9 +196,10 @@ preserving typed text. A failed lookup leaves manual entry available.
 Keep names as plain data for searches and commands. Choosing a locking
 tag on an address requires a separate confirmation.
 
-The address listing gives no lock setting. Read the tag directory once
-for both chains when any address has tags. Use these settings to mark
-locking tags in address details. On removal, check the directory again
+The network listings give no lock setting for individual address tags.
+Read the tag directory once per page when any address has tags. Mark
+known locks on address tags in the address, coin and transaction panels.
+A failed lookup leaves the lock unknown. On removal, check the directory again
 because a terminal command can change a lock while the panel is open.
 Only a known non-locking address tag can skip confirmation. A missing
 tag or failed lookup leaves the address usable and requires confirmation.
@@ -365,7 +374,7 @@ share a balance category. Resolve `lockedby` only among pending rows of
 this portfolio and network, using the transaction ID or unsigned hash.
 If the payment has gone, keep the old page with a warning.
 
-Show **Manual lock** below the coin status. A manual lock can coexist
+Show **Manual lock** after the status and address tags. A manual lock can coexist
 with a tag lock. Removing the manual lock can reveal the tag lock on
 refresh. Hide the switch for pending spends, replacements and tokens.
 

@@ -141,10 +141,10 @@ async fn pending_tag_removals_do_not_survive_cancellation_or_a_change_of_address
     window.destroy();
 }
 
-// A short window should show the whole QR code followed by the tag controls.
+// A short window should show the tag controls first and the entire QR code below them.
 #[gtk::test]
 #[ignore = "requires an isolated display"]
-fn the_full_address_code_fits_above_the_tag_controls() {
+fn the_full_address_code_fits_below_the_tag_controls() {
     init();
     let (page, register) = view(
         &funded_network(),
@@ -176,8 +176,9 @@ fn the_full_address_code_fits_above_the_tag_controls() {
     });
     assert!(code.y() >= body.y());
     assert!(code.y() + code.height() <= body.y() + body.height());
-    assert!(edit.y() < code.y());
-    assert!(remove.y() >= code.y() + code.height());
+    assert!(edit.y() < remove.y());
+    assert!(remove.y() + remove.height() <= code.y());
+    assert!(add.y() + add.height() <= code.y());
     assert!(remove.x() < add.x());
     assert!(remove.y() + remove.height() <= pane.height() as f32);
     window.close();
@@ -401,4 +402,37 @@ fn change_addresses_accept_only_tags() {
             .iter()
             .any(|b| b.tooltip_text().as_deref() == Some("Edit label"))
     );
+}
+
+// A link to change must open the change address, even in a folded inspector.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn a_tag_source_opens_the_change_address_in_a_narrow_window() {
+    init();
+    let mut rows = support::address_rows(false);
+    rows.extend(support::address_rows(true));
+    let (page, register) = view(
+        &funded_network(),
+        Unit::Sat,
+        rows.into(),
+        TagLocks::default(),
+        None,
+    );
+    register.inspect(4);
+    let window = adw::Window::builder()
+        .content(&page)
+        .default_width(640)
+        .default_height(480)
+        .build();
+    window.present();
+    crate::test_support::sync::wait_for(|| {
+        register.sheet.panes.is_collapsed() && register.sheet.panes.shows_sidebar()
+    })
+    .await;
+    assert_eq!(register.chain.active_name().as_deref(), Some("Change"));
+    assert_eq!(
+        register.selected().unwrap().address,
+        "17KiDLpE3r92gWR8kFGkYDtgHqEVJrznvn"
+    );
+    window.close();
 }

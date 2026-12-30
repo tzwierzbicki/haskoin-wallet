@@ -82,7 +82,9 @@ fn append_headline(body: &gtk::Box, tx: &Transaction, amounts: Amounts<'_>, edit
     }
     hero.append(&line);
     body.append(&hero);
-    if let Some(row) = tag_row {
+    let row = tag_row.unwrap_or_else(super::empty_tag_section);
+    super::source::transaction(&row, tx, edits);
+    if row.first_child().is_some() {
         body.append(&row);
     }
 }

@@ -1,5 +1,5 @@
-//! Use the same colour key in the ledger and tag editor. An inline marker
-//! lets GTK ellipsize a row with several tags as a single line.
+//! Use the same colour key in the ledger and tag editor. Each Tags column
+//! previews one tag and keeps the full list in its tooltip.
 
 use crate::state::activity;
 use adw::prelude::*;
@@ -223,9 +223,7 @@ pub(in crate::screens) fn bind_name(row: &gtk::Box, tag: &TagUsage, address_lock
 }
 
 pub(super) fn list(label: &gtk::Label, tags: &[Tag]) {
-    let full = names(tags);
-    label.set_tooltip_markup((!tags.is_empty()).then_some(&full));
-    label.set_markup(if tags.is_empty() { "—" } else { &full });
+    summary(label, tags.iter(), || names(tags));
 }
 
 fn names(tags: &[Tag]) -> String {
@@ -257,19 +255,32 @@ fn transaction_tooltip(tx: &Transaction) -> String {
 }
 
 pub(super) fn transaction(label: &gtk::Label, tx: &Transaction) {
+    summary(label, activity::tags(tx), || transaction_tooltip(tx));
+}
+
+fn summary<'a>(
+    label: &gtk::Label,
+    tags: impl Iterator<Item = &'a Tag>,
+    tooltip: impl FnOnce() -> String,
+) {
     let mut seen = HashSet::new();
-    let mut tags = activity::tags(tx).filter(|tag| seen.insert(tag.name.as_str()));
+    let mut tags = tags.filter(|tag| seen.insert(tag.name.as_str()));
     let Some(first) = tags.next() else {
         label.set_text("—");
         label.set_tooltip_markup(None);
         return;
     };
     let first = name(&first.name, first.color.as_deref());
-    match tags.count() {
-        0 => label.set_markup(&first),
-        more => label.set_markup(&format!("{first} +{more}")),
+    let more = tags.count();
+    if more == 0 {
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        label.set_markup(&first);
+    } else {
+        // Shorten long names between the colour marker and the count.
+        label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        label.set_markup(&format!("{first} +{more}"));
     }
-    label.set_tooltip_markup(Some(&transaction_tooltip(tx)));
+    label.set_tooltip_markup(Some(&tooltip()));
 }
 
 #[cfg(test)]
@@ -328,6 +339,29 @@ mod tests {
         list(&cell, &[]);
         assert_eq!(cell.label(), "—");
         assert!(cell.tooltip_markup().is_none());
+    }
+
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    fn a_contact_shows_one_tag_and_a_count_with_every_tag_on_hover() {
+        let mut rows = contacts();
+        let tags = &mut rows[0].tags;
+        tags[0].color = Some("blue".into());
+        tags.push(Tag {
+            name: "Parts <R&D>".into(),
+            color: Some("green".into()),
+        });
+        tags.push(Tag {
+            name: "sales".into(),
+            color: None,
+        });
+        let cell = gtk::Label::new(None);
+        list(&cell, tags);
+        assert_eq!(cell.text(), "● utilities +2");
+        assert_eq!(
+            cell.tooltip_text().as_deref(),
+            Some("● utilities, ● Parts <R&D>, sales")
+        );
     }
 
     #[gtk::test]

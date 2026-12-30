@@ -1,0 +1,19 @@
+{
+  "contact": {
+    "address": "1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj",
+    "created": "2023-11-14T22:13:20Z",
+    "label": "Savings",
+    "tags": [
+      {
+        "color": null,
+        "name": "family"
+      },
+      {
+        "color": null,
+        "name": "friends"
+      }
+    ]
+  },
+  "network": "btc",
+  "type": "contact"
+}

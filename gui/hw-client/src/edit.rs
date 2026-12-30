@@ -8,10 +8,14 @@ use crate::{
     wire::{HeldTransaction, Reply},
 };
 
-/// A wallet record from a scoped listing. Keep contacts out of this type
-/// so a wallet that acquires a contact address cannot receive its edits.
+/// The exact record being edited. An address book entry and a wallet
+/// address stay distinct even when they have the same network and text.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Record {
+    Contact {
+        network: String,
+        address: String,
+    },
     Address {
         network: String,
         address: String,
@@ -46,12 +50,6 @@ pub enum Edit {
         address: String,
         label: String,
         tag: Option<String>,
-    },
-    /// Only the address book entry on this network, even for a held address.
-    ContactLabel {
-        network: String,
-        address: String,
-        label: String,
     },
     DeleteContact {
         network: String,
@@ -115,28 +113,25 @@ fn on_network(network: &str) -> Result<String, Error> {
     Ok(format!("--network={network}"))
 }
 
+fn scoped(scope: Option<PortfolioScope>) -> Result<Vec<String>, Error> {
+    scope
+        .map(|s| Vec::from(s.arguments()))
+        .ok_or(Error::InvalidEdit)
+}
+
 impl Client {
     /// Submit once and check the identity and outcome in the reply. Display
     /// any returned notice as plain text. It may identify pending payments.
     /// A scoped edit never falls back to the terminal selection.
     pub fn edit(&self, scope: Option<PortfolioScope>, edit: &Edit) -> Result<String, Error> {
         use Edit::*;
-        let scoped = || {
-            scope
-                .map(|s| Vec::from(s.arguments()))
-                .ok_or(Error::InvalidEdit)
-        };
         let mut options = Vec::new();
         let coin;
         let (command, words): (_, Vec<&str>) = match edit {
-            Label { record, label } => {
-                options = scoped()?;
-                ("label", vec![record.target(&mut options)?, label])
-            }
+            Label { record, label } => ("label", vec![record.target(scope, &mut options)?, label]),
             Tag { record, tag, add } => {
                 check_tag(tag)?;
-                options = scoped()?;
-                let target = record.target(&mut options)?;
+                let target = record.target(scope, &mut options)?;
                 (if *add { "tag" } else { "untag" }, vec![target, tag])
             }
             CoinLock {
@@ -147,7 +142,7 @@ impl Client {
                 if !valid_hash(&outpoint.txid) {
                     return Err(Error::InvalidEdit);
                 }
-                options = scoped()?;
+                options = scoped(scope)?;
                 options.push(on_network(network)?);
                 coin = format!("{}:{}", outpoint.txid, outpoint.index);
                 (if *locked { "lockcoin" } else { "unlockcoin" }, vec![&coin])
@@ -167,18 +162,6 @@ impl Client {
                     options.push(format!("--tag={tag}"));
                 }
                 ("newcontact", vec![address, label])
-            }
-            ContactLabel {
-                network,
-                address,
-                label,
-            } => {
-                if !plain_address(network, address) {
-                    return Err(Error::InvalidEdit);
-                }
-                options.push("--contact".into());
-                options.push(on_network(network)?);
-                ("label", vec![address, label])
             }
             DeleteContact { network, address } => {
                 if !plain_address(network, address) {
@@ -202,15 +185,29 @@ impl Client {
 }
 
 impl Record {
-    fn target<'a>(&'a self, options: &mut Vec<String>) -> Result<&'a str, Error> {
+    fn target(
+        &self,
+        scope: Option<PortfolioScope>,
+        options: &mut Vec<String>,
+    ) -> Result<&str, Error> {
         match self {
-            Self::Address { network, address } if plain_address(network, address) => {
+            Self::Contact { network, address } | Self::Address { network, address }
+                if plain_address(network, address) =>
+            {
+                if matches!(self, Self::Contact { .. }) {
+                    options.push("--contact".into());
+                } else {
+                    *options = scoped(scope)?;
+                }
                 options.push(on_network(network)?);
                 Ok(address)
             }
             // hw refuses --network here. The label and tags follow the
             // transaction in every portfolio that holds it.
-            Self::Transaction { network, id } if valid_hash(id) && valid_network(network) => Ok(id),
+            Self::Transaction { network, id } if valid_hash(id) && valid_network(network) => {
+                *options = scoped(scope)?;
+                Ok(id)
+            }
             _ => Err(Error::InvalidEdit),
         }
     }
@@ -300,16 +297,14 @@ impl Edit {
                     }
             }
             (
-                ContactLabel {
-                    network,
-                    address,
-                    label,
-                },
+                Label { record, .. } | Tag { record, .. },
                 Reply::Contact {
                     network: actual,
                     contact,
                 },
-            ) => network == &actual && contact.address == *address && contact.label == *label,
+            ) => matches!(record, Record::Contact { network, address }
+                        if network == &actual && contact.address == *address
+                            && self.matches_fields(&contact.label, &contact.tags)),
             (
                 DeleteContact { network, address },
                 Reply::ContactDeleted {

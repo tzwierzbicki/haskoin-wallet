@@ -38,6 +38,7 @@ pub fn view(
     unit: Unit,
     rows: Arc<[Coin]>,
     initial: Filter,
+    locks: crate::state::TagLocks,
     previous: Option<Register>,
 ) -> (gtk::Widget, Register) {
     let previous = previous
@@ -75,7 +76,7 @@ pub fn view(
     }
     let table = columns(&rows, &selection, unit);
     let currency = format::unit_name(&holdings.network, unit);
-    let edits = Inline::new(&holdings.network, Default::default());
+    let edits = Inline::new(&holdings.network, locks);
     let inspector = inspector::listing(
         &selection,
         rows.clone(),
@@ -227,6 +228,15 @@ fn columns(rows: &Arc<[Coin]>, selection: &gtk::SingleSelection, unit: Unit) -> 
     column(
         &table,
         rows,
+        "Tags",
+        Some(92),
+        "ledger-tags",
+        false,
+        |label, c| super::tag::list(label, &c.address_tags),
+    );
+    column(
+        &table,
+        rows,
         "Path",
         Some(110),
         "ledger-date",
@@ -236,15 +246,6 @@ fn columns(rows: &Arc<[Coin]>, selection: &gtk::SingleSelection, unit: Unit) -> 
             label.set_text(&text);
             label.set_tooltip_text(Some(&text));
         },
-    );
-    column(
-        &table,
-        rows,
-        "Tags",
-        Some(91),
-        "ledger-tags",
-        false,
-        |label, c| super::tag::list(label, &c.address_tags),
     );
     column(
         &table,
@@ -282,6 +283,45 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires an isolated display"]
+    fn the_coin_list_keeps_tags_beside_the_address_when_the_path_no_longer_fits() {
+        init();
+        let (page, register) = view(
+            &funded_network(),
+            Unit::Sat,
+            support::coin_rows().into(),
+            Filter::All,
+            Default::default(),
+            None,
+        );
+        let window = adw::Window::builder()
+            .content(&page)
+            .default_width(800)
+            .default_height(480)
+            .build();
+        window.present();
+        gtk::test_widget_wait_for_draw(&window);
+        let header = register.sheet.table.first_child().unwrap();
+        let visible: Vec<_> = widgets::<gtk::Label>(&header)
+            .into_iter()
+            .filter(WidgetExt::is_mapped)
+            .map(|l| l.text())
+            .collect();
+        assert_eq!(
+            visible,
+            [
+                "Coin",
+                "Address",
+                "Tags",
+                "Confirmations",
+                "State",
+                "Amount"
+            ]
+        );
+        window.close();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
     fn pending_coins_show_the_held_amount_and_link_to_the_payment_by_its_full_hash() {
         init();
         let (page, register) = view(
@@ -289,6 +329,7 @@ mod tests {
             Unit::Sat,
             support::coin_rows().into(),
             Filter::Pending,
+            Default::default(),
             None,
         );
         let text = labels(&page);
@@ -316,6 +357,7 @@ mod tests {
             Unit::Coin,
             rows.clone().into(),
             Filter::Unspendable,
+            Default::default(),
             None,
         );
         old.sheet.selection.set_selected(1);
@@ -325,6 +367,7 @@ mod tests {
             Unit::Sat,
             rows.into(),
             Filter::All,
+            Default::default(),
             Some(old),
         );
         assert_eq!(new.sheet.selection.n_items(), 2);
@@ -343,6 +386,7 @@ mod tests {
             Unit::Sat,
             support::coin_rows().into(),
             Filter::All,
+            Default::default(),
             None,
         );
         register.sheet.search.set_text("reserve bip44/0/1");

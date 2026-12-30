@@ -1,10 +1,10 @@
 //! Keep database-wide usage separate from the active portfolio's activity.
 
-use super::{Details, field, identifier, section, tag_section, tags, wrapped};
+use super::{Details, field, identifier, section, tag_section, wrapped};
 use crate::{format::network_name, screens::edit::Inline};
 use adw::prelude::*;
 use gtk::Orientation::Vertical;
-use hw_client::{ContactEntry, Portfolio, TagUsage};
+use hw_client::{ContactEntry, Portfolio, Record, TagUsage};
 use std::rc::Rc;
 
 pub fn contact(c: &ContactEntry, portfolio: Option<&Portfolio>, edits: &Rc<Inline>) -> Details {
@@ -16,13 +16,20 @@ pub fn contact(c: &ContactEntry, portfolio: Option<&Portfolio>, edits: &Rc<Inlin
     } else {
         wrapped(&c.label, "ledger-inspector-description")
     };
-    hero.append(&edits.contact_label(&title, c));
-    hero.append(&identifier("Address", &c.address));
+    let (heading, chips) = edits.fields(
+        Record::Contact {
+            network: c.network.clone(),
+            address: c.address.clone(),
+        },
+        &title,
+        Some(&c.label),
+        &c.tags,
+    );
+    hero.append(&heading);
     body.append(&hero);
-    if !c.tags.is_empty() {
-        body.append(&tag_section(&tags(&c.tags)));
-    }
+    body.append(&tag_section(&chips));
     let info = section("");
+    info.append(&identifier("Address", &c.address));
     info.append(&field("Network", network_name(&c.network)));
     info.append(&field(
         "Created (UTC)",

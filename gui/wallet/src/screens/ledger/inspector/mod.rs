@@ -8,6 +8,7 @@ mod entries;
 mod order;
 mod panel;
 mod purpose;
+mod source;
 mod summary;
 
 use std::{rc::Rc, sync::Arc};
@@ -168,10 +169,15 @@ fn section(title: &str) -> gtk::Box {
     body
 }
 
-fn tag_section(chips: &impl IsA<gtk::Widget>) -> gtk::Box {
+fn empty_tag_section() -> gtk::Box {
     let row = section("");
     row.add_css_class("inspector-tags");
     row.update_property(&[gtk::accessible::Property::Label("Tags")]);
+    row
+}
+
+fn tag_section(chips: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let row = empty_tag_section();
     row.append(chips);
     row
 }
@@ -204,11 +210,15 @@ fn identifier(name: &str, text: &str) -> gtk::Box {
     item
 }
 
-fn tags(tags: &[Tag]) -> adw::WrapBox {
-    let list = adw::WrapBox::builder()
+fn tag_list() -> adw::WrapBox {
+    adw::WrapBox::builder()
         .child_spacing(6)
         .line_spacing(5)
-        .build();
+        .build()
+}
+
+fn tags(tags: &[Tag]) -> adw::WrapBox {
+    let list = tag_list();
     for tag in tags {
         list.append(&super::tag::chip(tag));
     }

@@ -23,7 +23,7 @@ use crate::{
         Effect, Message, Page, State, Target,
         activity::Link,
         coins::Filter,
-        directory::{Directory, Match},
+        directory::{Directory, Match, Source},
         monthly,
     },
 };
@@ -323,6 +323,22 @@ impl App {
             action.connect_activate(move |_, _| app.dispatch(Message::Directory(dir)));
             window.add_action(&action);
         }
+        for name in ["view-contact", "view-address"] {
+            let action =
+                gio::SimpleAction::new(name, Some(&<(String, String)>::static_variant_type()));
+            let app = self.clone();
+            action.connect_activate(move |_, target| {
+                if let Some((network, address)) = target.and_then(|t| t.get::<(String, String)>()) {
+                    let source = if name == "view-contact" {
+                        Source::Contact(address)
+                    } else {
+                        Source::Address(address)
+                    };
+                    app.dispatch(Message::Source(network, source));
+                }
+            });
+            window.add_action(&action);
+        }
         for name in ["contact-activity", "tag-activity"] {
             let action =
                 gio::SimpleAction::new(name, Some(&<(String, String)>::static_variant_type()));
@@ -527,6 +543,7 @@ impl App {
                 | Message::Open(_)
                 | Message::Inspect(_)
                 | Message::Directory(_)
+                | Message::Source(..)
                 | Message::Related(..)
                 | Message::Reports
                 | Message::Overview
@@ -545,6 +562,17 @@ impl App {
                 self.render(keep_navigation);
                 if let Some(request) = request {
                     self.load_monthly(request);
+                }
+            }
+            Effect::InspectSource(position) => {
+                // A link starts with unfiltered rows. Only this first render
+                // follows it, so a refresh preserves a later selection.
+                self.register.take();
+                self.render(keep_navigation);
+                match self.register.borrow().as_ref() {
+                    Some(Register::Contacts(list)) => list.inspect(position),
+                    Some(Register::Addresses(list)) => list.inspect(position),
+                    _ => unreachable!("a tag source opens a contact or address"),
                 }
             }
             Effect::Load(request) => {
@@ -675,18 +703,24 @@ impl App {
         }
         let previous = self.register.take();
         let page = match &snapshot.page {
-            Page::Transactions(network, rows, target) => {
+            Page::Transactions(network, rows, target, locks) => {
                 let previous = match previous {
                     Some(Register::Transactions(old)) => Some(old),
                     _ => None,
                 };
                 let open = previous.is_none();
-                let (widget, register) = match target {
-                    Some(Target::Filter(filter)) if open => {
-                        ledger::view_filtered(network, unit, rows.clone(), None, Some(filter))
-                    }
-                    _ => ledger::view(network, unit, rows.clone(), previous),
+                let initial = match target {
+                    Some(Target::Filter(filter)) if open => Some(filter),
+                    _ => None,
                 };
+                let (widget, register) = ledger::view_filtered(
+                    network,
+                    unit,
+                    rows.clone(),
+                    previous,
+                    initial,
+                    locks.clone(),
+                );
                 if open && let Some(Target::Inspect(selection)) = target {
                     register.follow(selection);
                 }
@@ -723,13 +757,19 @@ impl App {
                 self.register.replace(Some(Register::Tags(register)));
                 widget
             }
-            Page::Coins(network, rows, filter) => {
+            Page::Coins(network, rows, filter, locks) => {
                 let previous = match previous {
                     Some(Register::Coins(old)) => Some(old),
                     _ => None,
                 };
-                let (widget, register) =
-                    ledger::coins::view(network, unit, rows.clone(), *filter, previous);
+                let (widget, register) = ledger::coins::view(
+                    network,
+                    unit,
+                    rows.clone(),
+                    *filter,
+                    locks.clone(),
+                    previous,
+                );
                 self.register.replace(Some(Register::Coins(register)));
                 widget
             }
@@ -790,6 +830,22 @@ mod sync_tests;
 mod tests {
     use super::*;
     use std::{cell::Cell, time::Duration};
+
+    // A contact source must reveal the contact details without a second click.
+    #[gtk::test]
+    #[ignore = "requires an isolated display"]
+    async fn a_tag_source_opens_the_contact_inspector() {
+        let wallet = crate::test_support::edit::Wallet::open("win.coins").await;
+        WidgetExt::activate_action(
+            &wallet.window,
+            "win.view-contact",
+            Some(&("btc", "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU").to_variant()),
+        )
+        .unwrap();
+        wallet.ready().await;
+        wallet.visible_inspector().await;
+        assert_eq!(wallet.detail_name().await, "Landlord");
+    }
 
     #[gtk::test]
     #[ignore = "requires an isolated display"]

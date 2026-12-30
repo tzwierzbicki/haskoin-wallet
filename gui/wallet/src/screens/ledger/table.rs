@@ -53,7 +53,7 @@ pub(super) fn register(
         Tab::Transactions => &[(760, &[2]), (680, &[2, 0])],
         Tab::Addresses if table.columns().n_items() == 5 => &[(600, &[3])],
         Tab::Addresses => &[(880, &[5]), (750, &[5, 3]), (600, &[5, 3, 0])],
-        Tab::Coins => &[(850, &[2]), (750, &[2, 3]), (660, &[2, 3, 4])],
+        Tab::Coins => &[(850, &[3]), (750, &[2, 3]), (660, &[2, 3, 4])],
     };
     listing(table, model, (empty_title, no_matches), rules)
 }
@@ -204,6 +204,7 @@ pub(super) fn columns(
 }
 
 fn amount_columns(table: &gtk::ColumnView, rows: &Arc<[Transaction]>, unit: Unit) {
+    table.add_css_class("ledger-amounts");
     for (title, width, class, value) in [
         (
             "Outgoing",
@@ -262,6 +263,7 @@ pub(super) fn amount<T: 'static>(
     unit: Unit,
     value: fn(&T) -> Option<u64>,
 ) {
+    table.add_css_class("ledger-amounts");
     let largest = rows.iter().filter_map(value).max().unwrap_or_default();
     let width = table
         .create_pango_layout(Some(&format::amount(largest, unit)))

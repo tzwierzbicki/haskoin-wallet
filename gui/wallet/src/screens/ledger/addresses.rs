@@ -27,6 +27,18 @@ pub struct Register {
 }
 
 impl Register {
+    pub fn inspect(&self, position: u32) {
+        // The snapshot includes both chains, but the table shows only one.
+        let index = position as usize;
+        let change = self.rows[index].internal;
+        self.chain.set_active(u32::from(change));
+        let offset = self.rows[..index]
+            .iter()
+            .filter(|a| a.internal != change)
+            .count();
+        self.sheet.inspect(position - offset as u32);
+    }
+
     pub fn selected(&self) -> Option<&Address> {
         let row = self
             .sheet

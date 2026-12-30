@@ -21,6 +21,12 @@ pub struct Register<T> {
     renamed: Option<T>,
 }
 
+impl Register<ContactEntry> {
+    pub fn inspect(&self, position: u32) {
+        self.sheet.inspect(position);
+    }
+}
+
 impl Register<TagUsage> {
     // The tag name is the selection key. Change it only after hw confirms the rename.
     pub fn follow_rename(&mut self, from: &str, name: String) {
@@ -183,7 +189,7 @@ impl Entry for ContactEntry {
     const MODES: &'static [&'static str] =
         &["All contacts", "Tagged", "Untagged", "Held by a wallet"];
     const SEARCH: &'static str = "Search labels, addresses, networks and tags (Ctrl+F)";
-    const FOLDS: &'static [(i32, &'static [u32])] = &[(620, &[3])];
+    const FOLDS: &'static [(i32, &'static [u32])] = &[(620, &[2])];
     const CREATE: (&'static str, &'static str) = ("New contact", "new-contact");
 
     fn same_record(&self, other: &Self) -> bool {
@@ -230,20 +236,20 @@ impl Entry for ContactEntry {
         column(
             table,
             rows,
-            "Network",
-            Some(143),
-            "ledger-date",
-            false,
-            |l, c| text(l, format::network_name(&c.network)),
-        );
-        column(
-            table,
-            rows,
             "Tags",
             Some(142),
             "ledger-tags",
             false,
             |l, c| super::tag::list(l, &c.tags),
+        );
+        column(
+            table,
+            rows,
+            "Network",
+            Some(143),
+            "ledger-date",
+            false,
+            |l, c| text(l, format::network_name(&c.network)),
         );
     }
 

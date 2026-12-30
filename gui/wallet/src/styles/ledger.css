@@ -153,11 +153,15 @@
 .transaction-ledger .ledger-table > listview > row > cell:last-child,
 .transaction-ledger .ledger-table > header > button:last-child {
   padding-right: 18px;
+}
+
+.transaction-ledger .ledger-amounts > listview > row > cell:last-child,
+.transaction-ledger .ledger-amounts > header > button:last-child {
   background-color: color-mix(in srgb, var(--accent-color) 5%, transparent);
   box-shadow: inset 1px 0 var(--hairline);
 }
 
-.transaction-ledger .ledger-table > header > button:last-child {
+.transaction-ledger .ledger-amounts > header > button:last-child {
   color: var(--accent-color);
 }
 
@@ -326,7 +330,7 @@
   font-size: 0.94rem;
   opacity: 1;
 }
-.transaction-ledger .ledger-table > header > button:last-child label {
+.transaction-ledger .ledger-amounts > header > button:last-child label {
   color: var(--accent-color);
 }
 .transaction-ledger .ledger-technical {
@@ -372,9 +376,10 @@
 }
 .transaction-ledger .network-tabs + .ledger-muted { margin-left: 10px; }
 
-.transaction-ledger .address-hero {
-  padding-top: 5px;
-  padding-bottom: 5px;
+.transaction-ledger .address-hero,
+.transaction-ledger .address-code {
+  padding-top: 3px;
+  padding-bottom: 3px;
 }
 
 .transaction-ledger .inspector-tags {
@@ -382,7 +387,19 @@
   padding-bottom: 7px;
 }
 
-.transaction-ledger .address-hero .ledger-identifier {
+.transaction-ledger .tag-source {
+  padding: 0 2px;
+  min-height: 24px;
+}
+.transaction-ledger .tag-source .inspector-key,
+.transaction-ledger .tag-source image {
+  color: var(--accent-color);
+}
+.transaction-ledger .tag-source image {
+  -gtk-icon-size: 12px;
+}
+
+.transaction-ledger .address-code .ledger-identifier {
   font-size: 0.9em;
 }
 

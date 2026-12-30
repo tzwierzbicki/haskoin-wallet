@@ -16,6 +16,7 @@ impl State {
         self.update(Message::Loaded(
             request.id,
             Ok(Box::new(Loaded {
+                source: None,
                 snapshot,
                 selection,
             })),
@@ -161,6 +162,7 @@ fn an_old_read_cannot_publish_when_a_new_selection_is_loading() {
         state.update(Message::Loaded(
             old.id(),
             Ok(Box::new(Loaded {
+                source: None,
                 snapshot: Snapshot {
                     overview,
                     page: Page::Tags(Default::default())
@@ -486,5 +488,35 @@ fn a_signed_holder_is_found_by_the_transaction_id() {
             "0000000000000000000000000000000000000000000000000000000000000008"
         ),
         Some(3)
+    );
+}
+
+// A surviving contact on another network must not replace a deleted contact.
+#[test]
+fn a_tag_source_never_opens_the_same_contact_address_on_another_network() {
+    let contacts = crate::test_support::support::CONTACTS
+        .replace(r#""btc""#, r#""btcreg""#)
+        .replace(
+            "1JCq8Aa9d9rg4T4XV93RV3DMxd5u7GkSSU",
+            "mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih",
+        );
+    let fake = FakeHw::serving(&[("contacts --json", &contacts, 0)]);
+    let request = Requested::Source(
+        "btctest4".into(),
+        Source::Contact("mhHhjvhZaqHfhghiCcyHsWmE9GjGNQoMih".into()),
+    );
+    let overview = Overview {
+        unit: "sat".into(),
+        networks: vec!["btcreg".into(), "btctest4".into()],
+        offline_networks: Default::default(),
+        portfolios: vec![],
+    };
+    assert_eq!(
+        request
+            .load(&fake.client(), overview, None)
+            .err()
+            .map(|e| e.detail())
+            .as_deref(),
+        Some("This contact is no longer in the address book. Refresh the wallet.")
     );
 }

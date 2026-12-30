@@ -18,7 +18,8 @@ requires no Haskell toolchain.
 
 The app starts `hw` from `PATH` with the environment it inherits. Use a
 matching build of `hw` with [portfolio options](../docs/scripts.md#the-portfolio-a-program-names),
-`label --contact`, `sync --json --events` and `lastsync` in `portfolios --json`.
+`--contact` on `label`, `tag` and `untag`, `sync --json --events` and
+`lastsync` in `portfolios --json`.
 Start with a fresh, isolated test home. This build
 changed the database format to save the time of each successful sync.
 Use only synthetic portfolios during development. The GUI reads local
@@ -191,8 +192,9 @@ button. You can read these details offline after restarting the app.
 - Open a coin to inspect its address, path, tags, confirmations and lock.
   **View pending payment** opens the payment that spends the coin or
   replaces the transaction that created it. A tag lock can apply to an
-  address with several tags. The inspector lists all of them because
-  `hw coins` does not identify which tag caused the lock.
+  address with several tags. **Address tags** opens that exact address.
+  A padlock marks each tag known to lock coins. Use the coin status to
+  check whether this coin is available even if tag settings are unavailable.
 
 Use **Transactions**, **Coins** and **Addresses** to switch tabs. Each
 switch reads the selected list afresh. Refresh and unit changes within
@@ -254,12 +256,13 @@ row or choose **Details**.
 
 Coloured dots beside tag names use the colours set in `hw`. The same dots
 appear in lists, details, tooltips, edit dialogs and report filters.
-Tags without a colour appear as plain text. Hover over a tag cell to
-see the full list, including any tags grouped under a count such as **+2**.
+Tags without a colour appear as plain text. Transactions, addresses,
+coins and contacts show the first tag and a count of the others. For
+example, **rent +2** means three tags. Hover over the cell for the full list.
 
 - In **Contacts**, search by name, address, network or tag. Filter by
   tag use or choose **Held by a wallet** to see contacts whose addresses
-  also belong to a wallet. Contact tags appear just below the full address
+  also belong to a wallet. Contact tags appear just below the name
   in **Details**. If a wallet holds the address, you can also see the
   wallet, portfolio and path.
 - In **Tags**, search by name or colour. A padlock beside a tag name means
@@ -285,8 +288,10 @@ them. These amounts cover only the selected network and portfolio. Use
 ## Edit records
 
 Select a row and open **Details**. For a transaction, choose **Summary**.
-The tag section sits just below the transaction status or address QR code.
+Look for tags below the name or status, above the address and QR code.
 Editing works offline. Wait for any sync or refresh to finish first.
+Save or cancel a label before editing tags on the same record, and finish
+a tag edit before changing the label.
 
 - Select the pencil beside the label. Press Enter or select the checkmark
   to save. Clear the text to remove a label. Press Escape to cancel the
@@ -294,8 +299,8 @@ Editing works offline. Wait for any sync or refresh to finish first.
 - Select **+ Add tag** to browse tags in the panel. Type part of a name
   to narrow the list. Choose a match to apply it, or type a new name and
   select **Create**. A tag already on the record stays out of the list.
-- Select **×** beside a tag to remove it. Transaction tags and ordinary
-  address tags need only one click. A padlock marks an address tag that
+- Select **×** beside a tag to remove it. Contact tags, transaction tags
+  and ordinary address tags need only one click. A padlock marks an address tag that
   locks coins. If the tag locks coins or the app cannot check its setting,
   review the warning and select **Remove tag** to confirm.
 
@@ -306,7 +311,9 @@ after selecting it. This can affect which coins you can spend.
 A label or tag on a posted or pending transaction applies everywhere
 that transaction appears, across portfolios and networks. **Summary**
 edits the transaction’s own tags. Tags on its contacts and addresses
-stay separate. You can add a contact’s tag to the transaction too.
+stay separate. Select **Contact** or **Address** beside those tags to
+open their owner. Only addresses in this portfolio have a link. You can
+also add a contact’s tag to the transaction itself.
 
 In the shared directories, **New contact** and **Set up tag** have an
 arrow beside the tag field. Choose an existing name or type one. Long
@@ -316,8 +323,9 @@ lists include a search field. Check the name and colour before saving.
   the address and optionally a label and a tag. To change the label, select
   the pencil at the top of **Contact details**. Press Enter to save or
   save an empty field to clear the label. This changes only the contact
-  on the selected network, even if a wallet holds the address. Existing
-  contact tags are read-only. **Delete contact** removes the address book
+  on the selected network, even if a wallet holds the address. The same
+  applies to **Add tag** and **×**. Tagging a contact never locks coins.
+  **Delete contact** removes the address book
   entry and its tags. A wallet that holds the address keeps it.
 - In **Tags**, select **Set up tag** to create a tag or set its colour.
   Choosing an existing tag loads its current colour. In **Details**,
@@ -412,8 +420,8 @@ can still save the generated file.
   shows the first tag and a count of other distinct tags. Hover over
   the cell to see the transaction’s tags and each contact’s tags.
   A shared tag appears under each source and counts once in the row.
-  **Details** shows wallet address tags separately under **Inputs** and
-  **Outputs**.
+  **Summary** shows wallet address tags separately. **Inputs** and
+  **Outputs** list them beside the corresponding addresses.
 - **Clear** resets search and filters together. Refreshing or changing
   units keeps the filters. If a selected tag disappears during a refresh,
   the list stays empty until you change or clear that filter.

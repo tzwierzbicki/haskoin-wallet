@@ -85,13 +85,14 @@ fn edit_button(label: &str, edit: &str) -> gtk::Button {
 }
 
 /// Build a register for the rows returned by the wallet in their supplied order.
+#[cfg(test)]
 pub fn view(
     holdings: &hw_client::Network,
     unit: Unit,
     rows: Arc<[Transaction]>,
     previous: Option<Register>,
 ) -> (gtk::Widget, Register) {
-    view_filtered(holdings, unit, rows, previous, None)
+    view_filtered(holdings, unit, rows, previous, None, Default::default())
 }
 
 /// Open a fresh register for a contact address or a tag from the directory.
@@ -102,6 +103,7 @@ pub fn view_filtered(
     rows: Arc<[Transaction]>,
     previous: Option<Register>,
     initial: Option<&Match>,
+    locks: crate::state::TagLocks,
 ) -> (gtk::Widget, Register) {
     let network = holdings.network.as_str();
     let previous = previous.filter(|old| initial.is_none() && old.network == network);
@@ -116,7 +118,7 @@ pub fn view_filtered(
     let table = table::columns(&rows, &selection, unit);
     let toolbar = Toolbar::new(holdings, unit, Tab::Transactions, &filters.search);
     let inspector_tabs = inspector::tabs(previous.as_ref().map(|old| &old.inspector_tabs));
-    let edits = crate::screens::edit::Inline::new(&holdings.network, Default::default());
+    let edits = crate::screens::edit::Inline::new(&holdings.network, locks);
     let inspector = inspector::view(
         &selection,
         rows.clone(),

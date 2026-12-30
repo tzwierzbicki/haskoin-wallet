@@ -13,7 +13,6 @@ use std::rc::Rc;
 #[derive(Clone)]
 pub(super) enum Name {
     Label(Record),
-    Contact { network: String, address: String },
     Tag { color: Option<String> },
 }
 
@@ -23,8 +22,10 @@ impl Name {
             Self::Label(Record::Transaction { .. }) => {
                 "Applies across portfolios and networks. Leave blank to clear."
             }
-            Self::Label(_) => "Leave blank to clear the label.",
-            Self::Contact { .. } => "Changes only this contact. Leave blank to clear the label.",
+            Self::Label(Record::Address { .. }) => "Leave blank to clear the label.",
+            Self::Label(Record::Contact { .. }) => {
+                "Changes only this contact. Leave blank to clear the label."
+            }
             Self::Tag { .. } => "Renames this tag everywhere it is used.",
         }
     }
@@ -33,11 +34,6 @@ impl Name {
         match self {
             Self::Label(record) => Edit::Label {
                 record: record.clone(),
-                label: value,
-            },
-            Self::Contact { network, address } => Edit::ContactLabel {
-                network: network.clone(),
-                address: address.clone(),
                 label: value,
             },
             Self::Tag { .. } => Edit::RenameTag {
@@ -55,7 +51,7 @@ impl Name {
         title: &gtk::Box,
     ) -> gtk::Button {
         let tooltip = match self {
-            Self::Label(_) | Self::Contact { .. } => "Edit label",
+            Self::Label(_) => "Edit label",
             Self::Tag { .. } => "Rename tag",
         };
         let pencil = icon("document-edit-symbolic", tooltip);
@@ -69,7 +65,10 @@ impl Name {
             title,
             #[weak]
             edits,
-            move |_| {
+            move |button| {
+                if !button.is_sensitive() || !button.is_mapped() {
+                    return;
+                }
                 edits.dismiss();
                 let (form, input) = name.form(&edits, &text);
                 heading.set_visible(false);
@@ -82,7 +81,7 @@ impl Name {
 
     fn form(&self, edits: &Rc<Inline>, text: &str) -> (gtk::Box, gtk::Entry) {
         let (caption, action) = match self {
-            Self::Label(_) | Self::Contact { .. } => ("Label", "Save label"),
+            Self::Label(_) => ("Label", "Save label"),
             Self::Tag { .. } => ("Tag name", "Save tag name"),
         };
         let input = gtk::Entry::builder()
@@ -102,7 +101,7 @@ impl Name {
         let note = wrapped(self.hint(), "inspector-note");
         let original = text.to_owned();
         let is_tag = matches!(self, Self::Tag { .. });
-        let is_contact = matches!(self, Self::Contact { .. });
+        let is_contact = matches!(self, Self::Label(Record::Contact { .. }));
         let hint = self.hint();
         input.connect_changed(glib::clone!(
             #[weak]
