@@ -137,7 +137,7 @@ occur after a commit or after a pending transaction was sent again.
   spinner so a short write and refresh do not flash it on screen.
 - [Screens](wallet/src/screens/) render the state. The overview keeps
   networks separate. Transactions, coins and addresses share a searchable
-  GTK column view and a fixed 340sp inspector. In a narrow window the inspector and navigation
+  GTK column view and a fixed 360sp inspector. In a narrow window the inspector and navigation
   slide over the page. Keyboard shortcuts and the unit selector remain
   available. [Formatting](wallet/src/format.rs) is independent of GTK.
 

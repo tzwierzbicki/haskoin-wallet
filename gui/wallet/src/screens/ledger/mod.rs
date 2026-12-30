@@ -190,12 +190,14 @@ fn panes(
     inspector: &gtk::Box,
     show_details: bool,
 ) -> (adw::BreakpointBin, adw::OverlaySplitView) {
+    // Leave room for a BIP44 address and the copy button on one line.
+    const DETAILS_WIDTH: i32 = 360;
     let panes = adw::OverlaySplitView::builder()
         .content(content)
         .sidebar(inspector)
         .sidebar_position(gtk::PackType::End)
-        .min_sidebar_width(340.0)
-        .max_sidebar_width(340.0)
+        .min_sidebar_width(DETAILS_WIDTH.into())
+        .max_sidebar_width(DETAILS_WIDTH.into())
         .show_sidebar(show_details)
         .build();
 
@@ -207,9 +209,22 @@ fn panes(
         .height_request(300)
         .css_classes(["transaction-ledger"])
         .build();
-    let fold = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 990sp").unwrap());
-    fold.add_setter(&panes, "collapsed", Some(&true.to_value()));
-    view.add_breakpoint(fold);
+    // Keep 650sp for the register. With larger text at the minimum window
+    // width, tighten the toolbar so Details still fits when the pane closes.
+    for (width, narrow) in [(650 + DETAILS_WIDTH, false), (560, true)] {
+        let fold = adw::Breakpoint::new(
+            adw::BreakpointCondition::parse(&format!("max-width: {width}sp")).unwrap(),
+        );
+        fold.add_setter(&panes, "collapsed", Some(&true.to_value()));
+        if narrow {
+            fold.add_setter(
+                &panes,
+                "css-classes",
+                Some(&["narrow-ledger"].as_slice().to_value()),
+            );
+        }
+        view.add_breakpoint(fold);
+    }
 
     (view, panes)
 }

@@ -291,7 +291,7 @@ async fn changing_rows_and_tabs_keeps_the_inspector_width_fixed() {
         register.sheet.selection.set_selected(row);
         register.inspector_tabs.set_active_name(Some(tab));
         glib::timeout_future(std::time::Duration::from_millis(100)).await;
-        assert_eq!(inspector.width(), 340);
+        assert_eq!(inspector.width(), 360);
     }
     window.close();
 }
@@ -401,7 +401,7 @@ async fn a_long_contact_name_wraps_without_splitting_the_payment_amount() {
         .find(|label| label.text() == "0.00040000 btc")
         .unwrap();
     assert_eq!(amount.layout().line_count(), 1);
-    assert_eq!(inspector.width(), 340);
+    assert_eq!(inspector.width(), 360);
     window.close();
 }
 

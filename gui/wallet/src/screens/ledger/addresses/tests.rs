@@ -335,6 +335,42 @@ fn refresh_follows_the_full_address_when_two_accounts_share_a_derivation() {
     );
 }
 
+// A 34-character BIP44 address should fit beside its copy button without breaking or truncating.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn a_bip44_receiving_address_fits_on_one_line() {
+    init();
+    let settings = gtk::Settings::default().unwrap();
+    let original = settings.gtk_font_name();
+    settings.set_gtk_font_name(Some("Adwaita Sans 11"));
+    let (page, register) = view(
+        &funded_network(),
+        Unit::Sat,
+        support::address_rows(false).into(),
+        TagLocks::default(),
+        None,
+    );
+    register.inspect(0);
+    let window = adw::Window::builder()
+        .content(&page)
+        .default_width(1100)
+        .default_height(720)
+        .build();
+    window.present();
+    let inspector = register.sheet.panes.sidebar().unwrap();
+    let address = widgets::<gtk::Label>(&inspector)
+        .into_iter()
+        .find(|label| label.text() == "1BoatSLRHtKNngkdXEeobR76b53LETtpyT")
+        .unwrap();
+    crate::test_support::sync::wait_for(|| address.is_mapped() && address.width() > 0).await;
+    let lines = address.layout().line_count();
+    let truncated = address.layout().is_ellipsized();
+    window.close();
+    settings.set_gtk_font_name(original.as_deref());
+    assert_eq!(lines, 1);
+    assert!(!truncated);
+}
+
 #[gtk::test]
 #[ignore = "requires an isolated display"]
 async fn enter_moves_to_the_result_and_a_long_label_stays_inside_the_inspector() {
@@ -367,13 +403,13 @@ async fn enter_moves_to_the_result_and_a_long_label_stays_inside_the_inspector()
             .is_ancestor(&register.sheet.table)
     );
     let inspector = register.sheet.panes.sidebar().unwrap();
-    assert_eq!(inspector.width(), 340);
+    assert_eq!(inspector.width(), 360);
     let label = widgets::<gtk::Label>(&inspector)
         .into_iter()
         .find(|l| l.has_css_class("ledger-inspector-description"))
         .unwrap();
     assert!(label.layout().line_count() > 1);
-    assert!(label.width() <= 340);
+    assert!(label.width() <= 360);
     window.close();
 }
 

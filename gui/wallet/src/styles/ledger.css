@@ -376,6 +376,15 @@
 }
 .transaction-ledger .network-tabs + .ledger-muted { margin-left: 10px; }
 
+.transaction-ledger .narrow-ledger .ledger-toolbar {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.transaction-ledger .narrow-ledger .network-tabs button {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
 .transaction-ledger .address-hero,
 .transaction-ledger .address-code {
   padding-top: 3px;
