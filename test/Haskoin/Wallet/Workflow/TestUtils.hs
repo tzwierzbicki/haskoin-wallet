@@ -94,6 +94,7 @@ module Haskoin.Wallet.Workflow.TestUtils
     lastSyncInJanuary,
     portfolio1SyncInNovember,
     portfolio1StoppedAt800000,
+    portfolio1OnAnotherBlock,
     activityTextOn,
     pendingPayments,
     everyPendingState,
@@ -174,6 +175,7 @@ module Haskoin.Wallet.Workflow.TestUtils
     namesOf,
     ownTagsOf,
     addressTagsIn,
+    addressTagsOf,
     txTagsOf,
     tagUsesOf,
     tagLocksOf,
@@ -905,6 +907,17 @@ portfolio1StoppedAt800000 home =
   inDatabaseFile (databaseOf home) $
     rawExecute "update d_b_synced_block set height = 800000 where portfolio in (select id from d_b_portfolio where \"index\" = 1)" []
 
+-- | Set the hash of the block that the last sync of portfolio1 reached
+-- to 62 zeros then 01, on every network it synced with: its height and
+-- its time stay those of its own last sync. The other portfolios keep
+-- their block. portfolio1 is then at another block than a portfolio that
+-- stopped at the same height: a state that takes a reorganisation, then
+-- a sync that ends for one portfolio alone, to reach through hw.
+portfolio1OnAnotherBlock :: FilePath -> IO ()
+portfolio1OnAnotherBlock home =
+  inDatabaseFile (databaseOf home) $
+    rawExecute "update d_b_synced_block set block = '0000000000000000000000000000000000000000000000000000000000000001' where portfolio in (select id from d_b_portfolio where \"index\" = 1)" []
+
 -- | What activity writes with --json in a home, for as many months as
 -- given and on the one network given or on each shown one, on a computer
 -- whose clock is in UTC and reads the day given.
@@ -1455,6 +1468,12 @@ ownTagsOf = namesOf . txOwnTags . txInfoTags
 -- tags
 addressTagsIn :: TxInfo 'Btc -> Address 'Btc -> [Text]
 addressTagsIn info addr = namesOf (Map.findWithDefault [] addr (txAddressTags (txInfoTags info)))
+
+-- | The addresses of an answer, each with its tags
+addressTagsOf :: Response -> Either String [(Text, [Text])]
+addressTagsOf (ResponseAddress _ addr _ tags _ _ _) = Right [(addressViewAddress addr, namesOf tags)]
+addressTagsOf (ResponseAddresses groups) = Right [(addressViewAddress addr, namesOf tags) | g <- groups, (addr, _, tags) <- groupRows g]
+addressTagsOf other = Left (show other)
 
 -- | The tags of each transaction of an answer, its own
 txTagsOf :: Response -> Either String [[Text]]
