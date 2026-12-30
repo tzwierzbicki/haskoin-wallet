@@ -421,7 +421,9 @@ can still save the generated file.
   the cell to see the transaction’s tags and each contact’s tags.
   A shared tag appears under each source and counts once in the row.
   **Summary** shows wallet address tags separately. **Inputs** and
-  **Outputs** list them beside the corresponding addresses.
+  **Outputs** list them beside the corresponding addresses. All three
+  tabs show a padlock beside each address tag known to lock coins.
+  The same tag on a contact or transaction shows no padlock.
 - **Clear** resets search and filters together. Refreshing or changing
   units keeps the filters. If a selected tag disappears during a refresh,
   the list stays empty until you change or clear that filter.

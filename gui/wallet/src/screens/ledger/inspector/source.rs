@@ -1,6 +1,6 @@
 //! Related tags are read-only here. Follow the source to edit the right record.
 
-use super::{super::tag, label, tag_section};
+use super::{label, tag_section};
 use crate::screens::edit::Inline;
 use adw::prelude::*;
 use hw_client::{Tag, Transaction};
@@ -64,16 +64,10 @@ impl Source {
             title.set_tooltip_text(Some(address));
             row.append(&title);
         }
-        let list = super::tag_list();
+        let locks = (!matches!(self, Self::Contact)).then_some(&edits.locks);
+        let list = super::tags(tags, locks);
         list.set_hexpand(true);
         list.set_valign(gtk::Align::Center);
-        for item in tags {
-            let chip = tag::chip(item);
-            if !matches!(self, Self::Contact) && edits.locks_coins(&item.name) {
-                chip.append(&tag::lock_icon(true));
-            }
-            list.append(&chip);
-        }
         row.append(&list);
         row
     }

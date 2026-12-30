@@ -44,6 +44,43 @@ fn transaction_tags_have_their_own_section_below_the_status() {
     );
 }
 
+// Both tabs should mark the locking address tag alone, even when a contact has the same tag.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn inputs_and_outputs_mark_only_locking_address_tags() {
+    use crate::{state::TagLocks, test_support::support};
+
+    let mut rows = ledger_rows().to_vec();
+    let tx = &mut rows[0];
+    let vendor = tx.contacts.values().next().unwrap().tags[0].clone();
+    let change = tx.address_tags.values_mut().next().unwrap();
+    change.push(vendor);
+    let tags = change.clone();
+    tx.address_tags
+        .insert("1KEn7jEXa7KCLeZy59dka5qRJBLnPMmrLj".into(), tags);
+    let settings = support::TAGS.replace("sales", "vendor").replacen(
+        "\"lockscoins\": false",
+        "\"lockscoins\": true",
+        1,
+    );
+    let fake = support::FakeHw::serving(&[("tags --json", &settings, 0)]);
+    let locks = TagLocks::read(&fake.client());
+    let (_page, register) =
+        super::view_filtered(&network(), Unit::Coin, rows.into(), None, None, locks);
+    let pane = register.sheet.panes.sidebar().unwrap();
+    for tab in ["inputs", "outputs"] {
+        register.inspector_tabs.set_active_name(Some(tab));
+        let locked: Vec<_> = widgets::<gtk::Image>(&pane)
+            .into_iter()
+            .filter(|i| {
+                i.icon_name().as_deref() == Some("changes-prevent-symbolic") && i.is_visible()
+            })
+            .flat_map(|i| labels(&i.parent().unwrap()))
+            .collect();
+        assert_eq!(locked, ["vendor"], "{tab}");
+    }
+}
+
 // A transaction's edits should disappear on Inputs and Outputs and return once on Summary.
 #[gtk::test]
 #[ignore = "requires an isolated display"]

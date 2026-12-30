@@ -59,7 +59,7 @@ fn append_headline(body: &gtk::Box, tx: &Transaction, amounts: Amounts<'_>, edit
         Some(tag_section(&chips))
     } else {
         hero.append(&title);
-        (!tx.tags.is_empty()).then(|| tag_section(&tags(&tx.tags)))
+        (!tx.tags.is_empty()).then(|| tag_section(&tags(&tx.tags, None)))
     };
     let figure = record::signed_amount(tx.amount, amounts.unit, true);
     let amount = wrapped(

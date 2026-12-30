@@ -2,11 +2,12 @@
 //! have a known relative order. Group the addresses by their role.
 
 use super::{Amounts, field, identifier, label, order, record, section, tags, wrapped};
+use crate::state::TagLocks;
 use adw::prelude::*;
 use gtk::Orientation::Vertical;
 use hw_client::{NonstandardInput, Tag, Transaction};
 
-pub(super) fn outputs(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
+pub(super) fn outputs(tx: &Transaction, amounts: Amounts<'_>, locks: &TagLocks) -> gtk::Box {
     let body = entries(tx, "Outputs by address");
     let mut group = None;
     for output in order::outputs(tx) {
@@ -18,7 +19,7 @@ pub(super) fn outputs(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
             }
             account(&row, &own.account_type, &own.path, &own.label);
         }
-        address_entry(&row, tx, output.address, output.own.is_some());
+        address_entry(&row, tx, output.address, output.own.is_some(), locks);
         output_values(
             &row,
             tx.output_amounts(output.address, output.total),
@@ -64,14 +65,14 @@ fn output_values(row: &gtk::Box, values: &[u64], amounts: Amounts<'_>) {
     }
 }
 
-pub(super) fn inputs(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
+pub(super) fn inputs(tx: &Transaction, amounts: Amounts<'_>, locks: &TagLocks) -> gtk::Box {
     let body = entries(tx, "Inputs by address");
     let mut group = None;
     for (address, input) in order::own_inputs(tx) {
         heading(&body, &mut group, "This portfolio");
         let row = section("");
         account(&row, &input.account_type, &input.path, &input.label);
-        address_entry(&row, tx, address, true);
+        address_entry(&row, tx, address, true, locks);
         row.append(&field("Input total", &amounts.show(input.value)));
         for coin in &input.outpoints {
             if let Some(text) = tx.input_labels.get(&coin.txid) {
@@ -92,7 +93,7 @@ pub(super) fn inputs(tx: &Transaction, amounts: Amounts<'_>) -> gtk::Box {
         };
         heading(&body, &mut group, title);
         let row = section("");
-        address_entry(&row, tx, address, false);
+        address_entry(&row, tx, address, false, locks);
         row.append(&field("Input total", &amounts.show(*value)));
         body.append(&row);
     }
@@ -148,7 +149,7 @@ fn entries(tx: &Transaction, name: &str) -> gtk::Box {
     list
 }
 
-fn address_entry(row: &gtk::Box, tx: &Transaction, address: &str, own: bool) {
+fn address_entry(row: &gtk::Box, tx: &Transaction, address: &str, own: bool, locks: &TagLocks) {
     if let Some(p) = tx.other_portfolios.get(address) {
         row.append(&wrapped(&order::portfolio_name(p), "inspector-owner"));
         account(row, &p.account_type, &p.path, &p.label);
@@ -164,11 +165,11 @@ fn address_entry(row: &gtk::Box, tx: &Transaction, address: &str, own: bool) {
             },
             "heading",
         ));
-        tag_group(row, "Contact tags", &contact.tags);
+        tag_group(row, "Contact tags", &contact.tags, None);
     }
     row.append(&identifier("Address", address));
     if let Some(list) = tx.address_tags.get(address) {
-        tag_group(row, "Address tags", list);
+        tag_group(row, "Address tags", list, Some(locks));
     }
 }
 
@@ -181,9 +182,9 @@ fn account(row: &gtk::Box, kind: &str, path: &str, text: &str) {
     row.append(&derivation);
 }
 
-fn tag_group(row: &gtk::Box, caption: &str, list: &[Tag]) {
+fn tag_group(row: &gtk::Box, caption: &str, list: &[Tag], locks: Option<&TagLocks>) {
     if !list.is_empty() {
         row.append(&label(caption, "inspector-note"));
-        row.append(&tags(list));
+        row.append(&tags(list, locks));
     }
 }

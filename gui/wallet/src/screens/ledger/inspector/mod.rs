@@ -29,6 +29,7 @@ use super::{Row, label, record};
 use crate::{
     format::{self, Unit},
     screens::{copy_button, wrapped},
+    state::TagLocks,
 };
 
 #[derive(Clone, Copy)]
@@ -68,8 +69,12 @@ pub(super) fn view(
             let details = if let Some(row) = selected {
                 let tx = &rows[row.borrow::<Row>().index];
                 match tabs.active_name().as_deref() {
-                    Some("outputs") => Details::without_footer(entries::outputs(tx, amounts)),
-                    Some("inputs") => Details::without_footer(entries::inputs(tx, amounts)),
+                    Some("outputs") => {
+                        Details::without_footer(entries::outputs(tx, amounts, &edits.locks))
+                    }
+                    Some("inputs") => {
+                        Details::without_footer(entries::inputs(tx, amounts, &edits.locks))
+                    }
                     _ => summary::view(tx, amounts, tabs, &edits),
                 }
             } else {
@@ -210,17 +215,17 @@ fn identifier(name: &str, text: &str) -> gtk::Box {
     item
 }
 
-fn tag_list() -> adw::WrapBox {
-    adw::WrapBox::builder()
+fn tags(tags: &[Tag], address_locks: Option<&TagLocks>) -> adw::WrapBox {
+    let list = adw::WrapBox::builder()
         .child_spacing(6)
         .line_spacing(5)
-        .build()
-}
-
-fn tags(tags: &[Tag]) -> adw::WrapBox {
-    let list = tag_list();
+        .build();
     for tag in tags {
-        list.append(&super::tag::chip(tag));
+        let chip = super::tag::chip(tag);
+        if address_locks.is_some_and(|locks| locks.is_locking(&tag.name)) {
+            chip.append(&super::tag::lock_icon(true));
+        }
+        list.append(&chip);
     }
     list
 }

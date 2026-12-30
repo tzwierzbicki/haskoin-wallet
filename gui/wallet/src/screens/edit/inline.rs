@@ -27,7 +27,7 @@ struct Handler {
 #[derive(Default)]
 pub struct Inline {
     pub network: String,
-    locks: TagLocks,
+    pub locks: TagLocks,
     handler: OnceCell<Handler>,
     enabled: Cell<bool>,
     current: RefCell<Option<Fields>>,
@@ -85,10 +85,6 @@ impl Inline {
 
     pub fn clear(&self) {
         self.current.take();
-    }
-
-    pub fn locks_coins(&self, name: &str) -> bool {
-        self.locks.get(name) == Some(true)
     }
 
     pub fn fields(
@@ -376,7 +372,7 @@ impl TagFields {
         let chip = tag::chip(tag);
         chip.add_css_class("editable-tag");
         let lock = self.is_address().then(|| {
-            let lock = tag::lock_icon(edits.locks_coins(&tag.name));
+            let lock = tag::lock_icon(edits.locks.is_locking(&tag.name));
             chip.append(&lock);
             lock
         });

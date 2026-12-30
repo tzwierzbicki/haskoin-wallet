@@ -29,6 +29,10 @@ impl TagLocks {
         Self(Arc::new(locks))
     }
 
+    pub fn is_locking(&self, name: &str) -> bool {
+        self.get(name) == Some(true)
+    }
+
     pub fn get(&self, name: &str) -> Option<bool> {
         self.0.get(&name.to_ascii_lowercase()).copied()
     }
