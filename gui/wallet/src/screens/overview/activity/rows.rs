@@ -15,12 +15,11 @@ use gtk::{
     Orientation::{Horizontal, Vertical},
     glib,
 };
-use hw_client::Transaction;
 use std::collections::BTreeMap;
 
 pub(super) fn recent(entry: &Entry, unit: Unit, fold: &adw::Breakpoint) -> gtk::Button {
     let tx = &entry.tx;
-    let name = title(tx);
+    let name = record::description(tx);
     let status = record::status(tx);
     let number = record::signed_amount(tx.amount, unit, true);
     let currency = unit_name(&entry.network, unit);
@@ -72,7 +71,7 @@ pub(super) fn recent(entry: &Entry, unit: Unit, fold: &adw::Breakpoint) -> gtk::
 
 pub(super) fn pending(entry: &Entry, unit: Unit) -> gtk::Button {
     let tx = &entry.tx;
-    let name = title(tx);
+    let name = record::description(tx);
     let status = record::status(tx);
     let value = format!(
         "{} {}",
@@ -188,31 +187,4 @@ fn link(entry: &Entry, row: &gtk::Box, untagged: bool, tip: &str, markup: &str) 
         .build();
     button.update_property(&[gtk::accessible::Property::Label(tip)]);
     button
-}
-
-// Use the destination's label when the payment clearly names one destination.
-fn title(tx: &Transaction) -> &str {
-    if tx.label.is_empty() {
-        let name = match tx.direction.as_str() {
-            "incoming" if tx.own_outputs.len() == 1 => {
-                tx.own_outputs.values().next().map(|o| &o.label)
-            }
-            "outgoing"
-                if tx.other_outputs.len() == 1
-                    && tx.nonstandard_outputs.is_empty()
-                    && tx.own_outputs.values().all(|o| o.change == Some(true)) =>
-            {
-                tx.other_outputs
-                    .keys()
-                    .next()
-                    .and_then(|a| tx.contacts.get(a))
-                    .map(|c| &c.label)
-            }
-            _ => None,
-        };
-        if let Some(name) = name.filter(|s| !s.is_empty()) {
-            return name;
-        }
-    }
-    record::description(tx)
 }

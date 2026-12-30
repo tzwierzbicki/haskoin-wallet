@@ -411,6 +411,13 @@ Once the payment enters history, follow its signed transaction ID. A
 selected history row stays in history even if a pending row shares its ID.
 Reveal the selection once the new table has a viewport.
 
+Use one [description](wallet/src/screens/ledger/record.rs) for Overview,
+the ledger, the inspector and the search index. A receipt can name its
+single receiving address even if the sender paid other recipients. For
+an outgoing payment, show the contact only when every other output is
+known change. Keep this display name separate from the transaction label
+so the editor never saves a suggested name as a side effect.
+
 The [balance strip](wallet/src/screens/ledger/balance.rs) uses the network
 figures from the portfolio read. Search and filters change only the rows
 and their totals. Independent height and width breakpoints let the strip

@@ -5,6 +5,76 @@ use crate::test_support::{labels, ledger_rows, network, widgets};
 use adw::prelude::*;
 use gtk::glib;
 
+// Searching for the name of a receiving address should find the receipt under that heading.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+fn the_receipt_name_finds_the_same_transaction_in_search_and_summary() {
+    let mut rows = ledger_rows().to_vec();
+    let receipt = &mut rows[3];
+    receipt.label.clear();
+    receipt.own_outputs.values_mut().next().unwrap().label = "Studio receipts".into();
+    let (_page, register) = view(&network(), Unit::Coin, rows.into(), None);
+    register.filters.search.set_text("studio RECEIPTS");
+    register.filters.search.emit_activate();
+    assert_eq!(register.sheet.selection.n_items(), 1);
+    assert_eq!(
+        register.selected().and_then(|tx| tx.txid.as_deref()),
+        Some("a16ab47fec4dadea83515835516e9240df6507475dd0f0c8cd4eba835cfd080e")
+    );
+    let pane = register.sheet.panes.sidebar().unwrap();
+    let title = widgets::<gtk::Label>(&pane)
+        .into_iter()
+        .find(|label| label.has_css_class("ledger-inspector-description"))
+        .unwrap();
+    assert_eq!(title.text(), "Studio receipts");
+}
+
+// The pencil on a contact name should start blank and save only a transaction label.
+#[gtk::test]
+#[ignore = "requires an isolated display"]
+async fn editing_a_payment_named_after_a_contact_only_labels_the_transaction() {
+    use crate::test_support::{edit::Wallet, support, sync::wait_for};
+    use std::{cell::RefCell, rc::Rc};
+
+    let mut rows = ledger_rows().to_vec();
+    rows[0].label.clear();
+    rows[0].own_outputs.values_mut().next().unwrap().change = Some(true);
+    let (page, register) = view(&network(), Unit::Coin, rows.into(), None);
+    let fake = support::FakeHw::serving(&[]);
+    let writes = Rc::new(RefCell::new(Vec::new()));
+    register.edits.connect(fake.client(), {
+        let writes = writes.clone();
+        move |edit| writes.borrow_mut().push(edit)
+    });
+    register.edits.set_enabled(true);
+    let window = adw::Window::builder()
+        .content(&page)
+        .default_width(1160)
+        .default_height(650)
+        .build();
+    window.present();
+    let pane = register.sheet.panes.sidebar().unwrap();
+    let pencil = Wallet::icon(&pane, "Edit label");
+    wait_for(|| pencil.is_mapped()).await;
+    assert_eq!(labels(&pencil.parent().unwrap()), ["Repair Workshop"]);
+    pencil.emit_clicked();
+    let entry = &widgets::<gtk::Entry>(&pane)[0];
+    assert_eq!(entry.text(), "");
+    entry.set_text("Bike service");
+    entry.emit_activate();
+    assert_eq!(
+        *writes.borrow(),
+        [hw_client::Edit::Label {
+            record: hw_client::Record::Transaction {
+                network: "btc".into(),
+                id: "0000000000000000000000000000000000000000000000000000000000000007".into(),
+            },
+            label: "Bike service".into(),
+        }]
+    );
+    window.destroy();
+}
+
 // The Tags heading should explain why wallet address tags are absent from the column.
 #[gtk::test]
 #[ignore = "requires an isolated display"]

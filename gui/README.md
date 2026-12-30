@@ -309,8 +309,12 @@ addresses. Adding a locking tag to an address requires an extra **Add**
 after selecting it. This can affect which coins you can spend.
 
 A label or tag on a posted or pending transaction applies everywhere
-that transaction appears, across portfolios and networks. **Summary**
-edits the transaction’s own tags. Tags on its contacts and addresses
+that transaction appears, across portfolios and networks. The pencil
+in **Summary** edits only the transaction label. If the heading comes
+from a contact or address, the field starts empty. Clearing a saved
+transaction label brings back the automatic description.
+
+Use **Summary** to edit the transaction’s own tags. Tags on its contacts and addresses
 stay separate. Select **Contact** or **Address** beside those tags to
 open their owner. Only addresses in this portfolio have a link. You can
 also add a contact’s tag to the transaction itself.
@@ -408,9 +412,14 @@ can still save the generated file.
   wallet while `hw sync` runs in a terminal. The new data becomes visible
   when the sync commits its changes. Press **Refresh** after it finishes.
   A failed refresh leaves the last successful view visible with a warning.
-- Choose a synced network to see its transactions. Ctrl+F searches
-  descriptions, contact names, identifiers, directions and tags. Every
-  search word must match somewhere in the transaction.
+- Choose a synced network to see its transactions. **Overview**, the
+  transaction list and **Summary** use the same description. A transaction
+  label takes priority. Without one, a payment to a single contact shows
+  the contact name, and a receipt at one wallet address shows its label.
+  If there is no clear name, you see the transaction type.
+- Press Ctrl+F to search for the description you saw on **Overview**.
+  Search also matches contact names, identifiers, directions and tags.
+  Every search word must match somewhere in the transaction.
 - Choose **Incoming**, **Outgoing** or **Pending** to narrow the list.
   **All** includes internal transfers. Pick a transaction or contact tag
   from **Any tag** to narrow the results further. **Untagged** finds
